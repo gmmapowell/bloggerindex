@@ -1,0 +1,7 @@
+	application
+		routes
+			title "Ignorance Can Be Strength"
+			main <- Root
+			home <- Home
+			at
+				main.nest home

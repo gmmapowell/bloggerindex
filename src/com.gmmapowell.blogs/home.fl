@@ -1,0 +1,3 @@
+	card Home
+		template home
+			| => 'flas-screensize'
