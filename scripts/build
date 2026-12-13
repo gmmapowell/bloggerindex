@@ -2,6 +2,6 @@
 
 PATH=$HOME/Ziniki/Over/Tools/wdiotests/compiler/bin:$PATH
 
-rm -rf src/apps
+rm -rf src/apps index.html js css
 flas --project-dir src --web ui com.gmmapowell.blogs
 mv src/apps/com.gmmapowell.blogs/* .
