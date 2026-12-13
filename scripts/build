@@ -1,0 +1,7 @@
+#!/bin/bash
+
+PATH=$HOME/Ziniki/Over/Tools/wdiotests/compiler/bin:$PATH
+
+rm -rf src/apps
+flas --project-dir src --web ui com.gmmapowell.blogs
+mv src/apps/com.gmmapowell.blogs/* .
