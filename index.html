@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title></title>
+    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+    <meta name="HandheldFriendly" content="true">
+    <template id='cards/home'>
+<div >
+				</div>
+    </template>
+    <template id='cards/root'>
+<div >
+			<div  data-flas-punnet="contains"></div>
+		</div>
+    </template>
+    <script type='module' src='/js/ziwsh.js' charset='UTF-8'></script>
+    <script type='module' src='/js/flasjs.js' charset='UTF-8'></script>
+    <script type='module' src='/js/flaslive.js' charset='UTF-8'></script>
+    <script type='module' src='/js/ajaxmod.js' charset='UTF-8'></script>
+    <script type='module' src='/js/services.js' charset='UTF-8'></script>
+    <script type='module' src='/js/root.package.js' charset='UTF-8'></script>
+    <script type='module' src='/js/com.gmmapowell.blogs.js' charset='UTF-8'></script>
+  </head>
+  <body>
+    <div id='flaselt_root'></div>
+<script type='module'>
+  import { JSEnv } from "/js/flaslive.js";
+  const env = new JSEnv();
+  const baseUri = '';
+  env.broker.connectToServer(null);
+  const cx = env.newContext();
+  import { mod_services } from "/js/services.js";
+  mod_services._init(cx);
+  import { root__package } from "/js/root.package.js";
+  root__package._init(cx);
+  import { com__gmmapowell__blogs } from "/js/com.gmmapowell.blogs.js";
+  com__gmmapowell__blogs._init(cx);
+  env.makeReady();
+  var appl = new com__gmmapowell__blogs._Application(cx, 'flaselt_root', baseUri);
+  appl.securityModule = { requireLogin: function() { return true; } };
+  appl.gotoRoute(cx, window.location);
+</script>
+  </body>
+</html>
