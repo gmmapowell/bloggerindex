@@ -1,859 +1,4 @@
-project unknown
-  post 5924565355101146667
-    pubdate 2026-01-30
-    title 'Time to Start Generating the iXBRLs'
-    url 'https://ignorancemaybestrength.blogspot.com/2026/01/time-to-start-generating-ixbrls.html'
-    slug time-to-start-generating-ixbrls
-  post 1195410349484364876
-    pubdate 2026-01-29
-    title 'Now Let's Figure out the iXBRL'
-    url 'https://ignorancemaybestrength.blogspot.com/2026/01/now-lets-figure-out-ixbrl.html'
-    slug now-lets-figure-out-ixbrl
-  post 8635272755044819646
-    pubdate 2026-01-27
-    title 'Figuring out the Errors'
-    url 'https://ignorancemaybestrength.blogspot.com/2026/01/figuring-out-errors.html'
-    slug figuring-out-errors
-  post 4734187773856492886
-    pubdate 2026-01-21
-    title 'Refactoring to etree'
-    url 'https://ignorancemaybestrength.blogspot.com/2026/01/refactoring-to-etree.html'
-    slug refactoring-to-etree
-  post 9155869074630676493
-    pubdate 2026-01-19
-    title 'Submitting Real Accounts and Computations'
-    url 'https://ignorancemaybestrength.blogspot.com/2026/01/submitting-real-accounts-and.html'
-    slug submitting-real-accounts-and
-  post 4754380395912203422
-    pubdate 2025-12-20
-    title 'Exclusive vs Inclusive Canonicalization'
-    url 'https://ignorancemaybestrength.blogspot.com/2026/01/exclusive-vs-inclusive-canonicalization.html'
-    slug exclusive-vs-inclusive-canonicalization
-  post 6513335760465895957
-    pubdate 2025-08-14
-    title 'Coupling up Neptune'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/08/coupling-up-neptune.html'
-    slug coupling-up-neptune
-  post 6251244909083869887
-    pubdate 2025-08-13
-    title 'Publishing New Stock Prices'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/08/publishing-new-stock-prices.html'
-    slug publishing-new-stock-prices
-  post 8407544350131302208
-    pubdate 2025-08-12
-    title 'Accessing Services from a VPC Lambda'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/08/accessing-services-from-vpc-lambda.html'
-    slug accessing-services-from-vpc-lambda
-  post 1289663302016814920
-    pubdate 2025-08-12
-    title 'Delivering Prices from a Lambda'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/08/delivering-prices-from-lambda.html'
-    slug delivering-prices-from-lambda
-  post 2014810795442365209
-    pubdate 2025-08-11
-    title 'Building a Stock Watching App'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/08/building-stock-watching-app.html'
-    slug building-stock-watching-app
-  post 6973912287941922693
-    pubdate 2025-07-24
-    title 'iXBRL Schemas'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/08/ixbrl-schemas.html'
-    slug ixbrl-schemas
-  post 5803727829148756084
-    pubdate 2025-07-22
-    title 'Including Accounts'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/08/including-accounts.html'
-    slug including-accounts
-  post 1760673770947771012
-    pubdate 2025-07-22
-    title 'Notifying Watchers'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/notifying-watchers.html'
-    slug notifying-watchers
-  post 5284765350979781007
-    pubdate 2025-07-21
-    title 'Finding Watchers'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/finding-watchers.html'
-    slug finding-watchers
-  post 3435096959846395251
-    pubdate 2025-07-21
-    title 'Watching Stocks'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/watching-stocks.html'
-    slug watching-stocks
-  post 2170151107177373748
-    pubdate 2025-07-19
-    title 'Cleaning Neptune'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/cleaning-neptune.html'
-    slug cleaning-neptune
-  post 187357954073218437
-    pubdate 2025-07-19
-    title 'Node Creation Syntax'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/node-creation-syntax.html'
-    slug node-creation-syntax
-  post 7165258350524231795
-    pubdate 2025-07-18
-    title 'Connecting to Neptune'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/connecting-to-neptune.html'
-    slug connecting-to-neptune
-  post 7232774076532861735
-    pubdate 2025-07-17
-    title 'Populating the Tables'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/populating-tables.html'
-    slug populating-tables
-  post 6347666600954981628
-    pubdate 2025-07-17
-    title 'Deploying Infrastructure'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/deploying-infrastructure.html'
-    slug deploying-infrastructure
-  post 1825017207886983768
-    pubdate 2025-07-16
-    title 'A Graph Database'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/a-graph-database.html'
-    slug a-graph-database
-  post 3056004017067737924
-    pubdate 2025-07-13
-    title 'Building a Graph'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/building-graph.html'
-    slug building-graph
-  post 5907668340861803516
-    pubdate 2025-07-13
-    title 'Fixing the IRmark'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/fixing-irmark.html'
-    slug fixing-irmark
-  post 8423439111727224893
-    pubdate 2025-07-12
-    title 'CompanyTaxReturn'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/companytaxreturn.html'
-    slug companytaxreturn
-  post 1027151256069895122
-    pubdate 2025-07-11
-    title 'Polling for Responses'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/polling-for-responses.html'
-    slug polling-for-responses
-  post 4168094034589989216
-    pubdate 2025-07-10
-    title 'Managing Submissions'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/managing-submissions.html'
-    slug managing-submissions
-  post 6279492727913206506
-    pubdate 2025-07-09
-    title 'On Schemas and Things'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/on-schemas-and-things.html'
-    slug on-schemas-and-things
-  post 8645765373567737218
-    pubdate 2025-05-31
-    title 'Main CT600 Submitter'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/05/main-ct600-submitter.html'
-    slug main-ct600-submitter
-  post 7690208153343628239
-    pubdate 2025-05-30
-    title 'Customizing the CT600'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/05/customizing-ct600.html'
-    slug customizing-ct600
-  post 3888439587634329525
-    pubdate 2025-05-29
-    title 'Generating the CT600 XML'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/05/generating-ct600-xml.html'
-    slug generating-ct600-xml
-  post 5013663065762720108
-    pubdate 2025-05-28
-    title 'Working with the Government'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/05/working-with-government.html'
-    slug working-with-government
-  post 6376233134706843688
-    pubdate 2025-05-27
-    title 'iXBRL Reporter'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/05/ixbrl-reporter.html'
-    slug ixbrl-reporter
-  post 1729912710764323124
-    pubdate 2025-05-26
-    title 'Generating Reports'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/05/generating-reports.html'
-    slug generating-reports
-  post 6929930086948969090
-    pubdate 2025-05-25
-    title 'Processing the Verbs'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/05/processing-verbs.html'
-    slug processing-verbs
-  post 7736232951626203655
-    pubdate 2025-05-24
-    title 'Generating the XML'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/05/generating-xml.html'
-    slug generating-xml
-  post 4444192109159935865
-    pubdate 2025-05-23
-    title 'Reading the Spreadsheet'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/05/reading-spreadsheet.html'
-    slug reading-spreadsheet
-  post 3294302729674323719
-    pubdate 2025-05-23
-    title 'Building out a Pipeline'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/05/building-out-pipeline.html'
-    slug building-out-pipeline
-  post 6418259234475473654
-    pubdate 2025-05-22
-    title 'Company Accounts'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/05/company-accounts.html'
-    slug company-accounts
-  post 8862293186077772934
-    pubdate 2025-04-05
-    title 'Inspecting the DOM'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/04/inspecting-dom.html'
-    slug inspecting-dom
-  post 7745110292012033660
-    pubdate 2025-04-04
-    title 'Restrict to TILL Files'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/04/restrict-to-till-files.html'
-    slug restrict-to-till-files
-  post 5156341728509284389
-    pubdate 2025-04-03
-    title 'What is the Current State?'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/04/what-is-current-state.html'
-    slug what-is-current-state
-  post 8066822665025449164
-    pubdate 2025-04-02
-    title 'Toolbar'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/toolbar.html'
-    slug toolbar
-  post 7401993129281889698
-    pubdate 2025-04-01
-    title 'Breaking at a Breakpoint'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/breaking-at-breakpoint_23.html'
-    slug breaking-at-breakpoint_23
-  post 2537137749081837467
-    pubdate 2025-03-31
-    title 'Setting a Breakpoint'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/setting-breakpoint.html'
-    slug setting-breakpoint
-  post 6560424842395549649
-    pubdate 2025-03-28
-    title 'Showing Source Code'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/showing-source-code.html'
-    slug showing-source-code
-  post 5368049381568307638
-    pubdate 2025-03-27
-    title 'Getting Started on the Extension'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/getting-started-on-extension.html'
-    slug getting-started-on-extension
-  post 6743920747384454716
-    pubdate 2025-03-26
-    title 'A JavaScript Runtime'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/a-javascript-runtime_23.html'
-    slug a-javascript-runtime_23
-  post 6334953804904188222
-    pubdate 2025-03-25
-    title 'A Very Simple Compiler'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/a-very-simple-compiler_23.html'
-    slug a-very-simple-compiler_23
-  post 6884069125970630600
-    pubdate 2025-03-24
-    title 'A Debugging Plugin for Chrome'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/a-debugging-plugin-for-chrome_23.html'
-    slug a-debugging-plugin-for-chrome_23
-  post 2774554864569871809
-    pubdate 2025-03-14
-    title 'Showing the Receipt'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/showing-receipt.html'
-    slug showing-receipt
-  post 9060993003398756534
-    pubdate 2025-03-13
-    title 'Parsing APDU on Android'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/parsing-apdu-on-android.html'
-    slug parsing-apdu-on-android
-  post 1200142678378900664
-    pubdate 2025-03-12
-    title 'A PoS Terminal App in Go'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/a-pos-terminal-app-in-go.html'
-    slug a-pos-terminal-app-in-go
-  post 1873496445721849459
-    pubdate 2025-03-11
-    title 'Let's Review'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/lets-review.html'
-    slug lets-review
-  post 1149364373851050533
-    pubdate 2025-03-11
-    title 'HCE: Host-based Card Emulation'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/hce-host-based-card-emulation.html'
-    slug hce-host-based-card-emulation
-  post 1314040834863734734
-    pubdate 2025-03-11
-    title 'Matching Android Intents'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/matching-android-intents.html'
-    slug matching-android-intents
-  post 1634704507267379485
-    pubdate 2025-03-11
-    title 'Getting Started with NFC on Android'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/getting-started-with-nfc-on-android.html'
-    slug getting-started-with-nfc-on-android
-  post 4150425105487558184
-    pubdate 2025-03-10
-    title 'NDEF Commands'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/ndef-commands.html'
-    slug ndef-commands
-  post 3069849024711017566
-    pubdate 2025-03-10
-    title 'NFC Alphabet Soup'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/nfc-alphabet-soup.html'
-    slug nfc-alphabet-soup
-  post 205007689203376045
-    pubdate 2025-03-10
-    title 'APDU commands'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/apdu-commands.html'
-    slug apdu-commands
-  post 5556006973674127141
-    pubdate 2025-03-10
-    title 'Understanding show-atr'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/understanding-show-atr.html'
-    slug understanding-show-atr
-  post 2975556795944223587
-    pubdate 2025-03-10
-    title 'Getting Started on a Mac'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/getting-started-on-mac.html'
-    slug getting-started-on-mac
-  post 6873815094871064456
-    pubdate 2025-03-10
-    title 'Figuring out the Connection'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/figuring-out-connection.html'
-    slug figuring-out-connection
-  post 7231962440089836505
-    pubdate 2025-03-10
-    title 'NFC and Contactless'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/nfc-and-contactless.html'
-    slug nfc-and-contactless
-  post 3634719202226663335
-    pubdate 2025-03-09
-    title 'Automatically Testing VSCode Syntax Highlighting'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/automatically-testing-vscode-syntax.html'
-    slug automatically-testing-vscode-syntax
-  post 4026921524223252700
-    pubdate 2025-03-06
-    title 'Go and Modules'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/go-and-modules.html'
-    slug go-and-modules
-  post 6398594026087893645
-    pubdate 2025-03-05
-    title 'Signing the Weaves'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/signing-weaves.html'
-    slug signing-weaves
-  post 7517599581419605295
-    pubdate 2025-03-05
-    title 'Weaving the Chains Together'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/weaving-chains-together_5.html'
-    slug weaving-chains-together_5
-  post 6049513787645844033
-    pubdate 2025-03-04
-    title 'Handling Remote Blocks'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/handling-remote-blocks_01207425402.html'
-    slug handling-remote-blocks_01207425402
-  post 1208633253950841342
-    pubdate 2025-03-03
-    title 'Handling Remote Messages'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/handling-remote-messages.html'
-    slug handling-remote-messages
-  post 5141471069952115552
-    pubdate 2025-02-14
-    title 'Client-side Routing in a Javascript Application'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/02/client-side-routing-in-javascript.html'
-    slug client-side-routing-in-javascript
-  post 4151446107553073375
-    pubdate 2025-02-03
-    title 'Internode Communication'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/02/internode-communication.html'
-    slug internode-communication
-  post 3949525234044895544
-    pubdate 2025-01-26
-    title 'Configuring Nodes'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/01/configuring-nodes.html'
-    slug configuring-nodes
-  post 2833378329180253777
-    pubdate 2025-01-23
-    title 'Storing the Block'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/01/storing-block.html'
-    slug storing-block
-  post 7441243536546306910
-    pubdate 2025-01-21
-    title 'A Digression on Concurrency'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/01/a-digression-on-concurrency.html'
-    slug a-digression-on-concurrency
-  post 148059690197425444
-    pubdate 2025-01-18
-    title 'Implementing the Journal'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/01/implementing-journal.html'
-    slug implementing-journal
-  post 5987916608969200161
-    pubdate 2025-01-15
-    title 'Building a Block'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/01/building-block.html'
-    slug building-block
-  post 6563820581490612786
-    pubdate 2025-01-12
-    title 'Testing at Scale'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/01/testing-at-scale.html'
-    slug testing-at-scale
-  post 2261678522542092006
-    pubdate 2024-12-27
-    title 'Storing the Transaction'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/12/storing-transaction.html'
-    slug storing-transaction
-  post 3736206058822877639
-    pubdate 2024-12-25
-    title 'Resolving a transaction'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/12/resolving-transaction_11.html'
-    slug resolving-transaction_11
-  post 6586293011297345276
-    pubdate 2024-12-17
-    title 'Unpacking the Transactions'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/12/unpacking-transactions.html'
-    slug unpacking-transactions
-  post 417929943844325500
-    pubdate 2024-12-14
-    title 'A Simple Client and Server'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/12/a-simple-client-and-server_11.html'
-    slug a-simple-client-and-server_11
-  post 4989030269736818134
-    pubdate 2024-12-12
-    title 'Getting Started with Go'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/12/getting-started-with-go_37.html'
-    slug getting-started-with-go_37
-  post 5542654737751045404
-    pubdate 2024-12-11
-    title 'ChainLedger'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/12/chainledger_0.html'
-    slug chainledger_0
-  post 966938158769290691
-    pubdate 2024-10-13
-    title 'Scrolling through the Route'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/10/scrolling-through-route.html'
-    slug scrolling-through-route
-  post 4164947347430158465
-    pubdate 2024-10-11
-    title 'Remembering the Current Route'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/10/remembering-current-route.html'
-    slug remembering-current-route
-  post 2841605212924075967
-    pubdate 2024-10-09
-    title 'Choosing a Route'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/10/choosing-route.html'
-    slug choosing-route
-  post 64203690308528327
-    pubdate 2024-10-09
-    title 'Startup Screens'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/10/startup-screens.html'
-    slug startup-screens
-  post 9196371434855703364
-    pubdate 2024-10-08
-    title 'Metrolink Application on the Watch'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/10/metrolink-application-on-watch.html'
-    slug metrolink-application-on-watch
-  post 6380672175950933028
-    pubdate 2024-10-08
-    title 'Getting started with Monkey C'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/10/getting-started-with-monkey-c.html'
-    slug getting-started-with-monkey-c
-  post 1326759394390845059
-    pubdate 2024-10-02
-    title 'PHP to read metrolink data'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/10/php-to-read-metrolink-data.html'
-    slug php-to-read-metrolink-data
-  post 4982087676430438900
-    pubdate 2024-10-02
-    title 'Monkey C'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/10/monkey-c.html'
-    slug monkey-c
-  post 3453638732866929513
-    pubdate 2024-09-11
-    title 'Handling Git Projects'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/09/handling-git-projects.html'
-    slug handling-git-projects
-  post 4893889982638335560
-    pubdate 2024-09-11
-    title 'Wrapping up the Processors'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/09/wrapping-up-processors.html'
-    slug wrapping-up-processors
-  post 1457763101272024571
-    pubdate 2024-09-06
-    title 'Modular processors'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/09/modular-processors.html'
-    slug modular-processors
-  post 4792616918079826193
-    pubdate 2024-08-21
-    title 'Reading the Configuration'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/08/reading-configuration_42.html'
-    slug reading-configuration_42
-  post 2815437798617607368
-    pubdate 2024-08-21
-    title 'ScriptFormatter main()'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/08/scriptformatter-main.html'
-    slug scriptformatter-main
-  post 5990414673229658387
-    pubdate 2024-08-13
-    title 'Rescuing ScriptFormatter'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/08/rescuing-scriptformatter.html'
-    slug rescuing-scriptformatter
-  post 2844501365873692755
-    pubdate 2024-01-30
-    title 'Collecting the FBAR Data'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/01/collecting-fbar-data.html'
-    slug collecting-fbar-data
-  post 1594079499230002429
-    pubdate 2024-01-30
-    title 'Capturing Downloads in Playwright'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/01/capturing-downloads-in-playwright.html'
-    slug capturing-downloads-in-playwright
-  post 5315181840498722026
-    pubdate 2024-01-07
-    title 'Getting to Grips with Memory Allocation'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/01/getting-to-grips-with-memory-allocation.html'
-    slug getting-to-grips-with-memory-allocation
-  post 4472168016906405075
-    pubdate 2024-01-06
-    title 'Unit Tests in Rust'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/01/unit-tests-in-rust.html'
-    slug unit-tests-in-rust
-  post 6030391287109396420
-    pubdate 2024-01-05
-    title 'Fixing Blue Homer'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/01/fixing-blue-homer.html'
-    slug fixing-blue-homer
-  post 3406403347979866039
-    pubdate 2024-01-04
-    title 'UART and Real Hardware'
-    url 'https://ignorancemaybestrength.blogspot.com/2024/01/uart-and-real-hardware.html'
-    slug uart-and-real-hardware
-  post 5493065384568452461
-    pubdate 2024-01-03
-    title 'Figuring out the Issues'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/12/figuring-out-issues.html'
-    slug figuring-out-issues
-  post 3354935574389000580
-    pubdate 2023-12-29
-    title 'A Simple Bare Metal Program'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/12/a-simple-bare-metal-program.html'
-    slug a-simple-bare-metal-program
-  post 1743416883798013082
-    pubdate 2023-12-29
-    title 'An Operating System?'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/12/an-operating-system.html'
-    slug an-operating-system
-  post 7159798807644907886
-    pubdate 2023-12-04
-    title 'Getting started with Rust'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/12/getting-started-with-rust.html'
-    slug getting-started-with-rust
-  post 857208866537556493
-    pubdate 2023-09-27
-    title 'Polishing things off (for now)'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/09/polishing-things-off-for-now.html'
-    slug polishing-things-off-for-now
-  post 216865392463845041
-    pubdate 2023-09-27
-    title 'Rendering the Diagram'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/09/rendering-diagram.html'
-    slug rendering-diagram
-  post 5770667039247791701
-    pubdate 2023-09-26
-    title 'Laying out the diagram'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/09/laying-out-diagram.html'
-    slug laying-out-diagram
-  post 403070820212156314
-    pubdate 2023-09-26
-    title 'Partitioning the Diagram'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/09/partitioning-diagram.html'
-    slug partitioning-diagram
-  post 6633438121989374844
-    pubdate 2023-09-26
-    title 'Parsing the Diagram Description'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/09/parsing-diagram-description_22.html'
-    slug parsing-diagram-description_22
-  post 6892821556945907774
-    pubdate 2023-09-26
-    title 'Drawing Diagrams'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/09/drawing-diagrams.html'
-    slug drawing-diagrams
-  post 8870054158588213187
-    pubdate 2023-07-26
-    title 'Sharing Calendars'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/07/sharing-calendars.html'
-    slug sharing-calendars
-  post 3317759437332957780
-    pubdate 2023-07-22
-    title 'Importing ICS calendars'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/07/importing-ics-calendars.html'
-    slug importing-ics-calendars
-  post 37139451446243186
-    pubdate 2023-07-21
-    title 'Month and Year'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/07/month-and-year.html'
-    slug month-and-year
-  post 4280769236088431347
-    pubdate 2023-07-20
-    title 'Formatting for paper'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/07/formatting-for-paper.html'
-    slug formatting-for-paper
-  post 4286887559402720939
-    pubdate 2023-07-20
-    title 'Handling paper sizes'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/07/handling-paper-sizes.html'
-    slug handling-paper-sizes
-  post 1400669159747293467
-    pubdate 2023-07-20
-    title 'CSS from JavaScript'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/07/css-from-javascript.html'
-    slug css-from-javascript
-  post 4112269598829131945
-    pubdate 2023-07-19
-    title 'Basic CSS'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/07/basic-css.html'
-    slug basic-css
-  post 7536003818410988927
-    pubdate 2023-07-18
-    title 'Wiring up the Basics'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/07/wiring-up-basics.html'
-    slug wiring-up-basics
-  post 5703218033657935997
-    pubdate 2023-07-18
-    title 'Planning Calendars'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/07/planning-calendars.html'
-    slug planning-calendars
-  post 7939311833431927651
-    pubdate 2023-04-27
-    title 'Populating a Side View with a Notification'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/04/populating-side-view-with-notification.html'
-    slug populating-side-view-with-notification
-  post 8222670171584033612
-    pubdate 2023-04-26
-    title 'Adding a side view to LSP'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/04/adding-side-view-to-lsp.html'
-    slug adding-side-view-to-lsp
-  post 1993694428180739777
-    pubdate 2023-02-20
-    title 'Playwright and FBAR forms'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/02/playwright-and-fbar-forms.html'
-    slug playwright-and-fbar-forms
-  post 5622760227923931988
-    pubdate 2023-01-05
-    title 'Lambda Snapstart is Harder than I Thought'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/01/lambda-snapstart-is-harder-than-i.html'
-    slug lambda-snapstart-is-harder-than-i
-  post 8047432954354314208
-    pubdate 2020-10-30
-    title 'PWA Notifications'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/10/pwa-notifications.html'
-    slug pwa-notifications
-  post 4466367622903882333
-    pubdate 2020-10-29
-    title 'Adding to the Home Screen in PWA'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/10/adding-to-home-screen-in-pwa.html'
-    slug adding-to-home-screen-in-pwa
-  post 2010435652374434656
-    pubdate 2020-10-26
-    title 'Getting Started with Progressive Web Apps'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/10/getting-started-with-progressive-web_43.html'
-    slug getting-started-with-progressive-web_43
-  post 971393303810240258
-    pubdate 2020-10-07
-    title 'Understanding TextMate Grammars'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/10/understanding-textmate-grammars.html'
-    slug understanding-textmate-grammars
-  post 8902270075642152931
-    pubdate 2020-09-24
-    title 'Packaging the Extension'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/09/packaging-extension.html'
-    slug packaging-extension
-  post 3481483553739313164
-    pubdate 2020-09-24
-    title 'LSP Navigation and Completion'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/09/lsp-navigation-and-completion.html'
-    slug lsp-navigation-and-completion
-  post 4191703900649688484
-    pubdate 2020-09-24
-    title 'Connecting VSCode to Java'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/09/connecting-vscode-to-java.html'
-    slug connecting-vscode-to-java
-  post 5299848338656915502
-    pubdate 2020-09-24
-    title 'Syntax Highlighting in VSCode'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/09/syntax-highlighting-in-vscode.html'
-    slug syntax-highlighting-in-vscode
-  post 192254660828676738
-    pubdate 2020-09-20
-    title 'First cut at LSP'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/09/first-cut-at-lsp.html'
-    slug first-cut-at-lsp
-  post 4554451369302379183
-    pubdate 2020-09-19
-    title 'Integrating with VisualStudio using Language Server Protocol'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/09/integrating-with-visualstudio-using.html'
-    slug integrating-with-visualstudio-using
-  post 5533750097218056624
-    pubdate 2020-09-07
-    title 'Chaos'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/09/chaos.html'
-    slug chaos
-  post 2498213144326344689
-    pubdate 2020-09-02
-    title 'A More Functional Database'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/05/a-more-functional-database.html'
-    slug a-more-functional-database
-  post 1880214727754648378
-    pubdate 2020-06-30
-    title 'A Guest Post By Nelson'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/06/a-guest-post-by-nelson_21.html'
-    slug a-guest-post-by-nelson_21
-  post 7782749416334735072
-    pubdate 2020-06-26
-    title 'Configuring a Custom Domain for API Gateway'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/06/configuring-custom-domain-for-api_32.html'
-    slug configuring-custom-domain-for-api_32
-  post 3033073674585847332
-    pubdate 2020-05-07
-    title 'Adjusting the Apex Angle'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/05/adjusting-apex-angle.html'
-    slug adjusting-apex-angle
-  post 525990474701272113
-    pubdate 2020-05-07
-    title 'Showing the Intersect Plane'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/05/showing-intersect-plane.html'
-    slug showing-intersect-plane
-  post 1645307757433024937
-    pubdate 2020-05-07
-    title 'Moving the Cones Backwards and Forwards'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/05/moving-cones-backwards-and-forwards.html'
-    slug moving-cones-backwards-and-forwards
-  post 6046852241401570812
-    pubdate 2020-05-07
-    title 'Rotating the Cones'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/05/rotating-cones.html'
-    slug rotating-cones
-  post 8685853477417785249
-    pubdate 2020-05-07
-    title '3D Conic Sections'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/05/3d-conic-sections.html'
-    slug 3d-conic-sections
-  post 8574838049233625174
-    pubdate 2020-05-07
-    title 'Getting Started with 3D Graphics in Javascript'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/05/getting-started-with-3d-graphics-in.html'
-    slug getting-started-with-3d-graphics-in
-  post 7226563397187944391
-    pubdate 2020-04-30
-    title 'Handling Authenticated Streams in Roku'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/04/handling-authenticated-streams-in-roku.html'
-    slug handling-authenticated-streams-in-roku
-  post 4394207930679751437
-    pubdate 2020-04-29
-    title 'A Working Video Application'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/04/a-working-video-application.html'
-    slug a-working-video-application
-  post 7252267974773085018
-    pubdate 2020-04-29
-    title 'Debugging a Roku Application'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/04/debugging-roku-application.html'
-    slug debugging-roku-application
-  post 1334563618348680494
-    pubdate 2020-04-29
-    title 'Playing a Video on Roku'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/04/playing-video-on-roku.html'
-    slug playing-video-on-roku
-  post 9007367702071989833
-    pubdate 2020-04-29
-    title 'Hello, Goodbye ...'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/04/hello-goodbye.html'
-    slug hello-goodbye
-  post 6767087007318226926
-    pubdate 2020-04-29
-    title 'Unpacking "Hello World" for Roku'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/04/unpacking-hello-world-for-roku.html'
-    slug unpacking-hello-world-for-roku
-  post 1135644762559831395
-    pubdate 2020-04-29
-    title 'Roku Tools'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/04/roku-tools.html'
-    slug roku-tools
-  post 9044198920338539025
-    pubdate 2020-04-29
-    title 'Developing Roku Apps'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/04/developing-roku-apps.html'
-    slug developing-roku-apps
-  post 1117177471058320558
-    pubdate 2020-04-01
-    title 'I just upgraded to Java 11 this weekend'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/04/i-just-upgraded-to-java-11-this-weekend.html'
-    slug i-just-upgraded-to-java-11-this-weekend
-  post 395425110955311404
-    pubdate 2020-01-23
-    title 'Using a Bluetooth Remote with a Mac'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/01/using-bluetooth-remote-with-mac.html'
-    slug using-bluetooth-remote-with-mac
-  post 7641221827217286157
-    pubdate 2019-12-19
-    title 'Sending unsolicited messages '
-    url 'https://ignorancemaybestrength.blogspot.com/2019/12/sending-unsolicited-messages.html'
-    slug sending-unsolicited-messages
-  post 1155949609463478524
-    pubdate 2019-12-18
-    title 'Handling $connect and $disconnect events'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/12/handling-connect-and-disconnect-events.html'
-    slug handling-connect-and-disconnect-events
-  post 3236339667244156883
-    pubdate 2019-12-18
-    title 'Integrating Couchbase'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/12/integrating-couchbase.html'
-    slug integrating-couchbase
-  post 3833993078498677720
-    pubdate 2019-12-18
-    title 'Handling websocket responses with API Gateway'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/12/handling-websocket-responses-with-api.html'
-    slug handling-websocket-responses-with-api
-  post 319159945744278336
-    pubdate 2019-12-17
-    title 'Handling WebSocket traffic'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/12/handling-websocket-traffic.html'
-    slug handling-websocket-traffic
-  post 8126773191667410292
-    pubdate 2019-12-13
-    title 'Integrating with a Real Server'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/12/integrating-with-real-server.html'
-    slug integrating-with-real-server
-  post 8912130276613683139
-    pubdate 2019-12-13
-    title 'Logging to Cloudwatch from API Gateway'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/12/logging-to-cloudwatch-from-api-gateway.html'
-    slug logging-to-cloudwatch-from-api-gateway
-  post 5167734126574785587
-    pubdate 2019-12-12
-    title 'Handling Input in a Lambda Proxy'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/12/handling-input-in-lambda-proxy.html'
-    slug handling-input-in-lambda-proxy
-  post 8031416787747826297
-    pubdate 2019-12-12
-    title 'Generating a Response for Lambda Proxy Integration'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/12/generating-response-for-lambda-proxy.html'
-    slug generating-response-for-lambda-proxy
-  post 698961067505812379
-    pubdate 2019-12-12
-    title 'Diagnosing 403 Errors on AWS API Gateway'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/12/diagnosing-403-errors-on-aws-api-gateway.html'
-    slug diagnosing-403-errors-on-aws-api-gateway
-  post 7804455209770191223
-    pubdate 2019-12-11
-    title 'Using API Gateway with Java'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/12/using-api-gateway-with-java.html'
-    slug using-api-gateway-with-java
-  post 3215076328514469549
-    pubdate 2019-12-11
-    title 'Minimal Setup for AWS API Gateway with Java'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/12/minimal-setup-for-aws-api-gateway-with.html'
-    slug minimal-setup-for-aws-api-gateway-with
-  post 2296383625166870264
-    pubdate 2019-07-12
-    title 'A New Computer'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/07/a-new-computer.html'
-    slug a-new-computer
-  post 6983700553300868190
-    pubdate 2019-06-20
-    title 'Experiments with Formal Grammars'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/07/experiments-with-formal-grammars.html'
-    slug experiments-with-formal-grammars
+project 'Haskell'
   post 5646227300286266062
     pubdate 2019-06-04
     title 'Installing Haskell on a Mac'
@@ -864,3 +9,910 @@ project unknown
     title 'Monads by Motivation'
     url 'https://ignorancemaybestrength.blogspot.com/2019/05/monads-by-motivation.html'
     slug monads-by-motivation
+
+project 'A New Computer'
+  post 2296383625166870264
+    pubdate 2019-07-12
+    title 'A New Computer'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/07/a-new-computer.html'
+    slug a-new-computer
+
+project 'AWS Gateway'
+  post 3215076328514469549
+    pubdate 2019-12-11
+    title 'Minimal Setup for AWS API Gateway with Java'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/12/minimal-setup-for-aws-api-gateway-with.html'
+    slug minimal-setup-for-aws-api-gateway-with
+  post 6983700553300868190
+    pubdate 2019-06-20
+    title 'Experiments with Formal Grammars'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/07/experiments-with-formal-grammars.html'
+    slug experiments-with-formal-grammars
+  post 7804455209770191223
+    pubdate 2019-12-11
+    title 'Using API Gateway with Java'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/12/using-api-gateway-with-java.html'
+    slug using-api-gateway-with-java
+  post 698961067505812379
+    pubdate 2019-12-12
+    title 'Diagnosing 403 Errors on AWS API Gateway'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/12/diagnosing-403-errors-on-aws-api-gateway.html'
+    slug diagnosing-403-errors-on-aws-api-gateway
+
+project 'Lambda Gateway'
+  post 8031416787747826297
+    pubdate 2019-12-12
+    title 'Generating a Response for Lambda Proxy Integration'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/12/generating-response-for-lambda-proxy.html'
+    slug generating-response-for-lambda-proxy
+  post 5167734126574785587
+    pubdate 2019-12-12
+    title 'Handling Input in a Lambda Proxy'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/12/handling-input-in-lambda-proxy.html'
+    slug handling-input-in-lambda-proxy
+  post 5622760227923931988
+    pubdate 2023-01-05
+    title 'Lambda Snapstart is Harder than I Thought'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/01/lambda-snapstart-is-harder-than-i.html'
+    slug lambda-snapstart-is-harder-than-i
+
+project 'Cloudwatch'
+  post 8912130276613683139
+    pubdate 2019-12-13
+    title 'Logging to Cloudwatch from API Gateway'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/12/logging-to-cloudwatch-from-api-gateway.html'
+    slug logging-to-cloudwatch-from-api-gateway
+
+project 'AWS Websockets'
+  post 8126773191667410292
+    pubdate 2019-12-13
+    title 'Integrating with a Real Server'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/12/integrating-with-real-server.html'
+    slug integrating-with-real-server
+  post 319159945744278336
+    pubdate 2019-12-17
+    title 'Handling WebSocket traffic'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/12/handling-websocket-traffic.html'
+    slug handling-websocket-traffic
+  post 3833993078498677720
+    pubdate 2019-12-18
+    title 'Handling websocket responses with API Gateway'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/12/handling-websocket-responses-with-api.html'
+    slug handling-websocket-responses-with-api
+  post 3236339667244156883
+    pubdate 2019-12-18
+    title 'Integrating Couchbase'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/12/integrating-couchbase.html'
+    slug integrating-couchbase
+  post 1155949609463478524
+    pubdate 2019-12-18
+    title 'Handling $connect and $disconnect events'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/12/handling-connect-and-disconnect-events.html'
+    slug handling-connect-and-disconnect-events
+  post 7641221827217286157
+    pubdate 2019-12-19
+    title 'Sending unsolicited messages '
+    url 'https://ignorancemaybestrength.blogspot.com/2019/12/sending-unsolicited-messages.html'
+    slug sending-unsolicited-messages
+  post 7782749416334735072
+    pubdate 2020-06-26
+    title 'Configuring a Custom Domain for API Gateway'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/06/configuring-custom-domain-for-api_32.html'
+    slug configuring-custom-domain-for-api_32
+
+project 'Bluetooth'
+  post 395425110955311404
+    pubdate 2020-01-23
+    title 'Using a Bluetooth Remote with a Mac'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/01/using-bluetooth-remote-with-mac.html'
+    slug using-bluetooth-remote-with-mac
+
+project 'Java 11'
+  post 1117177471058320558
+    pubdate 2020-04-01
+    title 'I just upgraded to Java 11 this weekend'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/04/i-just-upgraded-to-java-11-this-weekend.html'
+    slug i-just-upgraded-to-java-11-this-weekend
+
+project 'Chaos'
+  post 5533750097218056624
+    pubdate 2020-09-07
+    title 'Chaos'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/09/chaos.html'
+    slug chaos
+
+project 'Roku'
+  post 9044198920338539025
+    pubdate 2020-04-29
+    title 'Developing Roku Apps'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/04/developing-roku-apps.html'
+    slug developing-roku-apps
+  post 1135644762559831395
+    pubdate 2020-04-29
+    title 'Roku Tools'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/04/roku-tools.html'
+    slug roku-tools
+  post 6767087007318226926
+    pubdate 2020-04-29
+    title 'Unpacking "Hello World" for Roku'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/04/unpacking-hello-world-for-roku.html'
+    slug unpacking-hello-world-for-roku
+  post 9007367702071989833
+    pubdate 2020-04-29
+    title 'Hello, Goodbye ...'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/04/hello-goodbye.html'
+    slug hello-goodbye
+  post 1334563618348680494
+    pubdate 2020-04-29
+    title 'Playing a Video on Roku'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/04/playing-video-on-roku.html'
+    slug playing-video-on-roku
+  post 7252267974773085018
+    pubdate 2020-04-29
+    title 'Debugging a Roku Application'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/04/debugging-roku-application.html'
+    slug debugging-roku-application
+  post 4394207930679751437
+    pubdate 2020-04-29
+    title 'A Working Video Application'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/04/a-working-video-application.html'
+    slug a-working-video-application
+  post 7226563397187944391
+    pubdate 2020-04-30
+    title 'Handling Authenticated Streams in Roku'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/04/handling-authenticated-streams-in-roku.html'
+    slug handling-authenticated-streams-in-roku
+
+project '3D Javascript'
+  post 8574838049233625174
+    pubdate 2020-05-07
+    title 'Getting Started with 3D Graphics in Javascript'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/05/getting-started-with-3d-graphics-in.html'
+    slug getting-started-with-3d-graphics-in
+  post 8685853477417785249
+    pubdate 2020-05-07
+    title '3D Conic Sections'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/05/3d-conic-sections.html'
+    slug 3d-conic-sections
+  post 6046852241401570812
+    pubdate 2020-05-07
+    title 'Rotating the Cones'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/05/rotating-cones.html'
+    slug rotating-cones
+  post 1645307757433024937
+    pubdate 2020-05-07
+    title 'Moving the Cones Backwards and Forwards'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/05/moving-cones-backwards-and-forwards.html'
+    slug moving-cones-backwards-and-forwards
+  post 525990474701272113
+    pubdate 2020-05-07
+    title 'Showing the Intersect Plane'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/05/showing-intersect-plane.html'
+    slug showing-intersect-plane
+  post 3033073674585847332
+    pubdate 2020-05-07
+    title 'Adjusting the Apex Angle'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/05/adjusting-apex-angle.html'
+    slug adjusting-apex-angle
+
+project 'Functional Database'
+  post 2498213144326344689
+    pubdate 2020-09-02
+    title 'A More Functional Database'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/05/a-more-functional-database.html'
+    slug a-more-functional-database
+
+project 'LSP and VIsual Studio'
+  post 4554451369302379183
+    pubdate 2020-09-19
+    title 'Integrating with VisualStudio using Language Server Protocol'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/09/integrating-with-visualstudio-using.html'
+    slug integrating-with-visualstudio-using
+  post 192254660828676738
+    pubdate 2020-09-20
+    title 'First cut at LSP'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/09/first-cut-at-lsp.html'
+    slug first-cut-at-lsp
+  post 5299848338656915502
+    pubdate 2020-09-24
+    title 'Syntax Highlighting in VSCode'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/09/syntax-highlighting-in-vscode.html'
+    slug syntax-highlighting-in-vscode
+  post 4191703900649688484
+    pubdate 2020-09-24
+    title 'Connecting VSCode to Java'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/09/connecting-vscode-to-java.html'
+    slug connecting-vscode-to-java
+  post 3481483553739313164
+    pubdate 2020-09-24
+    title 'LSP Navigation and Completion'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/09/lsp-navigation-and-completion.html'
+    slug lsp-navigation-and-completion
+  post 8902270075642152931
+    pubdate 2020-09-24
+    title 'Packaging the Extension'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/09/packaging-extension.html'
+    slug packaging-extension
+  post 971393303810240258
+    pubdate 2020-10-07
+    title 'Understanding TextMate Grammars'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/10/understanding-textmate-grammars.html'
+    slug understanding-textmate-grammars
+  post 8222670171584033612
+    pubdate 2023-04-26
+    title 'Adding a side view to LSP'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/04/adding-side-view-to-lsp.html'
+    slug adding-side-view-to-lsp
+  post 7939311833431927651
+    pubdate 2023-04-27
+    title 'Populating a Side View with a Notification'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/04/populating-side-view-with-notification.html'
+    slug populating-side-view-with-notification
+  post 3634719202226663335
+    pubdate 2025-03-09
+    title 'Automatically Testing VSCode Syntax Highlighting'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/automatically-testing-vscode-syntax.html'
+    slug automatically-testing-vscode-syntax
+
+project 'Progressive Web Apps'
+  post 2010435652374434656
+    pubdate 2020-10-26
+    title 'Getting Started with Progressive Web Apps'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/10/getting-started-with-progressive-web_43.html'
+    slug getting-started-with-progressive-web_43
+  post 4466367622903882333
+    pubdate 2020-10-29
+    title 'Adding to the Home Screen in PWA'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/10/adding-to-home-screen-in-pwa.html'
+    slug adding-to-home-screen-in-pwa
+  post 8047432954354314208
+    pubdate 2020-10-30
+    title 'PWA Notifications'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/10/pwa-notifications.html'
+    slug pwa-notifications
+
+project 'Playwright'
+  post 1993694428180739777
+    pubdate 2023-02-20
+    title 'Playwright and FBAR forms'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/02/playwright-and-fbar-forms.html'
+    slug playwright-and-fbar-forms
+  post 1594079499230002429
+    pubdate 2024-01-30
+    title 'Capturing Downloads in Playwright'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/01/capturing-downloads-in-playwright.html'
+    slug capturing-downloads-in-playwright
+  post 2844501365873692755
+    pubdate 2024-01-30
+    title 'Collecting the FBAR Data'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/01/collecting-fbar-data.html'
+    slug collecting-fbar-data
+
+project 'Planning Calendars'
+  post 5703218033657935997
+    pubdate 2023-07-18
+    title 'Planning Calendars'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/07/planning-calendars.html'
+    slug planning-calendars
+  post 7536003818410988927
+    pubdate 2023-07-18
+    title 'Wiring up the Basics'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/07/wiring-up-basics.html'
+    slug wiring-up-basics
+  post 4112269598829131945
+    pubdate 2023-07-19
+    title 'Basic CSS'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/07/basic-css.html'
+    slug basic-css
+  post 1400669159747293467
+    pubdate 2023-07-20
+    title 'CSS from JavaScript'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/07/css-from-javascript.html'
+    slug css-from-javascript
+  post 4286887559402720939
+    pubdate 2023-07-20
+    title 'Handling paper sizes'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/07/handling-paper-sizes.html'
+    slug handling-paper-sizes
+  post 4280769236088431347
+    pubdate 2023-07-20
+    title 'Formatting for paper'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/07/formatting-for-paper.html'
+    slug formatting-for-paper
+  post 37139451446243186
+    pubdate 2023-07-21
+    title 'Month and Year'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/07/month-and-year.html'
+    slug month-and-year
+  post 3317759437332957780
+    pubdate 2023-07-22
+    title 'Importing ICS calendars'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/07/importing-ics-calendars.html'
+    slug importing-ics-calendars
+  post 8870054158588213187
+    pubdate 2023-07-26
+    title 'Sharing Calendars'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/07/sharing-calendars.html'
+    slug sharing-calendars
+
+project 'Drawing Diagrams'
+  post 6892821556945907774
+    pubdate 2023-09-26
+    title 'Drawing Diagrams'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/09/drawing-diagrams.html'
+    slug drawing-diagrams
+  post 6633438121989374844
+    pubdate 2023-09-26
+    title 'Parsing the Diagram Description'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/09/parsing-diagram-description_22.html'
+    slug parsing-diagram-description_22
+  post 403070820212156314
+    pubdate 2023-09-26
+    title 'Partitioning the Diagram'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/09/partitioning-diagram.html'
+    slug partitioning-diagram
+  post 5770667039247791701
+    pubdate 2023-09-26
+    title 'Laying out the diagram'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/09/laying-out-diagram.html'
+    slug laying-out-diagram
+  post 216865392463845041
+    pubdate 2023-09-27
+    title 'Rendering the Diagram'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/09/rendering-diagram.html'
+    slug rendering-diagram
+  post 857208866537556493
+    pubdate 2023-09-27
+    title 'Polishing things off (for now)'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/09/polishing-things-off-for-now.html'
+    slug polishing-things-off-for-now
+
+project 'Rescuing ScriptFormatter'
+  post 5990414673229658387
+    pubdate 2024-08-13
+    title 'Rescuing ScriptFormatter'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/08/rescuing-scriptformatter.html'
+    slug rescuing-scriptformatter
+  post 2815437798617607368
+    pubdate 2024-08-21
+    title 'ScriptFormatter main()'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/08/scriptformatter-main.html'
+    slug scriptformatter-main
+  post 4792616918079826193
+    pubdate 2024-08-21
+    title 'Reading the Configuration'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/08/reading-configuration_42.html'
+    slug reading-configuration_42
+  post 1457763101272024571
+    pubdate 2024-09-06
+    title 'Modular processors'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/09/modular-processors.html'
+    slug modular-processors
+  post 4893889982638335560
+    pubdate 2024-09-11
+    title 'Wrapping up the Processors'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/09/wrapping-up-processors.html'
+    slug wrapping-up-processors
+  post 3453638732866929513
+    pubdate 2024-09-11
+    title 'Handling Git Projects'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/09/handling-git-projects.html'
+    slug handling-git-projects
+
+project 'Monkey C and Garmin watches'
+  post 4982087676430438900
+    pubdate 2024-10-02
+    title 'Monkey C'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/10/monkey-c.html'
+    slug monkey-c
+  post 1326759394390845059
+    pubdate 2024-10-02
+    title 'PHP to read metrolink data'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/10/php-to-read-metrolink-data.html'
+    slug php-to-read-metrolink-data
+  post 6380672175950933028
+    pubdate 2024-10-08
+    title 'Getting started with Monkey C'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/10/getting-started-with-monkey-c.html'
+    slug getting-started-with-monkey-c
+  post 9196371434855703364
+    pubdate 2024-10-08
+    title 'Metrolink Application on the Watch'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/10/metrolink-application-on-watch.html'
+    slug metrolink-application-on-watch
+  post 64203690308528327
+    pubdate 2024-10-09
+    title 'Startup Screens'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/10/startup-screens.html'
+    slug startup-screens
+  post 2841605212924075967
+    pubdate 2024-10-09
+    title 'Choosing a Route'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/10/choosing-route.html'
+    slug choosing-route
+  post 4164947347430158465
+    pubdate 2024-10-11
+    title 'Remembering the Current Route'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/10/remembering-current-route.html'
+    slug remembering-current-route
+  post 966938158769290691
+    pubdate 2024-10-13
+    title 'Scrolling through the Route'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/10/scrolling-through-route.html'
+    slug scrolling-through-route
+
+project 'A ChainLedger in Go'
+  post 5542654737751045404
+    pubdate 2024-12-11
+    title 'ChainLedger'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/12/chainledger_0.html'
+    slug chainledger_0
+  post 4989030269736818134
+    pubdate 2024-12-12
+    title 'Getting Started with Go'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/12/getting-started-with-go_37.html'
+    slug getting-started-with-go_37
+  post 417929943844325500
+    pubdate 2024-12-14
+    title 'A Simple Client and Server'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/12/a-simple-client-and-server_11.html'
+    slug a-simple-client-and-server_11
+  post 6586293011297345276
+    pubdate 2024-12-17
+    title 'Unpacking the Transactions'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/12/unpacking-transactions.html'
+    slug unpacking-transactions
+  post 3736206058822877639
+    pubdate 2024-12-25
+    title 'Resolving a transaction'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/12/resolving-transaction_11.html'
+    slug resolving-transaction_11
+  post 2261678522542092006
+    pubdate 2024-12-27
+    title 'Storing the Transaction'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/12/storing-transaction.html'
+    slug storing-transaction
+  post 6563820581490612786
+    pubdate 2025-01-12
+    title 'Testing at Scale'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/01/testing-at-scale.html'
+    slug testing-at-scale
+  post 5987916608969200161
+    pubdate 2025-01-15
+    title 'Building a Block'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/01/building-block.html'
+    slug building-block
+  post 148059690197425444
+    pubdate 2025-01-18
+    title 'Implementing the Journal'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/01/implementing-journal.html'
+    slug implementing-journal
+  post 7441243536546306910
+    pubdate 2025-01-21
+    title 'A Digression on Concurrency'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/01/a-digression-on-concurrency.html'
+    slug a-digression-on-concurrency
+  post 2833378329180253777
+    pubdate 2025-01-23
+    title 'Storing the Block'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/01/storing-block.html'
+    slug storing-block
+  post 3949525234044895544
+    pubdate 2025-01-26
+    title 'Configuring Nodes'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/01/configuring-nodes.html'
+    slug configuring-nodes
+  post 4151446107553073375
+    pubdate 2025-02-03
+    title 'Internode Communication'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/02/internode-communication.html'
+    slug internode-communication
+  post 1208633253950841342
+    pubdate 2025-03-03
+    title 'Handling Remote Messages'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/handling-remote-messages.html'
+    slug handling-remote-messages
+  post 6049513787645844033
+    pubdate 2025-03-04
+    title 'Handling Remote Blocks'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/handling-remote-blocks_01207425402.html'
+    slug handling-remote-blocks_01207425402
+  post 7517599581419605295
+    pubdate 2025-03-05
+    title 'Weaving the Chains Together'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/weaving-chains-together_5.html'
+    slug weaving-chains-together_5
+  post 6398594026087893645
+    pubdate 2025-03-05
+    title 'Signing the Weaves'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/signing-weaves.html'
+    slug signing-weaves
+  post 4026921524223252700
+    pubdate 2025-03-06
+    title 'Go and Modules'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/go-and-modules.html'
+    slug go-and-modules
+
+project 'JavaScript Routing'
+  post 5141471069952115552
+    pubdate 2025-02-14
+    title 'Client-side Routing in a Javascript Application'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/02/client-side-routing-in-javascript.html'
+    slug client-side-routing-in-javascript
+
+project 'NFC and Contactless'
+  post 7231962440089836505
+    pubdate 2025-03-10
+    title 'NFC and Contactless'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/nfc-and-contactless.html'
+    slug nfc-and-contactless
+  post 6873815094871064456
+    pubdate 2025-03-10
+    title 'Figuring out the Connection'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/figuring-out-connection.html'
+    slug figuring-out-connection
+  post 2975556795944223587
+    pubdate 2025-03-10
+    title 'Getting Started on a Mac'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/getting-started-on-mac.html'
+    slug getting-started-on-mac
+  post 5556006973674127141
+    pubdate 2025-03-10
+    title 'Understanding show-atr'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/understanding-show-atr.html'
+    slug understanding-show-atr
+  post 205007689203376045
+    pubdate 2025-03-10
+    title 'APDU commands'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/apdu-commands.html'
+    slug apdu-commands
+  post 3069849024711017566
+    pubdate 2025-03-10
+    title 'NFC Alphabet Soup'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/nfc-alphabet-soup.html'
+    slug nfc-alphabet-soup
+  post 4150425105487558184
+    pubdate 2025-03-10
+    title 'NDEF Commands'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/ndef-commands.html'
+    slug ndef-commands
+  post 1634704507267379485
+    pubdate 2025-03-11
+    title 'Getting Started with NFC on Android'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/getting-started-with-nfc-on-android.html'
+    slug getting-started-with-nfc-on-android
+  post 1314040834863734734
+    pubdate 2025-03-11
+    title 'Matching Android Intents'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/matching-android-intents.html'
+    slug matching-android-intents
+  post 1149364373851050533
+    pubdate 2025-03-11
+    title 'HCE: Host-based Card Emulation'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/hce-host-based-card-emulation.html'
+    slug hce-host-based-card-emulation
+  post 1873496445721849459
+    pubdate 2025-03-11
+    title 'Let's Review'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/lets-review.html'
+    slug lets-review
+  post 1200142678378900664
+    pubdate 2025-03-12
+    title 'A PoS Terminal App in Go'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/a-pos-terminal-app-in-go.html'
+    slug a-pos-terminal-app-in-go
+  post 9060993003398756534
+    pubdate 2025-03-13
+    title 'Parsing APDU on Android'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/parsing-apdu-on-android.html'
+    slug parsing-apdu-on-android
+  post 2774554864569871809
+    pubdate 2025-03-14
+    title 'Showing the Receipt'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/showing-receipt.html'
+    slug showing-receipt
+
+project 'A Javascript Debugger plugin'
+  post 6884069125970630600
+    pubdate 2025-03-24
+    title 'A Debugging Plugin for Chrome'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/a-debugging-plugin-for-chrome_23.html'
+    slug a-debugging-plugin-for-chrome_23
+  post 6334953804904188222
+    pubdate 2025-03-25
+    title 'A Very Simple Compiler'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/a-very-simple-compiler_23.html'
+    slug a-very-simple-compiler_23
+  post 6743920747384454716
+    pubdate 2025-03-26
+    title 'A JavaScript Runtime'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/a-javascript-runtime_23.html'
+    slug a-javascript-runtime_23
+  post 5368049381568307638
+    pubdate 2025-03-27
+    title 'Getting Started on the Extension'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/getting-started-on-extension.html'
+    slug getting-started-on-extension
+  post 6560424842395549649
+    pubdate 2025-03-28
+    title 'Showing Source Code'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/showing-source-code.html'
+    slug showing-source-code
+  post 2537137749081837467
+    pubdate 2025-03-31
+    title 'Setting a Breakpoint'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/setting-breakpoint.html'
+    slug setting-breakpoint
+  post 7401993129281889698
+    pubdate 2025-04-01
+    title 'Breaking at a Breakpoint'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/breaking-at-breakpoint_23.html'
+    slug breaking-at-breakpoint_23
+  post 8066822665025449164
+    pubdate 2025-04-02
+    title 'Toolbar'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/toolbar.html'
+    slug toolbar
+  post 5156341728509284389
+    pubdate 2025-04-03
+    title 'What is the Current State?'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/04/what-is-current-state.html'
+    slug what-is-current-state
+  post 7745110292012033660
+    pubdate 2025-04-04
+    title 'Restrict to TILL Files'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/04/restrict-to-till-files.html'
+    slug restrict-to-till-files
+  post 8862293186077772934
+    pubdate 2025-04-05
+    title 'Inspecting the DOM'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/04/inspecting-dom.html'
+    slug inspecting-dom
+
+project 'Filing Accounts'
+  post 6418259234475473654
+    pubdate 2025-05-22
+    title 'Company Accounts'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/05/company-accounts.html'
+    slug company-accounts
+  post 3294302729674323719
+    pubdate 2025-05-23
+    title 'Building out a Pipeline'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/05/building-out-pipeline.html'
+    slug building-out-pipeline
+  post 4444192109159935865
+    pubdate 2025-05-23
+    title 'Reading the Spreadsheet'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/05/reading-spreadsheet.html'
+    slug reading-spreadsheet
+  post 7736232951626203655
+    pubdate 2025-05-24
+    title 'Generating the XML'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/05/generating-xml.html'
+    slug generating-xml
+  post 6929930086948969090
+    pubdate 2025-05-25
+    title 'Processing the Verbs'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/05/processing-verbs.html'
+    slug processing-verbs
+  post 1729912710764323124
+    pubdate 2025-05-26
+    title 'Generating Reports'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/05/generating-reports.html'
+    slug generating-reports
+  post 6376233134706843688
+    pubdate 2025-05-27
+    title 'iXBRL Reporter'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/05/ixbrl-reporter.html'
+    slug ixbrl-reporter
+  post 5013663065762720108
+    pubdate 2025-05-28
+    title 'Working with the Government'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/05/working-with-government.html'
+    slug working-with-government
+  post 3888439587634329525
+    pubdate 2025-05-29
+    title 'Generating the CT600 XML'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/05/generating-ct600-xml.html'
+    slug generating-ct600-xml
+  post 7690208153343628239
+    pubdate 2025-05-30
+    title 'Customizing the CT600'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/05/customizing-ct600.html'
+    slug customizing-ct600
+  post 8645765373567737218
+    pubdate 2025-05-31
+    title 'Main CT600 Submitter'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/05/main-ct600-submitter.html'
+    slug main-ct600-submitter
+  post 6279492727913206506
+    pubdate 2025-07-09
+    title 'On Schemas and Things'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/on-schemas-and-things.html'
+    slug on-schemas-and-things
+  post 4168094034589989216
+    pubdate 2025-07-10
+    title 'Managing Submissions'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/managing-submissions.html'
+    slug managing-submissions
+  post 1027151256069895122
+    pubdate 2025-07-11
+    title 'Polling for Responses'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/polling-for-responses.html'
+    slug polling-for-responses
+  post 8423439111727224893
+    pubdate 2025-07-12
+    title 'CompanyTaxReturn'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/companytaxreturn.html'
+    slug companytaxreturn
+  post 5907668340861803516
+    pubdate 2025-07-13
+    title 'Fixing the IRmark'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/fixing-irmark.html'
+    slug fixing-irmark
+  post 5803727829148756084
+    pubdate 2025-07-22
+    title 'Including Accounts'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/08/including-accounts.html'
+    slug including-accounts
+  post 6973912287941922693
+    pubdate 2025-07-24
+    title 'iXBRL Schemas'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/08/ixbrl-schemas.html'
+    slug ixbrl-schemas
+  post 4754380395912203422
+    pubdate 2025-12-20
+    title 'Exclusive vs Inclusive Canonicalization'
+    url 'https://ignorancemaybestrength.blogspot.com/2026/01/exclusive-vs-inclusive-canonicalization.html'
+    slug exclusive-vs-inclusive-canonicalization
+  post 9155869074630676493
+    pubdate 2026-01-19
+    title 'Submitting Real Accounts and Computations'
+    url 'https://ignorancemaybestrength.blogspot.com/2026/01/submitting-real-accounts-and.html'
+    slug submitting-real-accounts-and
+  post 4734187773856492886
+    pubdate 2026-01-21
+    title 'Refactoring to etree'
+    url 'https://ignorancemaybestrength.blogspot.com/2026/01/refactoring-to-etree.html'
+    slug refactoring-to-etree
+  post 8635272755044819646
+    pubdate 2026-01-27
+    title 'Figuring out the Errors'
+    url 'https://ignorancemaybestrength.blogspot.com/2026/01/figuring-out-errors.html'
+    slug figuring-out-errors
+  post 1195410349484364876
+    pubdate 2026-01-29
+    title 'Now Let's Figure out the iXBRL'
+    url 'https://ignorancemaybestrength.blogspot.com/2026/01/now-lets-figure-out-ixbrl.html'
+    slug now-lets-figure-out-ixbrl
+  post 5924565355101146667
+    pubdate 2026-01-30
+    title 'Time to Start Generating the iXBRLs'
+    url 'https://ignorancemaybestrength.blogspot.com/2026/01/time-to-start-generating-ixbrls.html'
+    slug time-to-start-generating-ixbrls
+
+project 'Graph Databases'
+  post 3056004017067737924
+    pubdate 2025-07-13
+    title 'Building a Graph'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/building-graph.html'
+    slug building-graph
+  post 1825017207886983768
+    pubdate 2025-07-16
+    title 'A Graph Database'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/a-graph-database.html'
+    slug a-graph-database
+  post 6347666600954981628
+    pubdate 2025-07-17
+    title 'Deploying Infrastructure'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/deploying-infrastructure.html'
+    slug deploying-infrastructure
+  post 7232774076532861735
+    pubdate 2025-07-17
+    title 'Populating the Tables'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/populating-tables.html'
+    slug populating-tables
+  post 7165258350524231795
+    pubdate 2025-07-18
+    title 'Connecting to Neptune'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/connecting-to-neptune.html'
+    slug connecting-to-neptune
+  post 187357954073218437
+    pubdate 2025-07-19
+    title 'Node Creation Syntax'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/node-creation-syntax.html'
+    slug node-creation-syntax
+  post 2170151107177373748
+    pubdate 2025-07-19
+    title 'Cleaning Neptune'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/cleaning-neptune.html'
+    slug cleaning-neptune
+  post 3435096959846395251
+    pubdate 2025-07-21
+    title 'Watching Stocks'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/watching-stocks.html'
+    slug watching-stocks
+  post 5284765350979781007
+    pubdate 2025-07-21
+    title 'Finding Watchers'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/finding-watchers.html'
+    slug finding-watchers
+  post 1760673770947771012
+    pubdate 2025-07-22
+    title 'Notifying Watchers'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/notifying-watchers.html'
+    slug notifying-watchers
+  post 2014810795442365209
+    pubdate 2025-08-11
+    title 'Building a Stock Watching App'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/08/building-stock-watching-app.html'
+    slug building-stock-watching-app
+  post 1289663302016814920
+    pubdate 2025-08-12
+    title 'Delivering Prices from a Lambda'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/08/delivering-prices-from-lambda.html'
+    slug delivering-prices-from-lambda
+  post 8407544350131302208
+    pubdate 2025-08-12
+    title 'Accessing Services from a VPC Lambda'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/08/accessing-services-from-vpc-lambda.html'
+    slug accessing-services-from-vpc-lambda
+  post 6251244909083869887
+    pubdate 2025-08-13
+    title 'Publishing New Stock Prices'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/08/publishing-new-stock-prices.html'
+    slug publishing-new-stock-prices
+  post 6513335760465895957
+    pubdate 2025-08-14
+    title 'Coupling up Neptune'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/08/coupling-up-neptune.html'
+    slug coupling-up-neptune
+
+project 'An Operating System in Rust'
+  post 7159798807644907886
+    pubdate 2023-12-04
+    title 'Getting started with Rust'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/12/getting-started-with-rust.html'
+    slug getting-started-with-rust
+  post 1743416883798013082
+    pubdate 2023-12-29
+    title 'An Operating System?'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/12/an-operating-system.html'
+    slug an-operating-system
+  post 3354935574389000580
+    pubdate 2023-12-29
+    title 'A Simple Bare Metal Program'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/12/a-simple-bare-metal-program.html'
+    slug a-simple-bare-metal-program
+  post 5493065384568452461
+    pubdate 2024-01-03
+    title 'Figuring out the Issues'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/12/figuring-out-issues.html'
+    slug figuring-out-issues
+  post 3406403347979866039
+    pubdate 2024-01-04
+    title 'UART and Real Hardware'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/01/uart-and-real-hardware.html'
+    slug uart-and-real-hardware
+  post 6030391287109396420
+    pubdate 2024-01-05
+    title 'Fixing Blue Homer'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/01/fixing-blue-homer.html'
+    slug fixing-blue-homer
+  post 4472168016906405075
+    pubdate 2024-01-06
+    title 'Unit Tests in Rust'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/01/unit-tests-in-rust.html'
+    slug unit-tests-in-rust
+  post 5315181840498722026
+    pubdate 2024-01-07
+    title 'Getting to Grips with Memory Allocation'
+    url 'https://ignorancemaybestrength.blogspot.com/2024/01/getting-to-grips-with-memory-allocation.html'
+    slug getting-to-grips-with-memory-allocation
+
+project 'Guest Posts'
+  post 1880214727754648378
+    pubdate 2020-06-30
+    title 'A Guest Post By Nelson'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/06/a-guest-post-by-nelson_21.html'
+    slug a-guest-post-by-nelson_21
