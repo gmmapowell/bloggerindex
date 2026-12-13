@@ -1,0 +1,160 @@
+You may or may not know what <a href="https://en.wikipedia.org/wiki/Conic_section" rel="nofollow">Conic Sections</a> are.&nbsp; They are a somewhat advanced topic in mathematics which describe a whole bunch of algebraic equations and relationships derived from a geometrical model. Basically, you have two cones of the same size placed on top of each other and then slice through them with any plane.<br />
+<br />
+The downside is that it's almost invariably very hard to visualize what is going on.&nbsp; In general, I recommend (conical, obviously) party hats at a sandy beach, but I thought that it would be a good thing to use to dig my teeth into WebGL before going onto the things that I more want to actually achieve.<br />
+<br />
+Consider this picture from the referenced Wikipedia article:<br />
+<div class="separator" style="clear: both; text-align: center;">
+<a href="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgph9WZhYzxonOPmXEmqz4Tar7N1XAkPrJ_sZB68hX9PPBbtdT5oA1iQ54igNOO5AObgnq9PW94eyoQUa_29PtstLkDJ0pR10T98DbfGsqrZNzWxsgPCWkiGF24vmeqCUMTEcTf239DM-o/s1600/1599px-Conic_sections_with_plane.svg.png" imageanchor="1" style="margin-left: 1em; margin-right: 1em;"><img border="0" data-original-height="1066" data-original-width="1599" height="213" src="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgph9WZhYzxonOPmXEmqz4Tar7N1XAkPrJ_sZB68hX9PPBbtdT5oA1iQ54igNOO5AObgnq9PW94eyoQUa_29PtstLkDJ0pR10T98DbfGsqrZNzWxsgPCWkiGF24vmeqCUMTEcTf239DM-o/s320/1599px-Conic_sections_with_plane.svg.png" width="320" /></a></div>
+It's not wonderfully clear what's going on.&nbsp; But imagine if you will that instead of the cones staying still the <i>plane</i>&nbsp;stayed still as the surface of the screen.&nbsp; You could then rotate, move and adjust the&nbsp; cones and see the effects of your actions on the conic sections.&nbsp; Moreover, by cunning use of the camera "near and far" options, I'm hoping that we can show <i>just</i>&nbsp;the resultant curve.<br />
+<h2>
+The Plan</h2>
+<div>
+This blog is meant to be about experimentation - but I'll be honest.&nbsp; Often by the time I write things up here the experiments are complete and I know what worked and what didn't.&nbsp; But on this occasion I'm really going in blind.&nbsp; So let's have a plan:</div>
+<div>
+<ul>
+<li>Let's create a basic HTML outline with the two canvases and a simple model (of two cones) standing vertically as in the picture above.&nbsp; I'll try to set the camera up correctly on the right hand one so that it just shows a pair of crossed lines (the degenerate case).</li>
+<li>Then let's add a simple drag event as with the moon that <a href="https://ignorancemaybestrength.blogspot.com/2020/05/rotating-cones.html">enables the cones to be rotated</a> while continuing to have their origin on the plane (which will continue to be a degenerate case).</li>
+<li>Then let's add scroll or zoom events near the origin which enable us <a href="https://ignorancemaybestrength.blogspot.com/2020/05/moving-cones-backwards-and-forwards.html">to move it back into the screen or forward</a> out of the screen.</li>
+<li>Allow full control by allowing a scroll or zoom event away from the origin <a href="https://ignorancemaybestrength.blogspot.com/2020/05/adjusting-apex-angle.html">to change the apex angle of the cones</a>.</li>
+</ul>
+<div>
+So I'm just going to wander off and create a project and some code.&nbsp; I'll be back in a little while with a tag for you to check out to follow along; I'm going to quote some parts of the code that I find interesting, but if you want to see the whole thing you'll need to check out <a href="https://www.blogger.com/u/2/git@github.com:gmmapowell/ignorance-may-be-strength.git" rel="nofollow">the repo</a>.<br />
+<h2>
+Create a basic outline</h2>
+</div>
+</div>
+<div>
+I suspected that wasn't as easy as it looked like it might be.&nbsp; You can check out the "current" state of affairs by checking out the tag <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">PHILO_CONIC_BASIC_OUTLINE</span>.<br />
+<br />
+The first casualty was the thought that we could use two canvases.&nbsp; I was thinking that we could just call the PhiloGL constructor twice (once for each canvas) and everything would be fine.&nbsp; It turns out that when PhiloGL describes the "application" as an <i>application</i>, it means just that: it is the application covering the entire Javascript context.&nbsp; I don't know (and didn't investigate) whether this limitation is due to PhiloGL, the underlying model or the underlying hardware.&nbsp; Neither did I consider mitigation strategies - such as using an iframe.&nbsp; Instead, I just chose a different strategy.&nbsp; When the time comes we will try to place a semi-opaque dark square across the entirety of the <i>z</i>&nbsp;= 0 plane which I think should do enough of a trick.<br />
+<h3>
+Boilerplate</h3>
+<div>
+So the first thing that I did was to set up the outermost boilerplate: the HTML file and the same structure of a Javascript file with a nested PhiloGL application constructor call.&nbsp; Within that, I have a fairly generic camera definition, a simple texture definition (which I will return to later), an <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">onError</span> method and an <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">onLoad</span> method which creates and renders a scene consisting of two cones.</div>
+<h3>
+Creating a Cone</h3>
+Because I'm creating two cones, I decided to place the construction in a function:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+function cone(yd, rot) {<br />
+&nbsp; var ret = new PhiloGL.O3D.Cone({<br />
+&nbsp; &nbsp; radius: 20,<br />
+&nbsp; &nbsp; height: 50,<br />
+&nbsp; &nbsp; nradial: 20,<br />
+&nbsp; &nbsp; textures: ['img/balloons.png']<br />
+&nbsp; });<br />
+&nbsp; ret.position.y = yd;<br />
+&nbsp; ret.rotation.set(0, 0, rot);<br />
+&nbsp; ret.update();<br />
+&nbsp; return ret;<br />
+}
+</span>
+</blockquote>
+</div>
+<div>
+I know what you're thinking: that looks complicated just to create a cone.&nbsp; Bear with me.</div>
+<div>
+<br /></div>
+<div>
+The actual cone creation is quite simple.&nbsp; It would seem that all the arguments are in fact options but you probably want to specify the radius and the height - the ratio of these two gives you the "slope" of the cone.</div>
+<div>
+<br /></div>
+<div>
+Because all shapes in WebGL are in fact just compound triangles, I found that the default cone rendering (with <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">nradial</span> set to 10) looked a bit "sharp" rather than rounded and found (by experiment) that 20 was the sweet spot (obviously the more you have the slower the render).<br />
+<br />
+I had a lot of issues with the texture and I still don't really understand them; I'll come back to that in a bit.<br />
+<br />
+Now, as I've said, I want two cones meeting at the origin: one facing up and one facing down.&nbsp; When I first rendered the first cone, I was surprised to see that it was centered in the screen rather than (for want of a better word) sitting on the x-axis.<br />
+<br />
+It would seem that the designers decided that the right thing to do would be to have the center of the cone be halfway up the central axis.&nbsp; I'm not quite sure what drove this choice - in fact, I couldn't even confirm that it was true - but it means that we have to move both cones and invert the top one.<br />
+<br />
+These "instructions" are passed in to the method as arguments.&nbsp; <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">yd</span> is the "y displacement", i.e. the amount we want to move the cone up or down the <i>y</i>-axis.&nbsp; The <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">rot</span> is a rotation (in radians) we want to apply in the XY plane (i.e. about the <i>z</i>-axis).<br />
+<br />
+Every O3D model (including Cone here) exposes both position and rotation as properties you can adjust.&nbsp; However, adjusting them is not, of itself, enough: you then need to <i>tell</i>&nbsp;the object that you have adjusted the properties by calling the <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">update</span> method.<br />
+<br />
+Since we are only interested (at the moment) in moving the cone up and down the <i>y-</i>axis, we only adjust the position.<i>y</i> value.<br />
+<br />
+The specification of the rotation boggles my mind, but basically it consists of three values: the amount to rotate about each axis.&nbsp; In this case, we want a fairly simple rotation: 180º (π radians) about the <i>z</i>-axis which is easy enough to specify, but I feel that there must be some more consistent way of specifying this which I haven't seen yet.&nbsp; Hopefully we will get back to it later in the exercise.<br />
+<h3>
+Building the Scene</h3>
+</div>
+<div>
+With the ability to create cones in place, we can now construct the scene:</div>
+<div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+var top = cone(25, Math.PI);<br />
+var bottom = cone(-25, 0);<br />
+<br />
+app.scene.add(top);<br />
+app.scene.add(bottom);<br />
+<br />
+draw();<br />
+</span>
+</blockquote>
+This is very simple: we create the two cones, add them to the scene and then draw the scene.</div>
+<div>
+<h3>
+Drawing the Scene</h3>
+</div>
+<div>
+The guts of the draw() method is probably where I'm weakest in terms of understanding what I did.&nbsp; I mainly just copied the code that we looked at in the example.</div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+gl.viewport(0, 0, app.canvas.width, app.canvas.height);<br />
+gl.clearColor(0.7, 0.7, 0.7, 1);<br />
+gl.clearDepth(1);<br />
+gl.enable(gl.DEPTH_TEST);<br />
+gl.depthFunc(gl.LEQUAL);<br />
+gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);<br />
+<br />
+app.scene.render();<br />
+</span>
+</blockquote>
+<div>
+<div>
+As with the example, I have created a variable <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">gl</span> which is just an alias for <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">app.gl</span>.</div>
+<div>
+<br /></div>
+<div>
+The first line defines where the output is going to go and I have stuck with the assumption that we want to use the entire canvas.&nbsp; The second line specifies the clear (or background) color.&nbsp; I have chosen a "light" gray, but to the human eye it is more of a neutral gray.&nbsp; Skipping over the lines I really don't understand, the penultimate line actually clears the canvas and then the final line renders the entire scene to the canvas.</div>
+<h3>
+Texture</h3>
+<div>
+Finally, let's talk about the texture.&nbsp; I'd said before that I usually recommend (conical) party hats as the way to go in understanding conic sections, so I thought I'd carry on that theme by putting some balloons on the cones.</div>
+<div>
+<br /></div>
+<div>
+I kept - and keep - on getting an error about "there not being any texture bound".&nbsp; Googling suggests this has something to do with the texture not being loaded, which makes sense, except it happens so much that it doesn't seem entirely plausible.&nbsp; Anyway, I have just stopped paying any attention to it.</div>
+<div>
+<br /></div>
+<div>
+The basic setup is to declare a texture in the textures argument of the constructor.&nbsp; There appear to be a lot of options you can specify, but I didn't understand any of them and nothing I played with seemed to make my life any better or worse.&nbsp; So I ended up with the simplest thing that could possibly work:</div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+textures: {<br />
+&nbsp; src: ['img/balloons.png']<br />
+},</span></blockquote>
+</div>
+<div>
+<div>
+The image I downloaded off the internet was a JPEG, but it would seem that JPEGs are not supported.&nbsp; This is based off the fact that I received a bizarre error message when I tried it.&nbsp; I converted it to a PNG only that didn't work either; this time I received an error message about powers of two.&nbsp; I then shrank my image to exactly 512x512 and saved that as PNG and that works.&nbsp; I don't know the details.</div>
+<div>
+<br /></div>
+<div>
+It would seem that the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">src</span> parameter becomes the id of the texture.&nbsp; Anyway, as noted above, when creating the cone, we simply specify the value of the texture's&nbsp;<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">src</span> string as the texture we want to use:</div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+var ret = new PhiloGL.O3D.Cone({<br />
+&nbsp; ...<br />
+&nbsp; textures: ['img/balloons.png']<br />
+});
+</span>
+</blockquote>
+</div>
+<div>
+<h2>
+Summary</h2>
+<div>
+Having understood the basic mechanics of building WebGL applications, I made a plan to build a conic section visualizer and started the process by building and rendering a simple scene consisting of two party hats.</div>
+</div>

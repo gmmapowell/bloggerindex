@@ -1,0 +1,149 @@
+This post is technically a bit off topic, since the theme is supposed to be things I am ignorant about and I am in fact a compiler expert - I read the Dragon Book in 1986, after I'd already written a few parsers; I've got a PhD in the area; I've worked for a compiler company; I implemented the IDL spec for TIBCO's CORBA implementation; yada, yada, yada.<br />
+<br />
+But most of the parsers I've written over the past 25 years have been done using Agile methods and TDD in particular while discovering the application domain, rather than relying on formal grammars.&nbsp; But while working on my FLAS compiler recently, I felt I'd hit a brick wall in terms of understanding the parser in terms of the wider context and looked back at that <a href="http://www.ing.iac.es/~docs/external/corba/idl-spec.pdf" rel="nofollow">IDL spec</a> I'd implemented in 1994 and thought, "I need something like this".<br />
+<br />
+But I don't like writing documents like that, let alone maintaining them.&nbsp; So I thought "let's get the computer to write the document".&nbsp; And so, let the experimentation begin ...<br />
+<h2>
+Obviously the computer can't actually write documents ...</h2>
+<div>
+Computers can't write documents.&nbsp; At least not in general.&nbsp; But that isn't really what I meant.&nbsp; I want it to do all the hard formatting and repetition for me, based on an explanation of what the grammar should be.&nbsp; I want it to be flexible enough to change whenever I want to add or remove or rule, or just change the name of something.&nbsp; I want it to renumber everything and make sure all the references are accurate.&nbsp; I want it to tell me when I've made a mistake (omitted something, defined something twice, not used anything ...).&nbsp; In short, <i>all</i> I want to do is to specify the grammar formally, and that only in order to make myself commit to exactly what I want it to be and describe what the semantics are supposed to be.</div>
+<div>
+<br /></div>
+<div>
+To understand what I'm talking about, look at that&nbsp;<a href="http://www.ing.iac.es/~docs/external/corba/idl-spec.pdf" rel="nofollow">IDL spec</a>, particularly the grammar starting in section 3.4.&nbsp; Everything in the grammar is duplicated: section 3.4 has a "summary" of all the rules, and then section 3.5 goes back and looks at each group of rules together explaining both the intricacies of parsing them and the intended semantics of the various constructions.</div>
+<div>
+<br /></div>
+<div>
+Each of the rules references various other items, including tokens (described in section 3.2) and other rules in the grammar.</div>
+<div>
+<br /></div>
+<div>
+Each rule has a number associated with it, and fairly obviously, the numbers are presented in ascending order.</div>
+<div>
+<br /></div>
+<div>
+I want all of that, I just don't want to have to create it, and I certainly don't want to maintain it when I decide to add a new rule between 35 and 36.&nbsp; Or to change one name.</div>
+<div>
+<br /></div>
+<div>
+In short, I want a programming language.&nbsp; Except I don't want to use something like YACC, because I don't want to try and go straight from the specification to generating a parser; that never works for me.</div>
+<div>
+<br /></div>
+<div>
+So I'm going to use XML.</div>
+<div>
+<br /></div>
+<div>
+XML gets a lot of bad press, and has a lot of haters.&nbsp; Particularly among the "cool kids" who do front end development and think for some reason that YAML and JSON are so much better, apparently based on the fact that they have less angle brackets and more curly ones.&nbsp; But on this specific occasion, I think it's the right tool for the job.&nbsp; Let me briefly explain why.</div>
+<div>
+<ul>
+<li>First and foremost, it's very easy to parse.&nbsp; I've worked with various XML formats before for one reason or another (and often hated it) but have developed a very convenient XML processing library that wraps the standard Java one and makes this kind of work remarkably easy.</li>
+</ul>
+</div>
+<div>
+<ul>
+<li>It is clear from the outset that this definition needs to combine "definitions" and "text".&nbsp; XML is very good at this - much better than JSON or YAML.&nbsp; Including HTML inside XML can be a bit tricky, but as long as you stick to XHTML and don't try and get fancy with DTDs, it all works fine.</li>
+</ul>
+</div>
+<div>
+<ul>
+<li>The structure of the formal grammar is very repetitive and quite flat, and so the XML representation is remarkably easy both to represent and read (as I hope you'll agree with the examples below).</li>
+</ul>
+</div>
+<div>
+OK, enough of the XML sales pitch.&nbsp; Let's get down to the meat of it.</div>
+<h2>
+Representing a production as XML</h2>
+<div>
+So, all those rules in the grammar are basically just <i>production</i>s - that's the technical term for a name (specifically a <i>non-terminal</i>) on the left which can be <i>produced</i>&nbsp;when the parser sees one of the possible sequences of <i>terminals</i>&nbsp;(or <i>tokens)</i>&nbsp;and non-terminals on the right hand side.</div>
+<div>
+<br /></div>
+<div>
+Consider this rule from my grammar:</div>
+<div>
+<br /></div>
+<div>
+(50)&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;<b><span style="font-family: courier;">list-literal ::= OSB CSB </span></b><br />&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;<span style="font-family: courier;"><b>|</b>&nbsp; &nbsp;<b>OSB</b> <i>&lt;expression&gt; &lt;comma-expression&gt;</i>* <b>CSB</b>&nbsp;</span></div><div><span style="font-family: courier;"><br />
+</span><div>
+This defines a list literal in the language, which is basically exactly the same as it is in JavaScript or any functional language.&nbsp; Things like this:</div>
+<div>
+<ul>
+<li><span style="font-family: courier;">[]&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;</span>- the empty list</li>
+<li><span style="font-family: courier;">[1]</span>&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; - a simple list</li>
+<li><span style="font-family: courier;">[a,b]</span>&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;- a list with two elements</li>
+<li><span style="font-family: courier;">[2+3, "hello".length()]</span>&nbsp; &nbsp; &nbsp;- a list with two expressions</li>
+</ul>
+<div>
+Formally, it says that there are two cases for defining a list literal.&nbsp; It is possible to produce a list literal by either following the first case and having an "<b>O</b>pen <b>S</b>quare <b>B</b>racket" followed by a "<b>C</b>lose <b>S</b>quare <b>B</b>racket" (i.e. the empty list) or by having those with a non-terminal <i>expression </i>followed by zero or more non-terminal <i>comma-expression</i>s. You'd have to go and look for those rules (currently 48 and 51 respectively) to check, but informally it's fairly obvious that that covers all the other cases - one or more expressions separated by commas.</div>
+</div>
+<div>
+<br /></div>
+<div>
+Note, however, that this formulation expressly prohibits the trailing comma which is allowed in JavaScript (but not in JSON).&nbsp; Changing the grammar to support that (in one of several different ways) is left as an exercise to the reader.&nbsp; What I'm interested in here is how that is represented in XML.</div>
+<div>
+<br /></div>
+<div>
+At the outermost level, it's a production and we want to call it <i>list-literal</i>, so let's do that:</div>
+<div><br /></div></div><blockquote style="border: none; margin: 0px 0px 0px 40px; padding: 0px; text-align: left;"><div><div><span style="font-family: courier;">&lt;production name='list-literal'&gt; </span></div></div><div><div><span style="font-family: courier;"> ... </span></div></div><div><div><span style="font-family: courier;"> &lt;/production&gt; </span></div></div></blockquote><div><div><div style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt; text-align: left;"><br /></div><div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+That's enough to define the production name, make it available as a reference, and give it a number.&nbsp; But that only defines the left hand side of the production.<br />
+<br />
+The internals give more information.<br />
+<br />
+For the more detailed description of the grammar, each production needs to be placed in a particular <i>section</i>, along with a description.&nbsp; It would be possible, indeed reasonable, to group the productions in XML inside a <span style="font-family: courier;">&lt;section&gt;</span> block, but in the end I decided I wanted the flexibility to have the rules in one order and the sections potentially grouping from different areas.&nbsp; I haven't used that flexibility, but it led to me putting the section inside the production:<br /></div></div></div><div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;"><br /></div><blockquote style="border: none; margin: 0 0 0 40px; padding: 0px;"><div><div><div style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt; text-align: left;"><span style="font-family: courier;">&lt;section title='Expressions' /&gt;</span>&nbsp;</div></div></div></blockquote><div><div><div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;"><br /></div><div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">One consequence of this choice is the odd feature that the first time a particular section is named, it has to include a <span style="font-family: courier;">&lt;description&gt;</span> element; on subsequent usages, such as this one, that is forbidden and only the title is required.<br />
+<br />
+Finally, the rule has a body; that is the set of productions that make it up.&nbsp; As you would expect, this is basically a tree of all the things you see on the right hand side.<br />
+<br />As a tree, it consists of multiple "levels" of definition.&nbsp; At the top level, this is an "OR" definition, so we declare an <span style="font-family: courier;">&lt;or&gt;</span> element, and then nest the cases inside it - one per line of the text representation.&nbsp; In this case, each of those is a "sequence" of other definitions, so we use a <span style="font-family: courier;">&lt;seq&gt;</span> element for each line.&nbsp; The first line consists of just two, named tokens (using the <span style="font-family: courier;">&lt;token&gt;</span> element) so we include those, in order, inside the first <span style="font-family: courier;">&lt;seq&gt;</span>.</div><span>
+<div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+<br /></div>
+<div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+<span style="font-family: &quot;courier new&quot;; white-space: pre-wrap;"> &nbsp;&nbsp;&nbsp;&lt;or&gt;</span></div>
+<div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+<span style="font-family: &quot;courier new&quot;; vertical-align: baseline; white-space: pre-wrap;"> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;seq&gt;</span></div>
+<div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+<span style="font-family: &quot;courier new&quot;; vertical-align: baseline; white-space: pre-wrap;"> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;token type='OSB' /&gt;</span></div>
+<div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+<span style="font-family: &quot;courier new&quot;; vertical-align: baseline; white-space: pre-wrap;"> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;token type='CSB' /&gt;</span></div>
+<div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+<span style="font-family: &quot;courier new&quot;; vertical-align: baseline; white-space: pre-wrap;"> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/seq&gt;</span></div>
+<div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+<span style="font-family: &quot;courier new&quot;; vertical-align: baseline; white-space: pre-wrap;"> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;seq&gt;</span></div>
+<div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+<span style="font-family: &quot;courier new&quot;; vertical-align: baseline; white-space: pre-wrap;"> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;token type='OSB' /&gt;</span></div>
+<div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+<span style="font-family: &quot;courier new&quot;; vertical-align: baseline; white-space: pre-wrap;"> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;ref production='expression' /&gt;</span></div>
+<div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+<span style="font-family: &quot;courier new&quot;; vertical-align: baseline; white-space: pre-wrap;"> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;many&gt;</span></div>
+<div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+<span style="font-family: &quot;courier new&quot;; vertical-align: baseline; white-space: pre-wrap;"> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;ref production='comma-expression' /&gt;</span></div>
+<div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+<span style="font-family: &quot;courier new&quot;; vertical-align: baseline; white-space: pre-wrap;"> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/many&gt;</span></div>
+<div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+<span style="font-family: &quot;courier new&quot;; vertical-align: baseline; white-space: pre-wrap;"> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;token type='CSB' /&gt;</span></div>
+<div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+<span style="font-family: &quot;courier new&quot;; vertical-align: baseline; white-space: pre-wrap;"> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/seq&gt;</span></div>
+<div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">
+<span style="font-family: &quot;courier new&quot;; vertical-align: baseline; white-space: pre-wrap;"> &nbsp;&nbsp;&nbsp;&lt;/or&gt;</span></div><div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;"><div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;"><br /></div><div dir="ltr" style="line-height: 1.38; margin-bottom: 0pt; margin-top: 0pt;">The second rule is more complicated (understandably).&nbsp; It has the same two tokens (at the start and the end).&nbsp; Inside this is a reference (<span style="font-family: courier;">&lt;ref&gt;</span>) to another non-terminal, <span style="font-family: courier;"><i>expression</i></span>.&nbsp; This is followed by a <span style="font-family: courier;">&lt;many&gt;</span> rule which says that whatever it contains will occur zero or more times; the content in this case is another reference to another non-terminal, in this case <span style="font-family: courier;"><i>comma-expression</i></span>.</div><span></span></div></span></div><h2>
+Transforming into a Grammar Document</h2><div>Having parsed this, we need to generate the grammar text.&nbsp; This is really not as complicated as it might seem.</div><div><br /></div><div>The basic idea is to generate an HTML file, although we could also generate PDF with a little more effort.&nbsp; We can run through the productions we read from the XML and for each one apply a simple transformation to generate an appropriate div with an appropriate CSS class.&nbsp; We can then define an appropriate CSS stylesheet that lays out the rules in the way we want.</div><div><br /></div><div>In order to generate both a summary and a detailed grammar description, it is necessary to run through the grammar twice.&nbsp; The first time generates the summary; on the second pass, the &lt;section&gt; tags are analyzed in detail and each section is generated with a header, the actual productions for that section and then the documentation from the section description.</div>
+<h2>
+The Gift that Keeps on Giving</h2>
+<div>While my original motivation for doing the grammar in this way was to simplify the documentation process, I have subsequently found that now that I have the grammar in machine-readable form, I find it an easy step to encourage the machine to do just "that one more thing" for me.</div>
+<h3 style="text-align: left;">
+Testing the Grammar</h3>
+<div>When reading the grammar, the parsing tool builds a cross reference of all the rules and tokens.&nbsp; In doing so, it sometimes finds inconsistencies.&nbsp; It is possible to extend this to an automated grammar consistency test.&nbsp; For example, once all the grammar rules have been read, it is easy to tell whether there are some production references that refer to productions that are not defined anywhere in the grammar.&nbsp; Likewise, it is possible to tell if all the tokens are defined.&nbsp; With a minor extension, it is possible to check that all the productions and tokens are in fact referenced somewhere.&nbsp; And so on.&nbsp; Every time I change the grammar my automated build runs the process that generates the documentation (actually coded as a unit test) and the build fails if any of these invariants is not met.</div>
+<h3 style="text-align: left;">
+Random Sentence Production</h3>
+<div>Moreover, it gives me the opportunity to automatically, randomly test the compiler's parser.&nbsp; By reversing the grammar, it is possible to generate random sentences by looking at each production and filling in the blanks.&nbsp; By doing so, it is possible to produce (admittedly meaningless) programs which should at the very least produce credible parse trees.</div><div><br /></div><div>Again, my automated build contains a suite of unit tests which generate a few thousand random sentences based on the grammar and runs the parser on them.&nbsp; Any syntax errors represent failures in the parser and thus broken unit tests ... and a failed build.</div>
+<h3 style="text-align: left;">Which Rule Went Wrong?</h3><div>A step beyond this is statistical analysis pointing out which rules are failing.&nbsp; By knowing for each random sentence which production it involved and which sentences failed, it "should" be possible to identify which production(s) are not parsing correctly by analyzing the failures.&nbsp; While I have written code to do this, it is sufficiently hard to interpret the results that I have given up using it an reverted to the normal process of analyzing what I changed most recently as a guide as to what is likely to be broken ...</div>
+<h2>
+How Well Did I Do?</h2>
+<div>
+Judge for yourself ... this is the current version of my <a href="https://zinikigareth.github.io/flas-doc/grammar.html" rel="nofollow">FLAS language specification</a> (note this may well be different to what I've written above due to this blog post not being kept up to date).&nbsp;</div>
+<h2>
+TL;DR - Lessons Learned</h2>
+<div>
+The main lesson to be learnt here is what a "gift that keeps on giving" it is to make things machine readable.&nbsp; My experiences really did follow the path I outlined here - my original objective was just to save myself from having to lay out and update all of the rule numbers while continually adjusting the grammar.&nbsp; Everything else occurred to me much as I've stated it and became possible <i>because of&nbsp;</i>&nbsp;the decision to use a machine-readable format.</div>
+<div>
+<br /></div>
+<div>
+XML in this case worked out really well for me and I haven't regretted it at all.&nbsp; The virtues I extolled above were reinforced, rather than diminished, as I played the game.&nbsp;</div>
+</div>

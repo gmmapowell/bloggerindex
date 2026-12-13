@@ -1,0 +1,812 @@
+<br/>
+I already have <tt>PHP</tt> installed on my linux box; I think this is the default.  I have previously installed Visual Studio Code (<tt>VSCode</tt>) and I think that's a fairly common thing to have installed.  I don't already have a plugin for <tt>PHP</tt> on <tt>VSCode</tt>, but I'm installing the DevSense <tt>PHP</tt> plugin right now from the "extensions" tab of <tt>VSCode</tt>.<br/>
+<br/>
+So I can now write what I would consider the minimal code to read the metrolink data feed:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;?php<br/>
+&nbsp;&nbsp;require('metrolink_key.php');<br/>
+<br/>
+&nbsp;&nbsp;$ch = curl_init("https://api.tfgm.com/odata/Metrolinks");<br/>
+&nbsp;&nbsp;curl_setopt($ch, CURLOPT_HTTPHEADER, array($metrolink_key));<br/>
+&nbsp;&nbsp;curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);<br/>
+&nbsp;&nbsp;$response = curl_exec($ch);<br/>
+?&gt;<br/>
+</span>
+</blockquote>
+The <tt>require</tt> statement incorporates the security key you need in order to access the <tt>OData</tt> feed.  This is not present in the repository since it is a secret, but the <tt>samples</tt> directory has a file <tt>metrolink_key_template.php</tt> which shows you what it would look like.  Then the next four lines access the <tt>OData</tt> feed, giving the URI, the security key, specifying that we would like the output to be returned as a value from the function call (rather than being sent directly to the client) and then executing the request.<br/>
+<br/>
+In theory at least, this should run on our local machine:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ php metrolink-data.php<br/>
+PHP Fatal error:  Uncaught Error: Call to undefined function curl_init() in /home/gareth/Projects/IgnoranceBlog/metrolink-php/php/metrolink-data.php:4<br/>
+</span>
+</blockquote>
+So it would seem that while I have <tt>php</tt> installed, I don't have the PHP <tt>curl</tt> module installed.  It would seem that the required fix on linux is:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ sudo apt-get install php-curl<br/>
+</span>
+</blockquote>
+After this, I can try again and get the expected absence of any output:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ php metrolink-data.php<br/>
+</span>
+</blockquote>
+Checked in and tagged as <tt>METROLINK_PHP_MINIMAL</tt>.<br/>
+<h2>Transforming the data
+</h2>
+The next step is to try and do this transformation.  I want to write some <tt>PHP</tt> tests around this (I've never used <tt>phpUnit</tt> before, so this will be interesting in that way, too), but at the top level I want to translate the <tt>JSON</tt> response into objects, and then I want to transform the resultant objects into <tt>JSON</tt>.  None of that is going to be tested, but the core is a <tt>transform()</tt> function which I do want to test, and to keep things straight, I'll put that in its own file.<br/>
+<br/>
+The main program now looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;?php<br/>
+&nbsp;&nbsp;require('metrolink_key.php');<br/>
+&nbsp;&nbsp;require('transform.php');<br/>
+<br/>
+&nbsp;&nbsp;$ch = curl_init("https://api.tfgm.com/odata/Metrolinks");<br/>
+&nbsp;&nbsp;curl_setopt($ch, CURLOPT_HTTPHEADER, array($metrolink_key));<br/>
+&nbsp;&nbsp;curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);<br/>
+&nbsp;&nbsp;$response = curl_exec($ch);<br/>
+<br/>
+&nbsp;&nbsp;$data = json_decode($response);<br/>
+&nbsp;&nbsp;$transformed = transform($data-&gt;value);<br/>
+&nbsp;&nbsp;print json_encode($transformed);<br/>
+?&gt;<br/>
+</span>
+</blockquote>
+and the <tt>transform()</tt> function at this stage just returns some sample data:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;?php<br/>
+&nbsp;&nbsp;function transform($odata) {<br/>
+&nbsp;&nbsp;return array("Firswood" =&gt; array("Victoria" =&gt; ["19:59", "20:09"]));<br/>
+&nbsp;&nbsp;}<br/>
+?&gt;<br/>
+</span>
+</blockquote>
+Checked in and tagged as <tt>METROLINK_PHP_TRANSFORM</tt>.<br/>
+<h2>Installing and using <tt>phpUnit</tt>
+</h2>
+The first step is to install <tt>phpUnit</tt>, which is described  <a href='https://phpunit.de/getting-started/phpunit-11.html'>here</a>, but on closer inspection it seems that I can install it with <tt>apt</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ phpunit<br/>
+Command 'phpunit' not found, but can be installed with:<br/>
+sudo apt install phpunit<br/>
+</span>
+</blockquote>
+I can do that.<br/>
+<br/>
+I can now write a simple (failing) test:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;?php<br/>
+use PHPUnit\Framework\TestCase;<br/>
+<br/>
+require("../php/transform.php");<br/>
+<br/>
+final class Transform_test extends TestCase<br/>
+{<br/>
+&nbsp;&nbsp;public function test_something() {<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$foo = transform(array());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// $this-&gt;assertInstanceOf("", $transformer);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;fail("hello, world");<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+and run it on the command line:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ phpunit *<br/>
+PHPUnit 9.5.10 by Sebastian Bergmann and contributors.<br/>
+<br/>
+<br/>
+F                                                                   1 / 1 (100%)<br/>
+<br/>
+<br/>
+Time: 00:00.004, Memory: 4.00 MB<br/>
+<br/>
+<br/>
+There was 1 failure:<br/>
+<br/>
+<br/>
+1) Transform_test::test_something<br/>
+hello, world<br/>
+<br/>
+<br/>
+/home/gareth/Projects/IgnoranceBlog/metrolink-php/test/transform_test.php:12<br/>
+<br/>
+<br/>
+FAILURES!<br/>
+Tests: 1, Assertions: 1, Failures: 1.<br/>
+</span>
+</blockquote>
+But this doesn't seem to run inside <tt>VSCode</tt>.  Googling around brought me to  <a href='https://github.com/bmewburn/vscode-intelephense/issues/902#issuecomment-567151328'>this article</a>, which has cryptic instructions I don't understand, but I can try following:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ composer require --dev phpunit/phpunit<br/>
+Command 'composer' not found, but can be installed with:<br/>
+sudo apt install composer<br/>
+$ sudo apt install composer<br/>
+...<br/>
+0 to upgrade, 22 to newly install, 0 to remove and 9 not to upgrade.<br/>
+Need to get 930 kB of archives.<br/>
+...<br/>
+$ composer require --dev phpunit/phpunit<br/>
+Using version ^10.5 for phpunit/phpunit<br/>
+./composer.json has been created<br/>
+Running composer update phpunit/phpunit<br/>
+Loading composer repositories with package information<br/>
+Updating dependencies<br/>
+...<br/>
+</span>
+</blockquote>
+And now I can run the tests in VSCode, using <tt>C-S-P</tt> and typing <tt>PHPUnit Test</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+Executing task in folder vscode-java: "<tt>{php}" </tt>{phpargs} "<tt>{phpunit}" </tt>{phpunitargs} '/home/gareth/Projects/IgnoranceBlog/metrolink-php/vendor/bin/phpunit' --colors=always '/home/gareth/Projects/IgnoranceBlog/metrolink-php/php/transform.php' <br/>
+/usr/bin/bash: line 1: : command not found<br/>
+</span>
+</blockquote>
+This is still not what I was expecting.  It would seem that there are some configuration parameters that still need setting.  I tried fiddling with various properties and settings, but nothing I did made it work.<br/>
+<br/>
+Finally I gave up and decided to add a task.  But I could not find where to put my <tt>tasks.json</tt> file.  It  <a href='https://code.visualstudio.com/docs/editor/workspaces#_workspace-tasks-and-launch-configurations'>turns out</a> that in a VSCode "workspace" you don't put them in <tt>tasks.json</tt> but directly in the workspace, like so:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"path": "metrolink-php"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;],<br/>
+&nbsp;&nbsp;"settings": {},<br/>
+&nbsp;&nbsp;"tasks": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"version": "2.0.0",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"tasks": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"label": "Metrolink PHP Tests",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"type": "shell",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"command": "phpunit",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"args": ["*.php"],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"group": "test",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"options": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"cwd": "${workspaceFolder}/../metrolink-php/test"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"presentation": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"reveal": "always"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+And then it can be run with <tt>CTRL-SHIFT-P</tt> followed by <tt>Run Task</tt> followed by <tt>Metrolink PHP Tests</tt>.  This is too much hassle for me, so I created a keyboard shortcut:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"key": "alt+f11",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"command": "workbench.action.tasks.runTask",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"args": "Metrolink PHP Tests"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+]<br/>
+</span>
+</blockquote>
+and placed this in the file <tt>~/.config/Code/User/keybindings.json</tt>, which is where it would seem it is looked for on my system (I couldn't find a reference to this anywhere; I just  <a href='https://code.visualstudio.com/docs/getstarted/keybindings'>created one in the editor</a> to bind <tt>ALT-F11</tt> to <tt>runTask</tt> and then searched for <tt>keybindings.json</tt> and edited it to add the task name).<br/>
+<br/>
+OK, so now we can see our test fail inside <tt>VSCode</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+Executing task in folder test: phpunit *.php <br/>
+<br/>
+<br/>
+PHPUnit 9.5.10 by Sebastian Bergmann and contributors.<br/>
+<br/>
+<br/>
+F                                                                   1 / 1 (100%)<br/>
+<br/>
+<br/>
+Time: 00:00.004, Memory: 4.00 MB<br/>
+<br/>
+<br/>
+There was 1 failure:<br/>
+<br/>
+<br/>
+1) Transform_test::test_something<br/>
+hello, world<br/>
+<br/>
+<br/>
+/home/gareth/Projects/IgnoranceBlog/metrolink-php/test/transform_test.php:12<br/>
+<br/>
+<br/>
+FAILURES!<br/>
+Tests: 1, Assertions: 1, Failures: 1.<br/>
+&nbsp;*  Terminal will be reused by tasks, press any key to close it. <br/>
+</span>
+</blockquote>
+And that is all checked in and "working" and tagged as <tt>METROLINK_PHP_PHPUNIT_FAIL</tt>.<br/>
+<h2>Transforming the Data
+</h2>
+The <tt>PHP</tt> function <tt>json_decode</tt> automatically transforms all of the <tt>JSON</tt> constructs to built-in <tt>PHP</tt> ones, and, in particular converts a <tt>JSON</tt> array to a <tt>PHP</tt> array and a <tt>JSON</tt> object to a <tt>PHP</tt> associative array.  So by the time we have decoded the <tt>JSON</tt> and extracted the <tt>value</tt> property from the top level (which is done in the main code already shown), we pass an array of associative arrays to the <tt>transform()</tt> function, each of which has the information for one PID in it.<br/>
+<br/>
+So the code for transform wants to iterate through this array, extracting and filtering the station location and destinations, and building up a map of trams between the two.<br/>
+<br/>
+Hang on a sec!  As I write "filter" I realize that I am missing a key part of code here, in that the top-level code needs to process the incoming request to identify the stations you want to travel between.  That is, it needs to handle requests like:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+metrolink-data.php?from=FIR&amp;to=VIC&amp;to=ROC<br/>
+</span>
+</blockquote>
+and when I say "like", I think over the course of time many more options will emerge, but for now the only requirement is that there must be at least one <tt>from</tt> and it is possible to have multiple <tt>from</tt> and multiple <tt>to</tt> parameters and to create a "grid" or "matrix" of times between the two.<br/>
+<br/>
+That also means that it probably makes more sense to expose the <tt>Transformer</tt> class (which I was going to bury inside <tt>transform()</tt>) to the top level to take these parameters.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;$transformer = new Transformer($_GET);<br/>
+<br/>
+&nbsp;&nbsp;$ch = curl_init("https://api.tfgm.com/odata/Metrolinks");<br/>
+&nbsp;&nbsp;curl_setopt($ch, CURLOPT_HTTPHEADER, array($metrolink_key));<br/>
+&nbsp;&nbsp;curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);<br/>
+&nbsp;&nbsp;$response = curl_exec($ch);<br/>
+<br/>
+&nbsp;&nbsp;$data = json_decode($response);<br/>
+&nbsp;&nbsp;$transformed = $transformer-&gt;transform($data-&gt;value);<br/>
+</span>
+</blockquote>
+Here we are passing the <tt>PHP</tt> superglobal <tt>$_GET</tt> into the <tt>Transformer</tt> constructor.  What is that and what does it look like?  It's an associative array of parameter names to values.  You can see this in operation on the command line by dumping them out in the code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;var_dump(value: $_GET);<br/>
+</span>
+</blockquote>
+and then running the program using the  <a href='https://serverfault.com/questions/187025/how-to-pass-get-variables-to-a-php-script-via-the-command-line/187038#187038'>php-cgi binary</a>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ php-cgi -f metrolink-data.php from[]=FIR from[]=VIC<br/>
+array(1) {<br/>
+&nbsp;&nbsp;["from"]=&gt;<br/>
+&nbsp;&nbsp;array(2) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;[0]=&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;string(3) "FIR"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;[1]=&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;string(3) "VIC"<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+In order for this to work with  <a href='https://www.php.net/manual/en/faq.html.php#faq.html.arrays'>multiple arguments with the same name</a>, you will see that we have to give the argument name the array extension, <tt>[]</tt>.<br/>
+<br/>
+So, we can now rewrite our unit test to take this into account:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<br/>
+final class Transform_test extends TestCase<br/>
+{<br/>
+&nbsp;&nbsp;public function test_extract_from() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer(["from" =&gt; ["FIR", "VIC"]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertEquals(["FIR", "VIC"], $transformer-&gt;from);<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+And we can check all of that in as <tt>METROLINK_PHP_FIRST_TEST</tt>.<br/>
+<h3>Some negative tests
+</h3>
+It's fairly easy to knock out some "negative" tests, that is, tests for which the answer is always the empty map.  These don't help us very much, but they do "ground" the code inasmuch as they stop us writing something that does not meet these criteria, and make sure that we have an empty array as the "default" value.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;public function test_no_pids_produces_no_output() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer(["from" =&gt; ["FIR", "VIC"]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$out = $transformer-&gt;transform([]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertEquals([], $out);<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;public function test_requiring_from_fir_excludes_from_air() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer(["from" =&gt; ["FIR"]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$out = $transformer-&gt;transform(["TLAREF" =&gt; "AIR"]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertEquals([], $out);<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;public function test_requiring_to_fir_excludes_to_air() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer(["to" =&gt; ["FIR"]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$out = $transformer-&gt;transform(["TLAREF" =&gt; "AIR"]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertEquals([], $out);<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+And we need a trivial implementation of <tt>transform()</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function transform($odata) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return [];<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+And this is all checked in as <tt>METROLINK_PHP_NEGATIVE_TESTS</tt>.<br/>
+<h3>Testing the Loop
+</h3>
+So we can now assert that if we receive a single entry with matching criteria, it is properly transformed.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;public function test_from_fir_includes_a_single_matching_entry() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer(["from" =&gt; ["FIR"]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$out = $transformer-&gt;transform([[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"TLAREF" =&gt; "FIR",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Dest0" =&gt; "Victoria",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Wait0" =&gt; "6",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"LastUpdated" =&gt; "2024-09-17T19:52:55Z"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertEquals([["FIR" =&gt; ["VIC" =&gt; [ "19:58" ]]]], $out);<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+(Note that in writing this test, I discovered that the previous tests had only provided one member, not a list, so changed them.)<br/>
+<br/>
+Checked in as <tt>METROLINK_PHP_LOOP_TEST</tt>.<br/>
+<h3>Filtering
+</h3>
+For me, unit testing is always about how the code you've written is factored.  In this case, there is basically a loop (which was tested above), then filtering, then the actual transformation.  Having dealt with the loop, I now want to nail down (almost) all the cases to do with filtering.<br/>
+<br/>
+Initially, at least, I want to offer three different cases of filtering: the <tt>from</tt> parameter should be a 3-letter code matching the <tt>TLAREF</tt> field, which is also the first three letters of the <tt>PIDREF</tt> field; the <tt>to</tt> field can be either the full name of the destination, i.e. one of <tt>Dest0</tt>, <tt>Dest1</tt> or <tt>Dest2</tt> (assuming those fields are there) or else its corresponding 3-letter code; or the <tt>to</tt> field can be a combination of the direction and line.  For this last field, if you look at the data, you can see these two fields: the line is something like "Altrincham" or "South Manchester" and the direction is either "Incoming" or "Outgoing".  In order to query this, the user must combine both into a single field, e.g. <tt>I-South Manchester</tt> or else <tt>O-Oldham &amp; Rochdale</tt>.  The idea of supporting this format is that you often know you want to go somewhere (e.g. Queens Road) but you don't know whether the tram is going to Bury, Heaton Park or Crumpsall - and you don't care.  It's going the right way.<br/>
+<br/>
+However, handling the 3-letter destination codes and the the "line" destinations requires us to do some pre-processing on the data: we need to find the actual destination names corresponding to the input.<br/>
+<br/>
+As I go deeper and deeper into this, I discover more and more wrinkles.  As I work towards processing this destination data, I realize that I need to consider the three destinations "separately", and so it makes sense to add an additional parameter to both <tt>filter</tt> and <tt>transformOne</tt> to specify that I want to deal with each destination index in turn, and then I need to merge these answers together to end up with the array I originally thought of.  So much code, so little time.<br/>
+<br/>
+The tests come out looking like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;public function test_firswood_has_two_trams_to_Victoria() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer(["from" =&gt; ["FIR"]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$out = $transformer-&gt;transform([[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"TLAREF" =&gt; "FIR",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Dest0" =&gt; "Victoria",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Wait0" =&gt; "6",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Dest2" =&gt; "Victoria",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Wait2" =&gt; "18",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"LastUpdated" =&gt; "2024-09-17T19:52:55Z"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertEquals(["FIR" =&gt; ["VIC" =&gt; [ "19:58", "20:10" ]]], $out);<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;public function test_tram_to_Altrincham_passes_with_empty_filter_in_Dest0() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer([]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$matches = $transformer-&gt;filter([<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"TLAREF" =&gt; "SPS",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Dest0" =&gt; "Altrincham",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Wait0" =&gt; "6",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"LastUpdated" =&gt; "2024-09-17T19:52:55Z"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;], 0);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertTrue($matches);<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;public function test_to_Altrincham_passes_filter_in_Dest0() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer(["to" =&gt; ["Altrincham"]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$matches = $transformer-&gt;filter([<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"TLAREF" =&gt; "SPS",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Dest0" =&gt; "Altrincham",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Wait0" =&gt; "6",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"LastUpdated" =&gt; "2024-09-17T19:52:55Z"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;], 0);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertTrue($matches);<br/>
+&nbsp;&nbsp;}}<br/>
+</span>
+</blockquote>
+and they pass with this implementation, calling <tt>filter</tt>, <tt>transformOne</tt> and <tt>merge</tt> repeatedly:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;foreach ($odata as $item) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for ($i=0;$i&lt;3;$i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if ($this-&gt;filter($item, $i))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;$ret = $this-&gt;merge($ret, $this-&gt;transformOne($item, $i));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+and the <tt>filter</tt> implementation itself:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function filter($item, $dst) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// This tram must be going *somewhere* (a lot of them are blank)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$d = "Dest{$dst}";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!array_key_exists($d, $item) || $item[$d] == "") return false;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// Apply the destination filters<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if ($this-&gt;to) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if ($item[$d] != $this-&gt;to[0]) return false;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// Apply the origin filters<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if ($this-&gt;from) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!array_key_exists("TLAREF", $item)) return false;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if ($item["TLAREF"] != "FIR") return false;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// If it didn't fail, it can be included<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return true;<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;function transformOne($pid, $dst) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (array_key_exists("TLAREF", $pid)) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return [ "FIR" =&gt; [ "VIC" =&gt; [ $dst == 0 ? "19:58" : "20:10" ]]];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;function merge($ret, $incl) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;foreach ($incl as $k =&gt; $v) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!array_key_exists($k, $ret)) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;$ret[$k] = $v;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;} else {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;foreach ($v as $k2 =&gt; $v2) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;foreach ($v2 as $time) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;$ret[$k][$k2][] = $time;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return $ret;<br/>
+&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+?&gt;<br/>
+</span>
+</blockquote>
+(see <tt>METROLINK_PHP_FIRST_FILTERS</tt>).<br/>
+<h3>Pre-processing the data
+</h3>
+In order to handle the pre-processing, I am adding an extra "top-level" analysis step in <tt>metrolink-data.php</tt> to tell the transformer to analyze all the input data.  Apart from anything else, this makes it easier to unit test.<br/>
+<br/>
+I can then fairly easily write the code that handles the conversion of 3-letter codes to full names:<br/>
+<br/>
+Testing this with:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;public function test_tla_collection() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer(["to" =&gt; ["ALT"]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$tlas = $transformer-&gt;collectTLAs([[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"TLAREF" =&gt; "ALT",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Altrincham"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"TLAREF" =&gt; "SPS",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "St Peter's Square"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"TLAREF" =&gt; "ALT",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Altrincham"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"TLAREF" =&gt; "WST",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Weaste"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertEquals(["ALT" =&gt; "Altrincham", "SPS" =&gt; "St Peter's Square", "WST" =&gt; "Weaste"], $tlas);<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;public function test_analysis_can_turn_ALT_to_Altrincham() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer(["to" =&gt; ["ALT"]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer-&gt;analyze([[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"TLAREF" =&gt; "ALT",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Altrincham"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertEquals(["Altrincham"], $transformer-&gt;to);<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+we can write:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function analyze($odata) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$tlas = $this-&gt;collectTLAs($odata);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$input = $this-&gt;to;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;to = [];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;foreach ($input as $dest) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;analyzeOne($tlas, $dest);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;function collectTLAs($odata) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$tlas = [];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;foreach ($odata as $pid) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// Obviously we need to have a TLAREF and a StationLocation<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!array_key_exists("TLAREF", $pid)) continue;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!array_key_exists("StationLocation", $pid)) continue;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// Once it's done, don't do it again<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (array_key_exists($pid["TLAREF"], $tlas)) continue;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// map it<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$tlas[$pid["TLAREF"]] = $pid["StationLocation"];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return $tlas;<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;function analyzeOne($tlas, $dest) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (array_key_exists($dest, $tlas))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;to[] = $tlas[$dest];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;else<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;to[] = $dest;<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+and wire this into $metrolink-data.php" as:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;$data = json_decode($response);<br/>
+&nbsp;&nbsp;$transformer-&gt;analyze($data-&gt;value);<br/>
+&nbsp;&nbsp;$transformed = $transformer-&gt;transform($data-&gt;value);<br/>
+&nbsp;&nbsp;print json_encode($transformed);<br/>
+</span>
+</blockquote>
+and check in as <tt>METROLINK_PHP_STATION_ANALYSIS</tt>.<br/>
+<h3>Processing for "Routes"
+</h3>
+The "routes" feature is slightly more complicated because each input can translate into multiple outputs, but otherwise the principle is the same: we look at each entry in the input and assemble a set of "line names" consisting of the direction and line, and then map that to an array of full station names from the <tt>StationLocation</tt> field.  It's also important to note that any given station is not on one exclusive "line" in this sense; in general, it will be on at least two: one "Incoming" and one "Outgoing".<br/>
+<br/>
+Again, the tests are like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;public function test_line_collection() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer([]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$lines = $transformer-&gt;collectLines([[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Firswood",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Line" =&gt; "South Manchester",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Direction" =&gt; "Outgoing",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Firswood",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Line" =&gt; "South Manchester",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Direction" =&gt; "Incoming",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Central Park",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Direction" =&gt; "Outgoing",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Line" =&gt; "Oldham &amp; Rochdale",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Failsworth",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Direction" =&gt; "Outgoing",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Line" =&gt; "Oldham &amp; Rochdale",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Freehold",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Direction" =&gt; "Outgoing",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Line" =&gt; "Oldham &amp; Rochdale",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Weaste",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Direction" =&gt; "Incoming",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Line" =&gt; "Eccles",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertEquals([<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"O-South Manchester" =&gt; ["Firswood"],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"I-South Manchester" =&gt; ["Firswood"],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"I-Eccles" =&gt; ["Weaste"],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"O-Oldham &amp; Rochdale" =&gt; ["Central Park", "Failsworth", "Freehold"]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;], $lines);<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;public function test_analysis_will_expand_outbound_oldham() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer(["to" =&gt; ["O-Oldham &amp; Rochdale"]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer-&gt;analyze([[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Firswood",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Line" =&gt; "South Manchester",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Direction" =&gt; "Outgoing",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Firswood",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Line" =&gt; "South Manchester",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Direction" =&gt; "Incoming",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Central Park",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Direction" =&gt; "Outgoing",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Line" =&gt; "Oldham &amp; Rochdale",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Failsworth",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Direction" =&gt; "Outgoing",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Line" =&gt; "Oldham &amp; Rochdale",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Freehold",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Direction" =&gt; "Outgoing",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Line" =&gt; "Oldham &amp; Rochdale",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Weaste",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Direction" =&gt; "Incoming",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Line" =&gt; "Eccles",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertEquals(["Central Park", "Failsworth", "Freehold"], $transformer-&gt;to);<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+and the code looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function collectLines($odata) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$lines = [];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;foreach ($odata as $pid) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// Obviously we need the things we want to map<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!array_key_exists("Line", $pid)) continue;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!array_key_exists("Direction", $pid)) continue;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!array_key_exists("StationLocation", $pid)) continue;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$lineName = substr($pid["Direction"], 0, 1) . "-" . $pid["Line"];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$lines[$lineName][] = $pid["StationLocation"];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return $lines;<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+(along with some associated changes to make everything work), which is checked in as <tt>METROLINK_PHP_LINE_NOTATION</tt>.<br/>
+<h3>Transforming
+</h3>
+Up until now, we have just been hacking in the transformed data.  Now it's time to actually calculate this.  There are two separate parts to this: figuring out the station names; and figuring out the expected arrival times.  I have to admit, up until now I have been using the 3-letter codes, but I want to return the actual station names, so some re-work will be necessary.  But other than that, getting the correct station names is not hard.  Figuring out the arrival time is not hard, <i>per se</i>, but it is, shall we say, complicated.  Or possessed of a number of cases and steps.<br/>
+<br/>
+The time comes from two factors, one is the number of minutes to wait, in the <tt>Wait0</tt> or equivalent field; and then other is the <tt>LastUpdated</tt> field, which is a timestamp.  Basically, we need to add the number of minutes to the timestamp.  What we decide to do here basically depends on how easy it is to parse and reformat times: if it's easy, we'll use the date logic; if it's not, we'll use an icky and hacky string manipulation.  A little experimentation shows that a combination of <tt>strtotime</tt> and <tt>date</tt> makes the whole thing very easy, so a few unit tests later we have the ability to format the time, and can include that in the <tt>transformOne</tt> function.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;public function test_adding_0_minutes_is_easy() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer([]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$when = $transformer-&gt;date("2024-09-17T19:52:55Z", 0);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertEquals("19:52", $when);<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;public function test_adding_5_minutes() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer([]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$when = $transformer-&gt;date("2024-09-17T19:52:55Z", 5);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertEquals("19:57", $when);<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;public function test_adding_18_minutes_will_wrap() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer([]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$when = $transformer-&gt;date("2024-09-17T19:52:55Z", 18);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertEquals("20:10", $when);<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;public function test_can_wrap_to_tomorrow() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer([]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$when = $transformer-&gt;date("2024-09-17T23:55:12Z", 6);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertEquals("00:01", $when);<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+And the corresponding code is:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function transformOne($pid, $dst) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (array_key_exists("TLAREF", $pid)) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return [ "FIR" =&gt; [ "VIC" =&gt; [ $this-&gt;date($pid["LastUpdated"], $pid["Wait{$dst}"]) ]]];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;function date($from, $wait) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$unix = strtotime($from);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$when = $unix + $wait * 60;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$ret = date('H:i', $when);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return $ret;<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+</span>
+</blockquote>
+All this is checked in with the tag <tt>METROLINK_PHP_EXPECTED_TIME</tt>.<br/>
+<br/>
+And so, I can finally finish it all off by implementing the rest of the transformation code (including the re-work on the station names).<br/>
+<br/>
+The new test looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;public function test_a_tram_from_Freehold_to_Shaw_is_correctly_reported() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer([]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$route = $transformer-&gt;transformOne([<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"StationLocation" =&gt; "Freehold",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Dest0" =&gt; "Shaw and Crompton",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Wait0" =&gt; "4",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"LastUpdated" =&gt; "2024-09-17T19:52:55Z"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;], "0");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertEquals(["Freehold" =&gt; [ "Shaw and Crompton" =&gt; [ "19:56"]]], $route);<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+(and there are a couple of amendments to other tests to include the <tt>StationLocation</tt> and update the expectation to be the station name); and the code looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function transformOne($pid, $dst) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$from = $pid["StationLocation"];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$to = $pid["Dest{$dst}"];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$now = $pid["LastUpdated"];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$wait = $pid["Wait{$dst}"];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return [ $from =&gt; [ $to =&gt; [ $this-&gt;date($now, $wait) ]]];<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+And I have wrapped up by checking this in as <tt>METROLINK_PHP_FINISH_TRANSFORM</tt>.<br/>
+<h2>In the Real World
+</h2>
+It almost invariably happens that once I have all my unit tests working, I go to try my code "in the real world" and it just doesn't work.  The same is true here.  So let's fix the bugs.<br/>
+<br/>
+First off, it simply doesn't run and I see an error:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ php-cgi -f metrolink-data.php from[]=FIR from[]=VIC<br/>
+PHP Fatal error:  Uncaught TypeError: array<i>key</i>exists(): Argument #2 ($array) must be of type array, stdClass given in /home/gareth/Projects/IgnoranceBlog/metrolink-php/php/transform.php:25<br/>
+</span>
+</blockquote>
+I've seen this before, so I know what to do.  When you decode JSON in PHP, you can either end up with "objects" or you can end up with arrays.  I've been thinking about arrays, and testing with those, but I haven't called <tt>json_decode</tt> in the main code to obtain arrays, so I need to do that.  Of course, then that gives me the reverse problem because I have use the object syntax to extract the <tt>value</tt> from the top-level object.  Fixing both of these in one go addresses those issues:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;$data = json_decode($response, true);<br/>
+&nbsp;&nbsp;$transformer-&gt;analyze($data["value"]);<br/>
+</span>
+</blockquote>
+And the code appears to work:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ php-cgi -f metrolink-data.php from[]=FIR from[]=VIC<br/>
+{"Firswood":{"Manchester Airport":["10:29","10:43"],"East Didsbury":["10:40"],"Rochdale Town Centre":["10:32","10:45"],"Victoria":["10:40"]}}<br/>
+</span>
+</blockquote>
+While this may not be obviously wrong where you are, I can see that it's 09:29 here, and these trams all seem to be running an hour in the future.  They're not, of course, it's just that something in this code hasn't accounted for GMT/BST.  Specifically, I don't even think it's in my code.  Looking at the <tt>LastUpdated</tt> timestamp, it claims to be UTC (the <tt>Z</tt> on the end), but is in fact in BST.  I knew my date code processing had been too easy.<br/>
+<br/>
+Time for a horrible hack.  I want to be quite clear that I am blaming this hack on the fact that the data I am receiving is just wrong.  This is not me being lazy.  I simply cannot handle the fact that it is giving me a BST date and claiming it is UTC.  So I need to say that I am just working in UTC so that the <tt>date</tt> function gives me back what I'm putting in.  I am, if you will, perpetuating the lie.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;require('metrolink_key.php');<br/>
+&nbsp;&nbsp;require('transform.php');<br/>
+<br/>
+&nbsp;&nbsp;date_default_timezone_set('UTC');<br/>
+</span>
+</blockquote>
+And now it works (yes, 15 minutes have gone by ...)<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ php-cgi -f metrolink-data.php from[]=FIR from[]=VIC<br/>
+{"Firswood":{"Manchester Airport":["09:59"],"East Didsbury":["09:59","10:10"],"Rochdale Town Centre":["09:45","10:00"],"Victoria":["09:55"]}}<br/>
+</span>
+</blockquote>
+<h2>And one more bug
+</h2>
+It turns out that I never correctly tested (or implemented) the "from" filter, so I only ever see trams leaving Firswood.  Now I look at it, that was obvious from my experiments in the previous section, but I was distracted by the times all being so wrong.  This is why real world, end-to-end testing is so important!<br/>
+<br/>
+OK, let's fix that one too, shall we?  It's quite simple to write both a passing and a failing test:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;public function test_from_Firswood_passes_filter_in_Dest0() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer(["from" =&gt; ["FIR"]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$matches = $transformer-&gt;filter([<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"TLAREF" =&gt; "FIR",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Dest0" =&gt; "Victoria",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Wait0" =&gt; "6",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"LastUpdated" =&gt; "2024-09-17T19:52:55Z"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;], 0);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertTrue($matches);<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;public function test_from_Victoria_passes_filter_in_Dest0() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$transformer = new Transformer(["from" =&gt; ["VIC"]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$matches = $transformer-&gt;filter([<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"TLAREF" =&gt; "VIC",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Dest0" =&gt; "Altrincham",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Wait0" =&gt; "6",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"LastUpdated" =&gt; "2024-09-17T19:52:55Z"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;], 0);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$this-&gt;assertTrue($matches);<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+And then we can change the filter implementation:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;// Apply the origin filters<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if ($this-&gt;from) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!array_key_exists("TLAREF", $item)) return false;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$isFrom = $item["TLAREF"];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;$anyFrom = false;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;foreach ($this-&gt;from as $f) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if ($isFrom == $f)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;$anyFrom = true;  <br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!$anyFrom) return $anyFrom;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+</span>
+</blockquote>
+And now let's see if we can get data starting at Victoria:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ php-cgi -f metrolink-data.php  from[]=VIC<br/>
+{"Victoria":{"East Didsbury":["09:53","10:06"],"Piccadilly":["10:04"],"Manchester Airport":["09:55","10:10"],"Bury":["09:55","10:10"],"Rochdale Town Centre":["10:04"]}}<br/>
+</span>
+</blockquote>
+Yes, that's better.<br/>

@@ -1,0 +1,19 @@
+Now that we have understood how the simple "hello, world" app works, it's time to try and mix things up a little by changing something and seeing if we can put our understanding to good use.<br />
+<br />
+So instead of welcoming the world with a nice greeting, we will say goodbye instead.<br />
+<br />
+OK, not too taxing, but the main purpose is to understand that we have a complete deployment cycle working and redeploying actually works.<br />
+<h2>
+Changing Hello, World</h2>
+<div>
+The only change I'm going to make is on line 5 of helloworld.xml, where I'm going to change the text from "Hello, World" to the equally classic "Goodbye cruel world".&nbsp; And then redeploy from Eclipse.<br />
+<br /></div>
+<div>
+<div class="separator" style="clear: both; text-align: center;">
+<a href="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEiS-YTImfKwWGTRYCDgCCxbdPOM2X5mrDlKATkXIXybsal03gPne08BnHbF-9nBAuh4fAcWbsxPptsvEk0JoEqZYR_shiUnSHBLnt_KJtvpNZ-Zhi-R2-GjhFW348ff49Gu-sWsCVoDGW8/s1600/DSC_1104.JPG" imageanchor="1" style="margin-left: 1em; margin-right: 1em;"><img border="0" data-original-height="312" data-original-width="576" height="173" src="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEiS-YTImfKwWGTRYCDgCCxbdPOM2X5mrDlKATkXIXybsal03gPne08BnHbF-9nBAuh4fAcWbsxPptsvEk0JoEqZYR_shiUnSHBLnt_KJtvpNZ-Zhi-R2-GjhFW348ff49Gu-sWsCVoDGW8/s320/DSC_1104.JPG" width="320" /></a></div>
+<br /></div>
+<div>
+That was easy.<br />
+<h2>
+Summary</h2>
+We are indeed on top of this and ready to press on to bigger and better things.</div>

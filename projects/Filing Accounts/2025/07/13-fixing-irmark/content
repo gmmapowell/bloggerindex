@@ -1,0 +1,207 @@
+<br/>
+So the HMRC replied to me promptly and helpfully as usual.<br/>
+<br/>
+In their reply, they included the following important information:<br/>
+<ul>
+  <li>The IRmark is calculated from the payload of the submission, from (and including) the first &lt;Body&gt; element all the way to and including the last &lt;Body&gt; element.  (From experimentation, I can confirm that this does <b>not</b> include any spaces before or after the tags).
+  <li>They pointed me to  <a href='https://www.gov.uk/government/collections/hmrcirmark-support-for-software-developers'>this collection of information</a> (see below).
+  <li>They gave me the IRmark that their system was calculating from my submission, which makes matching so much easier.
+</ul>
+Most importantly, the additional set of documents they sent me included a  <a href='https://assets.publishing.service.gov.uk/media/5a74efece5274a3cb2868633/irmark_step_by_step_govtalk.pdf'>step by step guide</a> to generating the IRmark which I had not managed to find myself.<br/>
+<br/>
+Section 1.1 answers questions I had and addresses the main problem I had.  In fact, if I had had this document last time, I think I would have made it to the finish line.<br/>
+<br/>
+<i>The IRmark is generated from the payload of the submission so this part of the XML must be extracted first. The payload is everything inside and including the &lt;Body&gt;&lt;/Body&gt; node. When you extract the body you must “inherit” any and all namespace declarations in the &lt;GovTalkMessage&gt; node and place them in the &lt;Body&gt; node.</i><br/>
+<br/>
+I would never have thought to do this, but it is certainly something that I can do in generation.  The other important thing, although phrased differently to the way I would say it, is also in section 1.1:<br/>
+<br/>
+<i>Finally, to prepare the XML you need to remove the IRmark node from the &lt;Body&gt;. However you choose to do this any data around the IRmark opening and closing tags e.g. white space, line-endings, tabs etc must be preserved.</i><br/>
+<br/>
+In other words, when inserting the <tt>IRmark</tt> node, it's important <i>not</i> to also insert any additional whitespace.<br/>
+<br/>
+Even more helpfully, this collection of information also includes a worked sample, including  <a href='https://assets.publishing.service.gov.uk/media/5a7dbecae5274a5eaea6613e/irmarkexample-submission.xml'>the submitted message</a>, which includes the <tt>govtalk</tt> header and the calculated <tt>IRmark</tt> and  <a href='https://assets.publishing.service.gov.uk/media/5a7d4da1e5274a33be6485c9/irmarkexample-canonicalised.xml'>the canonicalised Body</a> which clearly shows the changes above and can be used to check the algorithm in full knowledge that it is correct.<br/>
+<br/>
+This enabled me to "tinker" with my submission until I was able to generate the same IRmark that they did, which, after all, is the objective here.<br/>
+<br/>
+So, now let's go and do the same thing with our generated code.<br/>
+<h2>The Correct IRmark Implementation
+</h2>
+So, we need to generate the <tt>&lt;Body&gt;</tt> first, and then we need to process that, generate the IRmark, manipulate the body (as text; the IRmark process is incredibly sensitive) and then wrap all of that in the <tt>GovTalk</tt> message.  I'm going to present the code as it ended up, rather than any intermediate steps.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(gtm&nbsp;*GovTalkMessage)&nbsp;AsXML()&nbsp;(*GovTalkMessageXML,&nbsp;error)&nbsp;{<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;body&nbsp;*SimpleElement<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;canonBody&nbsp;string<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;gtm.opts.IncludeBody&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;body&nbsp;=&nbsp;gtm.makeBody()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;err&nbsp;error<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;canonBody,&nbsp;err&nbsp;=&nbsp;canonicaliseBody(body)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gt&nbsp;:=&nbsp;MakeGovTalkMessage(<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;canonBody,<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;env,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting("Header",&nbsp;msgDetails,&nbsp;sndrDetails),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;gtDetails)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;gt,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CORRECT_IRMARK:accounts/internal/ct600/govtalk/govtalk.go
+</p>The key difference here is that we have put all the work of dealing with the IRmark - and then generating a text body - into the <tt>canonicaliseBody</tt> method.  We have then put that body in the <tt>GovTalkMessage</tt> structure.  It is used during the final generation of the XML text:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;Generate(conf&nbsp;*config.Config,&nbsp;options&nbsp;*govtalk.EnvelopeOptions)&nbsp;(io.Reader,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg&nbsp;:=&nbsp;govtalk.MakeGovTalk(options)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg.Identity(conf.Sender,&nbsp;conf.Password)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg.Utr(conf.Utr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg.Product(conf.Vendor,&nbsp;conf.Product,&nbsp;conf.Version)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m,&nbsp;err&nbsp;:=&nbsp;msg.AsXML()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;xml.MarshalIndent(m,&nbsp;"",&nbsp;"&nbsp;&nbsp;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;=&nbsp;m.AttachBodyTo(bs)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs&nbsp;=&nbsp;[]byte(string(bs)&nbsp;+&nbsp;"\n")<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;checkAgainstSchema(bs)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;bytes.NewReader(bs),&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CORRECT_IRMARK:accounts/internal/ct600/submission/generate.go
+</p>And the process of attaching the body is to just use a <tt>placeBefore</tt> method that we'll look at in a bit more detail later on.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(gtx&nbsp;*GovTalkMessageXML)&nbsp;AttachBodyTo(bs&nbsp;[]byte)&nbsp;([]byte,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;placeBefore(bs,&nbsp;"&lt;/GovTalkMessage&gt;",&nbsp;gtx.canonBody)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CORRECT_IRMARK:accounts/internal/ct600/govtalk/xml.go
+</p>Now let's turn and look at <tt>canonicaliseBody</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;canonicaliseBody(from&nbsp;*SimpleElement)&nbsp;(string,&nbsp;error)&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;body&nbsp;:=&nbsp;MakeBodyWithSchemaMessage(from.Elements...)<br/>
+</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Generate&nbsp;a&nbsp;text&nbsp;representation<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;xml.MarshalIndent(body,&nbsp;"&nbsp;&nbsp;",&nbsp;"&nbsp;&nbsp;")<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;=&nbsp;placeBefore(bs,&nbsp;"&lt;Sender&gt;",&nbsp;"\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;")<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;now&nbsp;canonicalise&nbsp;that<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;decoder&nbsp;:=&nbsp;xml.NewDecoder(bytes.NewReader(bs))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;c14n.Canonicalize(decoder)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Generate&nbsp;a&nbsp;SHA-1&nbsp;encoding<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;sha1.New()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;err&nbsp;=&nbsp;hasher.Write([]byte(out))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sha&nbsp;:=&nbsp;hasher.Sum(nil)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;And&nbsp;then&nbsp;turn&nbsp;that&nbsp;into&nbsp;Base64<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;w&nbsp;:=&nbsp;new(bytes.Buffer)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;enc&nbsp;:=&nbsp;base64.NewEncoder(base64.StdEncoding,&nbsp;w)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;enc.Write(sha)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;enc.Close()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;The&nbsp;string&nbsp;of&nbsp;this&nbsp;is&nbsp;the&nbsp;IRmark<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;b64sha&nbsp;:=&nbsp;w.String()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;remove&nbsp;the&nbsp;"fake"&nbsp;schema<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;=&nbsp;deleteBetween(out,&nbsp;"&lt;Body",&nbsp;"&gt;")<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Add&nbsp;the&nbsp;IRmark<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;=&nbsp;placeBefore(bs,&nbsp;"\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Sender&gt;",&nbsp;`&lt;IRmark&nbsp;Type="generic"&gt;`+b64sha+"&lt;/IRmark&gt;")<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Fix&nbsp;up&nbsp;whitespace&nbsp;around&nbsp;Body<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;"&nbsp;&nbsp;"&nbsp;+&nbsp;string(bs)&nbsp;+&nbsp;"\n"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret,&nbsp;err<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CORRECT_IRMARK:accounts/internal/ct600/govtalk/govtalk.go
+</p>The main steps here are as indicated in the comments.  I have highlighted the other points of note.<br/>
+<br/>
+We copy the contents of the body into a special <tt>Body</tt> element that has an associated schema.  We then marshal this body with an additional two-space indent, since we will be placing it inside the <tt>GovTalk</tt> element. We add the extra line (together with indent) for the <tt>&lt;IRmark&gt;</tt>. Then, after we have done all the calculation (and come up with the IRmark value in <tt>b64sha</tt>), we delete the schema from the body tag and insert the <tt>&lt;IRmark&gt;</tt> element in the right place.<br/>
+<br/>
+And, then, finally, here are the <tt>placeBefore</tt> and <tt>deleteBetween</tt> methods which manipulate the XML text buffer directly:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;placeBefore(bs&nbsp;[]byte,&nbsp;match&nbsp;string,&nbsp;insert&nbsp;string)&nbsp;([]byte,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;str&nbsp;:=&nbsp;string(bs)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s1&nbsp;:=&nbsp;strings.Index(str,&nbsp;match)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;s1&nbsp;==&nbsp;-1&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;fmt.Errorf("did&nbsp;not&nbsp;find&nbsp;"&nbsp;+&nbsp;match)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;str&nbsp;=&nbsp;str[0:s1]&nbsp;+&nbsp;insert&nbsp;+&nbsp;str[s1:]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs&nbsp;=&nbsp;[]byte(str)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;bs,&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;deleteBetween(bs&nbsp;[]byte,&nbsp;from&nbsp;string,&nbsp;to&nbsp;string)&nbsp;([]byte,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;canonBody&nbsp;:=&nbsp;string(bs)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;j&nbsp;:=&nbsp;strings.Index(canonBody,&nbsp;from)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;j&nbsp;==&nbsp;-1&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;fmt.Errorf("did&nbsp;not&nbsp;find&nbsp;"&nbsp;+&nbsp;from)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;j&nbsp;+=&nbsp;len(from)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;j1&nbsp;:=&nbsp;strings.Index(canonBody[j:],&nbsp;to)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;canonBody&nbsp;=&nbsp;canonBody[0:j]&nbsp;+&nbsp;canonBody[j+j1:]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;[]byte(canonBody),&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CORRECT_IRMARK:accounts/internal/ct600/govtalk/govtalk.go
+</p>And, with a deep sigh of relief, I can say "aha! that submits!" and get a <tt>&lt;SuccessResponse&gt;</tt> back from the government.<br/>
+<h2>Conclusion
+</h2>
+With the help of the HMRC support team, I was able to get all of the IRmark code working.  Hopefully it keeps working as we now move forward to update the CT600.<br/>

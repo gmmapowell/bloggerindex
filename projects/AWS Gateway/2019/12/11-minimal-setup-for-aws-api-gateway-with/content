@@ -1,0 +1,148 @@
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/using-api-gateway-with-java.html"><i>Go to the Table of Contents for the Java API Gateway</i></a><br />
+<br />
+Although I've been using clouds for the past decade or so, I do not (yet) consider myself an expert with all things serverless.&nbsp; This year,&nbsp; I have done some work with AWS API Gateway and Lambdas, but everything I've done has been with <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">node.js</span>.<br />
+<div>
+<br /></div>
+<div>
+The <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">node.js</span> environment in Lambda is really quite friendly: you can (for small enough packages) view and even edit your code online.&nbsp; But it seems fairly obvious that the same approach will not work for Java since "runtime" Java consists of bytecodes and jar files.</div>
+<div>
+<br /></div>
+<div>
+The background for this investigation is that I want to take one of my mainline servers, currently running on provisioned AWS boxes with high availability proxies and get it running in a serverless environment.</div>
+<div>
+<br /></div>
+<div>
+Of course, because it's a real system, it's a little complicated.&nbsp; So I need to make sure that I can do all of the following things:</div>
+<div>
+<ul>
+<li>Actually get something up and running with API Gateway, Lambda and Java</li>
+<li>Obtain all the information sent across from the client (method, headers, path information, payloads, etc)</li>
+<li>Integrate with my existing code which uses custom servlet handlers</li>
+<li>Handle WebSocket traffic (a showstopper a couple of years ago, but available since last December)</li>
+<li>Integrate with complex backend components (specifically Couchbase on a different configured server)</li>
+</ul>
+<div>
+Given that this is quite a few separate things, I'm going to split my treatment up into a series of blog posts (there is a <a href="https://ignorancemaybestrength.blogspot.com/2019/12/using-api-gateway-with-java.html">contents page</a> linked from the top of every post).&nbsp; All the code is in one place -&nbsp;<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">git@github.com:gmmapowell/ignorance-may-be-strength.git&nbsp;</span>- under the directory <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">aws-java-gateway</span>.&nbsp; Each post has its own git tag: for this post you will want to check out the tag <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">API_GATEWAY_MINIMAL</span>.</div>
+</div>
+<h3>
+Before we Begin</h3>
+<div>
+If you want to do more than follow along, you'll obviously need an AWS account and you'll need to have it appropriately configured along with suitable configuration on your machine.&nbsp; I think most of that is beyond the scope of this article.</div>
+<div>
+<br /></div>
+<div>
+You will definitely need to install the AWS CLI.&nbsp; For MacOS, you can <a href="https://docs.aws.amazon.com/cli/latest/userguide/install-macos.html">follow these instructions</a>.<br />
+<br />
+The operations we are going to perform need to take place in an AWS region.&nbsp; You need to specify this to the scripts I have written in the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">REGION</span> environment variable.&nbsp; To move the code from your machine to AWS Lambda, we use an <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">S3</span> bucket.&nbsp; You need to provide the name of a bucket you have permission to write to in the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">BUCKET</span> environment variable.</div>
+<h3>
+Getting Something Working</h3>
+<div>
+The first thing we want to do is to get an AWS API Gateway up and running.&nbsp; I've done this bit before and - if you know me at all - you will know that there's no way I'm going to do it through the UI other than to experiment.&nbsp; So we're going to start by using CloudFormation to build an API Gateway.&nbsp; If you've not used CloudFormation before, this is a good time to start.&nbsp; I should probably write a separate blog about that, but I haven't yet.</div>
+<div>
+<br /></div>
+<div>
+You can invoke CloudFormation in a number of ways, but for simplicity I'm just going to invoke it from the command line.&nbsp; Everything we're going to do here is wrapped up in a couple of scripts (<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">createGateway.sh</span> and <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">dropGateway.sh</span>) and they reference a CloudFormation description (<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">gateway-cf.json</span>).&nbsp; You can specify CloudFormation in either JSON or YAML; YAML is more terse, but I tend to find it's harder to read.&nbsp; Moreover, it is less "machine-friendly": it's harder to parse and generate (at least with languages I tend to use).</div>
+<div>
+<br /></div>
+<div>
+You would think that it wouldn't be that hard to get a simple gateway up and running, and it's probably not, but by the time you have all the plumbing in place, you'll find you've created:</div>
+<div>
+<ul>
+<li>An execution role for the lambda function we're going to want to execute</li>
+<li>The lambda function itself</li>
+<li>A "permission" that allows api gateway to invoke the lambda</li>
+<li>The gateway itself</li>
+<li>A resource on the gateway</li>
+<li>A method on the resource</li>
+<li>A "deployment" for the gateway (i.e. where it shows up in the real world)</li>
+</ul>
+<div>
+Running the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">createGateway.sh</span> script creates all these resources which you can confirm in the UI if you'd like.</div>
+</div>
+<div>
+<br /></div>
+<div>
+Buried deep in there is the fact that we are pulling a zip file from <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">S3</span> in the hopes that it will have some useful Java resources in it.&nbsp; If you look, you'll see that zip file is built earlier on in the script with just junk in it.&nbsp; For now, what is <i>in</i> the zip file is unimportant: it just matters that it <i>is</i>&nbsp;a zip file.</div>
+<div>
+<br /></div>
+<div>
+One thing I do find very useful to do in the UI is testing.&nbsp; It may well be possible to do the same level of testing with the same quality of output from the command line, but if so, I don't know how.&nbsp; Even if it is, the ability to see and scroll through the output makes the UI worthwhile.</div>
+<div>
+<br /></div>
+<div>
+To test the gateway in the UI, start on the CloudFormation page in the console. Select the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Resources</span> and identify the gateway (called <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">SimpleGateway</span>).&nbsp; Click on the named link and you will go to the API Gateway page.&nbsp; Click on through to the appropriate gateway and you can see the resources.&nbsp; Select the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">GET</span> method on the left hand side and press "<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">TEST</span>".&nbsp; Scroll down and press "<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">TEST</span>" at the bottom.&nbsp; On the right hand side, you'll see a testing pane appear.&nbsp; At this point, I'd expect you to see an error something like this:<br />
+<br /></div>
+<div>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">Lambda execution failed with status 200 due to customer function error: Class not found: blog.ignorance.apigateway.Handler</code></pre>
+</div>
+<div>
+If noted above,&nbsp;&nbsp;we created a zip file from the scripts directory - there is no Java in sight!&nbsp; It's not surprising AWS can't find a handler.</div>
+<div>
+<br /></div>
+<div>
+Which is really the point of this blog post - and what we have been building up to.&nbsp; We need to create some Java, put it in the right place and see if it works.</div>
+<h3>
+Creating a Java Handler for a Lambda</h3>
+<div>
+There are a number of different ways of writing Java Lambda Handlers and the exact technique you choose depends on what you are trying to do.&nbsp; The options are outlined in the <a href="https://docs.aws.amazon.com/lambda/latest/dg/java-programming-model-handler-types.html">AWS Java Documentation</a>, but I have to say that I didn't myself come away very clear on how any of it worked - hence these experiments here.</div>
+<div>
+<br /></div>
+<div>
+But after considerable research, and finding <a href="https://gitlab.com/madhead/lambda-proxy-integration-java/">madhead's repository</a>, I realized that with a Lambda Proxy integration, the POST packet from API Gateway gives you a serious quantity of information that you can pull into a POJO.&nbsp; This uses the technique that AWS describes as&nbsp;<a href="https://docs.aws.amazon.com/lambda/latest/dg/java-handler-using-predefined-interfaces.html" style="background-color: white; font-family: inherit;">Leveraging Predefined Interfaces for Creating Handler (Java)</a>.</div>
+<div>
+<br /></div>
+<div>
+So, let's begin to write some code.</div>
+<div>
+<br /></div>
+<div>
+First, we need a class.&nbsp; If you look back carefully at what we created, you will see that the handler for the lambda was defined to be <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">blog.ignorance.apigateway.Handler</span>.&nbsp; The plethora of options in how to define a Handler seems complicated, but for the case I want to pursue, this appears to be the name of a class that implements the <a href="http://javadox.com/com.amazonaws/aws-lambda-java-core/1.0.0/com/amazonaws/services/lambda/runtime/RequestHandler.html"><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">com.amazonaws.services.lambda.runtime.RequestHandler</span> </a>interface.</div>
+<div>
+<br /></div>
+<div>
+Let's create that class, and provide a minimal implementation of the required <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Request</span> and <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Response</span> objects and call our work here "done".<br />
+<br /></div>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public class Handler implements RequestHandler&lt;IgnorantRequest, IgnorantResponse&gt; {
+  @Override
+  public IgnorantResponse handleRequest(IgnorantRequest arg0, Context arg1) {
+    return new IgnorantResponse();
+  }
+}</code></pre>
+<div>
+We can now build this code and update the lambda with the appropriate zip file using the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">scripts/package.sh</span> script.&nbsp; This script does four things:<br />
+<br />
+<ul>
+<li>Downloads all the necessary libraries from maven</li>
+<li>Compiles and assembles a lambda zip file</li>
+<li>Uploads the file to S3</li>
+<li>Calls <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">aws lambda update-function-code</span> to notify AWS to refresh the lambda code from the S3 bucket&nbsp;</li>
+</ul>
+<br />
+Note that this final step is very important - without it, your lambda will keep on using the same code it has always had.<br />
+<br />
+With all the code in place, it should be possible to test the handler again with hopefully delightful results:<br />
+<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">Thu Dec 05 10:09:10 UTC 2019 : Successfully completed execution
+Thu Dec 05 10:09:10 UTC 2019 : Method completed with status: 200</code></pre>
+It doesn't do anything useful yet, but in addition to testing in the UI, you should also be able to hit it from the command line or a browser using the URI that was printed during the creation of the gateway.<br />
+<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">curl https://tctf8f9r45.execute-api.us-east-1.amazonaws.com/ignorance/hello
+{"message":"Forbidden"}
+</code></pre>
+Oh, well, such is life.
+<br />
+<h3>
+Cleaning Up</h3>
+<div>
+There is a script to clean up as well: <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">scripts/dropGateway.sh.</span></div>
+<h3>
+Conclusion</h3>
+</div>
+So ends the first part of this tutorial.&nbsp; I have created (and committed to github) a very simple project that builds the minimal resources to deploy an AWS API Gateway backed by a very simple Java Lambda.<br />
+<br />
+What I haven't done yet (apart from being able to access it from outside the test environment) is to access any of the fields coming from AWS, do any useful work, integrate with anything else or return anything to the user.<br />
+<br />
+We clearly have more work to do.<br />
+<br />
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/diagnosing-403-errors-on-aws-api-gateway.html">Next: Let's figure out that 403</a><br />
+<br />

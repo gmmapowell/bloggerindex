@@ -1,0 +1,448 @@
+<br/>
+<br/>
+For those fortunate enough not to know, an FBAR is a form required by the US Government for all US Persons who have assets worth more than $10,000 in another country.  And once you have more than that, they want all the details, no matter how big or small.  And to make matters worse, while they will allow you to fill in your personal details just once, if you have a joint account, you need to identify that individual for each and every jointly held asset.<br/>
+<br/>
+And you need to do this every year, even though almost no information changes from year to year.<br/>
+<br/>
+So, for a long time, I have wanted to automate filling this form in.  Normally, I download the PDF version and complete it.  Two years ago, I tried to see if I could automate that using the PDFBox tool, but for various reasons that did not work.  But last year, I discovered that there is also an online version of the form, and a few weeks ago I discovered the Playwright Chrome Driver library. So …<br/>
+<h2>Let's download Playwright
+</h2>
+One of the cool things about Playwright (from my perspective) is that it has an API in Java.  So I'm going to use that.  In order to build everything, I'm going to use <tt>gradle</tt> since that seems quite common these days, and so to start with I'm going to have this <tt>build.gradle</tt> file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+plugins {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;id 'java'<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;id 'application'<br/>
+}<br/>
+<br/>
+mainClassName = 'ignorance.FBAR'<br/>
+<br/>
+repositories {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;jcenter()<br/>
+}<br/>
+<br/>
+dependencies {<br/>
+&nbsp;&nbsp;implementation 'com.microsoft.playwright:playwright:1.30.0'<br/>
+}<br/>
+<br/>
+task copyToLib(type: Copy) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;from configurations.default<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;into "$buildDir/output/lib"<br/>
+}<br/>
+</span>
+</blockquote>
+Following along from the <a href='https://playwright.dev/java/docs/intro'>documentation</a>, the first step is to create a central <tt>Playwright</tt> instance and then use that to open a browser window.  I tend to use Chrome, so that's what I'm doing here, but you can also use Webkit or Firefox.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+package ignorance;<br/>
+<br/>
+import com.microsoft.playwright.Browser;<br/>
+import com.microsoft.playwright.Page;<br/>
+import com.microsoft.playwright.Playwright;<br/>
+<br/>
+class FBAR {<br/>
+&nbsp;&nbsp;public static void main(String[] argv) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;try (Playwright playwright = Playwright.create()) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Browser browser = playwright.webkit().launch();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Page page = browser.newPage();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.navigate("http://whatsmyuseragent.org/");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+(In order to get this to work with eclipse, at least for me, I needed to copy the files into a local directory, for which I created the gradle task copyToLib, ran it, and then added the copied JAR files to my classpath).<br/>
+<br/>
+When I first run this, it downloads a whole bunch of files, which appear to be the browsers it supports.  And then, to my (not) very great surprise, it threw an exception:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+Caused&nbsp;
+by:&nbsp;
+com.microsoft.playwright.impl.DriverException:&nbsp;
+Error&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+message='Target&nbsp;
+closed<br/>
+&nbsp;
+&nbsp;
+name='Error<br/>
+&nbsp;
+&nbsp;
+stack='Error:&nbsp;
+Target&nbsp;
+closed<br/>
+</span>
+</blockquote>
+Now, I have basically no idea what this means, but I'm going to assume I haven't set something up correctly.  Before panicking though, I'm going to try it again.  No, still no joy.<br/>
+<br/>
+Reviewing the code, I realized I was a little over-zealous with my copying and, instead of launching chromium as planned, I launched webkit.  I'm not really sure what that does, or what browser it would use, but changing it to chromium certainly solves the problem.<br/>
+<br/>
+And I also want to see what I am doing, so I have added the headless-off and slowmo options to the launch configuration.  And so we have the following:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Browser browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(false).setSlowMo(50));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Page page = browser.newPage();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.navigate("https://bsaefiling1.fincen.treas.gov/lc/content/xfaforms/profiles/htmldefault.html");<br/>
+</span>
+</blockquote>
+<h2>Filling in some fields
+</h2>
+So, since I don't know what I am doing, I am going to just start randomly filling in the form (my overall plan is to pull all the info from my personal records, probably through a JSON intermediary) using the most stable references I can find.  If you haven't pulled the link from the code, the form I'm  <a href='https://bsaefiling1.fincen.treas.gov/lc/content/xfaforms/profiles/htmldefault.html'>filling in is here</a>.  And obviously, I have this open in a regular Chrome window with the inspector on so I can find things in it.<br/>
+<br/>
+It seems to me the best way of identifying the first field - Email Address - is to use the div with class <tt>EmailAddress</tt> and then find the input within that.  So let's do that and give my official email address - <tt>mickey.mouse@disney.com</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+page.fill("div.EmailAddress&nbsp;
+input",&nbsp;
+"mickey.mouse@disney.com");<br/>
+</span>
+</blockquote>
+OK, that didn't work.  It loaded the form, and then paused for a long while (30s to be precise) before giving up and telling me it couldn't find the div:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+Timeout&nbsp;
+30000ms&nbsp;
+exceeded.<br/>
+===========================&nbsp;
+logs&nbsp;
+===========================<br/>
+waiting&nbsp;
+for&nbsp;
+locator("div.EmailAddress&nbsp;
+input")<br/>
+============================================================<br/>
+</span>
+</blockquote>
+And, after mature reflection, I realized that the div class is actually <tt>Email</tt>, not <tt>EmailAddress</tt>, so let's try that again:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+page.fill("div.Email&nbsp;
+input",&nbsp;
+"mickey.mouse@disney.com");<br/>
+</span>
+</blockquote>
+Indeed, that does work.  So let's quickly fill in the rest of the details in the form and check in.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.fill("div.Email input", "mickey.mouse@disney.com");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.fill("div.ConfirmedEmail input", "mickey.mouse@disney.com");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.fill("div.FirstName input", "Mickey");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.fill("div.LastName input", "Mouse");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.fill("div.PhoneNumber input", "770-555-1234");<br/>
+</span>
+</blockquote>
+The next thing to do is to "start" filling in the form.  I'm not quite sure why those first fields <b>don't</b> count as filling in the form, I don't know.  This involves pushing the "Start FBAR" button, which is the <tt>click</tt> action on the page.<br/>
+<br/>
+But, as I go to look at the documentation for this, I discover that both <tt>fill</tt> and <tt>click</tt> on the <tt>Page</tt> have been deprecated in favour of  <a href='https://playwright.dev/java/docs/locators'>locators</a>, so I am going to digress for a moment into refactoring to use these.<br/>
+<br/>
+It would seem that this is an attempt to abstract away CSS selectors, and this makes a lot of sense to me.  It's more typing, to be sure, but we should never be afraid of trading typing for reliability and correctness.<br/>
+<br/>
+Interestingly, in doing this, it turns out that there are a number of "duplicate" entries in the form.  In particular, because it appears that it just matches <b>some</b> of the text you provide, the phrase "Enter your email address" also matches the confirmation message.  To clarify, it is necessary to add <tt>.setExact(true)</tt> to the end.  But I have to say, the error message is exceedingly helpful and clear:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+Error:&nbsp;
+strict&nbsp;
+mode&nbsp;
+violation:&nbsp;
+getByRole(AriaRole.TEXTBOX,&nbsp;
+new&nbsp;
+Page.GetByRoleOptions().setName("Enter&nbsp;
+your&nbsp;
+email&nbsp;
+address."))&nbsp;
+resolved&nbsp;
+to&nbsp;
+2&nbsp;
+elements:<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+1)&nbsp;
+&lt;input&nbsp;
+type="text"&nbsp;
+class="_O"&nbsp;
+name="Email_5"&nbsp;
+placehold…/&gt;&nbsp;
+aka&nbsp;
+getByRole(AriaRole.TEXTBOX,&nbsp;
+new&nbsp;
+Page.GetByRoleOptions().setName("Enter&nbsp;
+your&nbsp;
+email&nbsp;
+address.").setExact(true))<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+2)&nbsp;
+&lt;input&nbsp;
+type="text"&nbsp;
+class="_O"&nbsp;
+placeholder=""&nbsp;
+maxlength…/&gt;&nbsp;
+aka&nbsp;
+getByRole(AriaRole.TEXTBOX,&nbsp;
+new&nbsp;
+Page.GetByRoleOptions().setName("Re-enter&nbsp;
+your&nbsp;
+email&nbsp;
+address."))<br/>
+</span>
+</blockquote>
+So, with the refactoring done and the <tt>click()</tt> added, let's check in again:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Enter your email address.").setExact(true)).fill("mickey.mouse@disney.com");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Re-enter your email address.")).fill("mickey.mouse@disney.com");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Enter your first name.")).fill("Mickey");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Enter your last name.")).fill("Mouse");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Enter your telephone number. Do not include formatting such as spaces, dashes, or other punctuation.")).fill("770-555-1234");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Please click this button to begin preparing your FBAR.")).click();<br/>
+</span>
+</blockquote>
+So now we can quickly fill in the next few fields.  I am hoping that I will never file this form late again (because it will be so easy when I have this script working!) but in the past few years I have struggled because they moved the deadline from June 30 to April 15 (to align with the US tax year).  And I keep forgetting that. So, for the purposes of this blog, I will choose a reason and provide an explanation.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+page.getByRole(AriaRole.TEXTBOX,&nbsp;
+new&nbsp;
+Page.GetByRoleOptions().setName("Filing&nbsp;
+name")).fill("Mouse&nbsp;
+FBAR&nbsp;
+2022");<br/>
+page.getByRole(AriaRole.COMBOBOX,&nbsp;
+new&nbsp;
+Page.GetByRoleOptions().setName("reason")).selectOption("A");<br/>
+page.getByRole(AriaRole.TEXTBOX,&nbsp;
+new&nbsp;
+Page.GetByRoleOptions().setName("Explanation")).fill("I&nbsp;
+keep&nbsp;
+forgetting&nbsp;
+the&nbsp;
+deadline&nbsp;
+has&nbsp;
+changed.");<br/>
+</span>
+</blockquote>
+Once again, it fails.  And once again, playwright's exception message is very clear:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+Timeout&nbsp;
+30000ms&nbsp;
+exceeded.<br/>
+===========================&nbsp;
+logs&nbsp;
+===========================<br/>
+waiting&nbsp;
+for&nbsp;
+getByRole(AriaRole.TEXTBOX,&nbsp;
+new&nbsp;
+Page.GetByRoleOptions().setName("Explanation"))<br/>
+&nbsp;
+&nbsp;
+locator&nbsp;
+resolved&nbsp;
+to&nbsp;
+&lt;textarea&nbsp;
+class="_k"&nbsp;
+placeholder=""&nbsp;
+maxlength="750"&nbsp;
+tabin…&gt;&lt;/textarea&gt;<br/>
+elementHandle.fill("I&nbsp;
+keep&nbsp;
+forgetting&nbsp;
+the&nbsp;
+deadline&nbsp;
+has&nbsp;
+changed.")<br/>
+&nbsp;
+&nbsp;
+waiting&nbsp;
+for&nbsp;
+element&nbsp;
+to&nbsp;
+be&nbsp;
+visible,&nbsp;
+enabled&nbsp;
+and&nbsp;
+editable<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+element&nbsp;
+is&nbsp;
+not&nbsp;
+enabled&nbsp;
+-&nbsp;
+waiting...<br/>
+============================================================<br/>
+</span>
+</blockquote>
+The element is not enabled.  Checking by hand, it seems that "I forgot" is enough of an explanation and that you only need to provide an explanation if you choose "Other".  I'm not that bothered, so I'm just going to comment all that lot out and move on.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Filing name")).fill("Mouse FBAR 2022");<br/>
+//      page.getByRole(AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("reason")).selectOption("A");<br/>
+//      page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Explanation")).fill("I keep forgetting the deadline has changed.");<br/>
+</span>
+</blockquote>
+<h2>Filling in the joint assets
+</h2>
+Right, well, so far, I don't think I've achieved anything very much.  As my wife would say, "you could have done <b>that</b> by hand with a lot less typing".  Fair enough.  So let's skip to the interesting part of the operation (page 3 is just more information about the primary filer which only needs to be provided once).  Parts II and III reflect accounts owned individually or jointly, and the forms can be duplicated by using the appropriate <tt>+</tt> button in the top right hand corner of the page.  Now, as noted above, the main thing I want to do is not provide my wife's details ten times on the ten copies of the page for each of the forms (I don't actually want to do <b>any</b> of it) but this is the thing that drives me crazy).<br/>
+<br/>
+In order to show the important things, then, I'm going to create two classes now: <tt>Portfolio</tt>, which holds all my assets, and <tt>JointAsset</tt> which holds the information about a joint asset.  Because this shares most of its information with an individually held asset, I'm only going to have this have two fields: an <tt>AccountInfo</tt> and a <tt>Asset</tt>; I'm going to reuse the former when I go back and fill in Part I.<br/>
+<br/>
+In the fullness of time, I will extract all the information about the portfolio from its ultimate sources of truth; for now, I am just going to hack something together.  Anyway, it's all in <tt>PortfolioLoader.java</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+package ignorance;<br/>
+<br/>
+public class PortfolioLoader {<br/>
+<br/>
+&nbsp;&nbsp;public Portfolio load() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Portfolio ret = new Portfolio();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;AccountInfo me = new AccountInfo();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;AccountInfo other = new AccountInfo();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.user(me);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.joint(new JointAsset().jointWith(other).setMaximumValue(10000).setType("A"));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return ret;<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+}<br/>
+</span>
+</blockquote>
+All the other classes I created are just boring POJOs, although you could think of them as DTOs between the two systems (the loader and the form-filler).<br/>
+<br/>
+For now, we are just going to try and load one account.  This should not be too difficult.  Having said that, we are going to build it as if we are loading multiple accounts and just throw an error if we reach the second.<br/>
+<br/>
+So, we start by doing the obvious thing:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+page.getByRole(AriaRole.TEXTBOX,&nbsp;
+new&nbsp;
+Page.GetByRoleOptions().setName("*15")).fill(Integer.toString(joint.getMaximumValue()));<br/>
+</span>
+</blockquote>
+which should identify the maximum account value field, but in fact, there are four of them (one in each of sections II, III, IV and V).  So that doesn't work that well.  We need some means of distinguishing them.<br/>
+<br/>
+Looking through the structure there is a <tt>div</tt> with a class <tt>subForm Part3</tt> and that would seem enough of a distinction.  Note that although we would <b>prefer</b> to use a nice, stable mechanism for identifying the fields, in a pinch it is still possible to use a selector.  So let's do that now.<br/>
+<br/>
+Very good. That works.  Let's check in again.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;boolean first = true;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;for (JointAsset joint : portfolio.joints()) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (!first) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;throw new RuntimeException("Not implemented");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;first = false;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Locator mypage3 = page.locator("div.subform.Part3");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mypage3.getByRole(AriaRole.TEXTBOX, new Locator.GetByRoleOptions().setName("*15")).fill(Integer.toString(joint.getMaximumValue()));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mypage3.getByRole(AriaRole.COMBOBOX, new Locator.GetByRoleOptions().setName("*16")).selectOption(joint.getType());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Thread.sleep(10000);<br/>
+</span>
+</blockquote>
+So the one remaining thing I'm interested in experimenting with before I get serious and start integrating things is to try adding a second page for a second asset.  Adding the second asset to PortfolioLoader is easy enough:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.joint(new JointAsset().jointWith(other).setMaximumValue(10000).setType("A"));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.joint(new JointAsset().jointWith(other).setMaximumValue(20000).setType("B"));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return ret;<br/>
+</span>
+</blockquote>
+which is all fine and dandy until we reach the exception we included earlier for the "more than one" case.  Now we need to go back and handle that.<br/>
+<br/>
+The first thing to do is to add another page by clicking on the "+" button.  This has "+" as its aria label, so we can do this quite easily:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;for (JointAsset joint : portfolio.joints()) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Locator mypage3 = page.locator("div.subform.Part3");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (!first) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mypage3.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("+").setExact(true)).click();<br/>
+</span>
+</blockquote>
+which works first time, but then puts us in the situation where it cannot resolve which of the two "Maximum Value" entries it should be considering:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+Error:&nbsp;
+strict&nbsp;
+mode&nbsp;
+violation:&nbsp;
+locator("div.subform.Part3").getByRole(AriaRole.TEXTBOX,&nbsp;
+new&nbsp;
+Locator.GetByRoleOptions().setName("*15"))&nbsp;
+resolved&nbsp;
+to&nbsp;
+2&nbsp;
+elements:<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+1)&nbsp;
+&lt;input&nbsp;
+class="_s"&nbsp;
+value="10000"&nbsp;
+type="numeric"&nbsp;
+placeho…/&gt;&nbsp;
+aka&nbsp;
+locator("input[name=\"MaxAcctValue_137\"]")<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+2)&nbsp;
+&lt;input&nbsp;
+class="_s"&nbsp;
+type="numeric"&nbsp;
+placeholder=""&nbsp;
+tabind…/&gt;&nbsp;
+aka&nbsp;
+locator("input[name=\"MaxAcctValueCL_1676554053694\"]")<br/>
+</span>
+</blockquote>
+It turns out that the Locator abstraction is happy to contain one or many potential DOM nodes, <i>until</i> you decide to do something with them - then it complains about the fact that it cannot choose.  But we can easily force that choice using the <tt>last()</tt> operator (we could use <tt>first()</tt> or <tt>nth()</tt>, but since the new forms are added at the end, <tt>last()</tt> is what is wanted).<br/>
+<br/>
+So now we have this code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Locator mypage3 = page.locator("div.subform.Part3");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (!first) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mypage3.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("+").setExact(true)).click();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mypage3 = mypage3.last();<br/>
+</span>
+</blockquote>
+<h2>Conclusion
+</h2>
+In the space of this blog post, I have convinced myself that Playwright is a reasonable tool for interacting with websites.  Hopefully after the conclusion, I will be able to go on and build a tool to import JSON files and fill out FBARs.  This will save me a headache for years to come - and may be of use to others too!  The repository will be updated to include the final version, even though it is not shown here.<br/>
+<h2>Addendum
+</h2>
+In the process of working through the rest of the features, I discovered a number of wrinkles that needed to be resolved.<br/>
+<br/>
+Selecting the country on this form is a little tricky, as it has an aria-label which is the empty string.  I don't think there is anything that can capture that.  I solved this problem by instead selecting based on a good, old-fashioned CSS locator.  It's not as elegant, but it does the trick.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mypage3.locator("div.partSub div.choicelist.Country select").selectOption(joint.getCountry());<br/>
+</span>
+</blockquote>
+When filling out the address of the owners, it turns out that there is JavaScript logic that connects the country to the list of states.  Before a state can be selected, this logic must be run.  For whatever reason, this happens in real life but not in Playwright.   A little bit of googling suggested that a "blur" event was necessary.  (By the way, I discovered the <tt>monitorEvents</tt> operation in the Chrome Developer Tools while I was doing this:  <a href='https://blittle.github.io/chrome-dev-tools/console/monitor-events.html'>check it out</a>).<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;with.getByRole(AriaRole.COMBOBOX, new Locator.GetByRoleOptions().setName("33")).selectOption(other.getCountry());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;with.getByRole(AriaRole.COMBOBOX, new Locator.GetByRoleOptions().setName("33")).dispatchEvent("blur");<br/>
+</span>
+</blockquote>
+Early on, I had tested that I could add additional pages to the document.  What I had not considered was that this would add additional <tt>+</tt> buttons.  So when I came to add a third asset, it could not tell which <tt>+</tt> button to push.  A simple <tt>last()</tt> fixed that problem:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mypage3.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("+").setExact(true)).last().click();<br/>
+</span>
+</blockquote>
+At the end of the operation, I manually sign and submit the form - which gives me an opportunity to download what I have submitted.  Sadly, this download ended up somewhere in the ether (possibly just in memory) where I could not find it.  Before next year, I need to figure this out and save it responsibly to somewhere I can keep records of it.<br/>

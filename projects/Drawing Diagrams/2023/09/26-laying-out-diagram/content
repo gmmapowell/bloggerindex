@@ -1,0 +1,207 @@
+<br/>
+Now we know we have a diagram (possibly a set of diagrams, but we will deal with them one at a time) which has a set of fully connected nodes and we want to lay it out on a two-dimensional grid.<br/>
+<br/>
+As I said before, I am no expert on graph theory or layout, so I'm not going to do anything complicated.  I am going to lay out the nodes on a rectangular grid with "standard" coordinates starting at 0 and going right and down.  It will be the job of the rendering engine to make that look nice by adapting those coordinates to something in real space.<br/>
+<br/>
+The abstract model will have "shapes" and "connectors".  A shape is simply at a point in this 2D space, and connectors run between them in the "gaps".  This is slightly more difficult to describe, but I view the space between the shapes as being like rivers or canals, and in that there are "channels".  The rule is that any given channel (that is, a specific segment of a specific vertical or horizontal line between the shapes) may only have one connector line running down it.  They may, however, cross an arbitrary number of times.  A connector will always join at least two shapes (or quite possibly more); each limb will ultimately reach a shape; in between it will always run down channels between the shapes, never crossing a shape; the various limbs of a connector connecting more than 2 shapes must be connected in some way at some point so that they can be seen not to be crossing.<br/>
+<br/>
+My approach for trying to get the graph as "tight" as possible (that is, as many shapes close to their friends as possible, thus reducing the length of the connectors) is to place first the shape with the most number of connectors to it, then to try and place all the shapes connected to it (again, going from the most connections to the least), and then (recursively) working our way down the list.  This may or may not work out well.  It may also present additional challenges as and when we introduce constraints (such as a desire to have certain shapes all be on the same row).<br/>
+<br/>
+Before we get started, I should (perhaps) clarify that I did not write this in the order in which I presented it, but did some layout and some rendering and slowly worked my way to this algorithm.  Also, I worked up to it using unit tests for some simple cases and, if and when I come back to add more complex cases, the algorithm will change again.<br/>
+<br/>
+Layout is kicked off from inside the <tt>Diagram</tt>, but it basically just delegates to the <tt>LayoutAlgorithm</tt> to first lay the diagram out and then to render it.  Obviously to do that, it passes in the knowledge it has collected about the diagram.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;layout(render) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var alg = new LayoutAlgorithm(this.errors, this.nodes, this.nodeNames, this.edges);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;alg.layout();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;alg.render(render);<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+The layout algorithm comes in two parts: we first place the nodes on a hypothetical grid, and then we connect them with the edges.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;layout() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// handle the empty diagram<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (this.nodes.length == 0) return;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.placeNodes();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.connectNodes();<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+Placing the nodes is, of course, where all the meaty stuff happens.  We want to lay the nodes out in such a way that nodes which are connected are close together and then connecting them via the edges should be relatively easy.  We need to place the nodes one at a time; the first node is chosen to be the one with the most connections; after that, we can choose any node which is connected to a node already in the diagram.  In practice, we try to choose the one with the <i>most</i> connections to nodes already in the diagram.<br/>
+<br/>
+To make this code simpler, we delegate the process of tracking which nodes are eligible for selection (and the appropriate order) to a class called <tt>PushFrontier</tt> (so named because it is continually pushing forward the frontier of the graph which has been chosen) and the process of placing the nodes to a class called <tt>Placement</tt>.<br/>
+<br/>
+With these in place, the function to place the nodes is not <i>too</i> awful:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;placeNodes() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// The frontier model is designed to provide us with the nodes in a "most connected" order<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var frontier = new PushFrontier(this.nodes, this.edges);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// First place the most connected node<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var name = frontier.first();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.placement.place(0, 0, this.nameMap[name]);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// Now, iteratively consider all the remaining nodes<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// Each node we receive will be connected to one or more (preferably more) nodes already in the diagram<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;while (frontier.push(name)) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;name = frontier.next();<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// try and figure out where it's near ...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var avgpos = this.findNear(frontier, name);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// noew place it somewhere near there that isn't occupied<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.placement.place(avgpos.x, avgpos.y, this.nameMap[name]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<h2>Selecting the next node
+</h2>
+The <tt>PushFrontier</tt> code works by first analyzing all the nodes and edges to build an inverted table of all the nodes with their connections.  It then sorts these to find the nodes with the greatest number of connections and then identifies the list of connection arities.  It turns out that this is a very good fit for a radix sort.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+class PushFrontier {<br/>
+&nbsp;&nbsp;constructor(nodes, edges) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.conns = this.groupByConnections(nodes, edges);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.sorted = this.sortConnections(this.conns);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.radices = this.gatherRadices(this.sorted);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.done = [];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.frontier = [];<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+The code to choose the first node simply looks for the first node in the list of nodes with the highest radix.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;first() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var r = this.radices[0];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var node = this.sorted[r][0];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return node;<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+Once the node has been added to the graph, the <tt>push</tt> method is called, which adds it to the list of nodes that have been used (both so that it will not be returned again, and so that we can see which nodes are already in the graph).  It then looks at all the nodes which are connected to this node (and which have not already been placed) and adds those to the expanding frontier.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;push(node) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.done.push(node);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var add = this.conns[node];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var i=0;i&lt;add.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (!this.done.includes(add[i]))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.frontier.push(add[i]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return this.frontier.length &gt; 0;<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+And finally, when we are asked to provide the next node, we scan through the list of frontier nodes (all of which have the property that they have not yet been placed, but are connected to a node which has been placed) and choose the one which:<br/>
+<ul>
+<li>has the most connections to a node in the graph; or, failing that
+<li>is tied for the most connections in the graph and, among those, has the most total connections; or, failing that
+<li>is tied for the most number of connections, and has the alphabetically first name.
+</ul>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;next() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var mostInGraph = -1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var mostTotal = -1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var ret = null;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var pos = -1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var i=0;i&lt;this.frontier.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var node = this.frontier[i];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var total = this.conns[node].length;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var inGraph = this.chooseDone(this.conns[node]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var chooseMe = false;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (inGraph &gt; mostInGraph) { // it is connected to the most already in the graph<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chooseMe = true;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;} else if (inGraph == mostInGraph &amp;&amp; total &gt; mostTotal) { // it is connected to the most other total nodes<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chooseMe = true;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;} else if (inGraph == mostInGraph &amp;&amp; total == mostTotal &amp;&amp; node &lt; ret) { // it is at least as good and has an earlier name<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chooseMe = true;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (chooseMe) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mostInGraph = inGraph;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mostTotal = total;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret = node;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;pos = i;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.frontier.splice(pos, 1);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return ret;<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<h2>Placing the Nodes on a Grid
+</h2>
+The other half of the task is to figure out where to put each node once we have identified it as the next node to be placed on the grid.  For the first node, this is easy: we just say we want to place it at <tt>(0,0)</tt> and we're done.  For all subsequent nodes, what we really want to do is to place them at the average position of all the nodes they are connected to.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;// Look at all the nodes connected to this one which have already been placed and figure out their average position<br/>
+&nbsp;&nbsp;// We want to be somewhere near there<br/>
+&nbsp;&nbsp;findNear(frontier, name) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var sx = 0, sy = 0, cnt = 0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var conns = frontier.connectedTo(name);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var i=0;i&lt;conns.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var c = conns[i];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var pl = this.placement.isPlaced(c);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (pl) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sx += pl.x;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sy += pl.y;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cnt++;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return { x: sx/cnt, y: sy/cnt };<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+Of course, there is a significant probability that that space is already taken, and we need to put it somewhere else "near" there.  The <tt>Placement</tt> class is responsible for handling that.  For the cases I have added tests for so far, this code is adequate, but clearly there will be the need to do more later.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;// find a slot for the node to go in, ideally the one it asked for<br/>
+&nbsp;&nbsp;findSlot(x, y) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// rounding is good from the perspective of trying something, but we possibly should try "all 4" (if not an integer) before trying neighbouring squares.<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;x = Math.round(x);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;y = Math.round(y);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// if that slot is free, go for it!<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!this.haveNodeAt(x, y))	return { x, y };<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// first try the four cardinal points<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!this.haveNodeAt(x+1, y))	return { x: x+1, y: y };<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!this.haveNodeAt(x, y+1))	return { x: x,   y: y+1 };<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!this.haveNodeAt(x-1, y))	return { x: x-1, y: y };<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!this.haveNodeAt(x, y-1))	return { x: x,   y: y-1 };<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.errors.raise("can't handle this case in layout");<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<h2>Connecting Nodes
+</h2>
+Once we have placed all the nodes, we need to go back and look at all the edges and figure out how to connect them.  My thought for a connector is that it is a series of line segments which are joined together in such a way as to make a continuous line between two nodes.  In order to trace such a path, it must have a series of points, all of which are relative to the grid.  The ultimate idea (not yet in code) is that between the main grid nodes are a set of "canals" divided into "channels" through which the edges can flow.  This means that there are two distinct types of points: those where the point is attached to a side of a node; and those where the point is in a canal.  For now, we only have the points connected to the side of a node (called a <tt>ShapeEdge</tt>).  This point is identified by the <tt>(x,y)</tt> grid position of the node, which side of the node it is attached to, and which "channel" it is going to use (here, the same idea of a channel is to be able to distinguish between two different edges both coming into the same side of a node).<br/>
+<br/>
+For now, I have only written the code to handle connections between two nodes which are on the same horizontal or vertical line (the only cases I have considered as yet).  In this case, the connector has exactly two points, each of which is a <tt>ShapeEdge</tt>.  I have also not handled the case with multiple connectors from the same side of the same node.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;connectNodes() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var i=0;i&lt;this.edges.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var e = this.edges[i];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (e.ends.length != 2) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.errors.raise("cannot handle this case yet");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var f = e.ends[0];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var t = e.ends[1];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var fn = this.placement.isPlaced(f.name);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var tn = this.placement.isPlaced(t.name);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// This is nothing like sophisticated enough for 90% of cases.  But it passes all current unit tests<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.placement.connect([ new ShapeEdge(fn.x, fn.y, tn.x-fn.x, tn.y - fn.y, 0), new ShapeEdge(tn.x, tn.y, fn.x - tn.x, fn.y - tn.y, 0) ]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>

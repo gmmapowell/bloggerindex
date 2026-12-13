@@ -1,0 +1,120 @@
+<br/>
+Since we last did any work with blocks, we've totally rewritten the memory journaller.  Now we need to update it again so that we can store the block we created.  Hopefully, this is nice and simple and we can be out of here in just five minutes.  Let's see - this is why engineers always hate estimating.<br/>
+<br/>
+The first step is to add the three calls to store a block each time we generate one:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(builder&nbsp;*SleepBlockBuilder)&nbsp;Run()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;blocktime&nbsp;:=&nbsp;builder.clock.Time()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;:=&nbsp;builder.clock.After(delay)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;lastBlock,&nbsp;err&nbsp;:=&nbsp;builder.blocker.Build(blocktime,&nbsp;nil,&nbsp;nil)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("error</b>&nbsp;returned&nbsp;from&nbsp;building&nbsp;block&nbsp;0")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;builder.journaller.RecordBlock(lastBlock)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;prev&nbsp;:=&nbsp;blocktime<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;select&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;pingback&nbsp;:=&nbsp;&lt;-builder.control:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;asked&nbsp;to&nbsp;build&nbsp;final&nbsp;block&nbsp;and&nbsp;quit",&nbsp;builder.Name.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;lastBlock&nbsp;=&nbsp;builder.buildBlock(prev,&nbsp;builder.clock.Time(),&nbsp;lastBlock)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;builder.journaller.RecordBlock(lastBlock)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;pingback.Send()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;blocktime&nbsp;=&nbsp;&lt;-timer:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;=&nbsp;builder.clock.After(delay)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nowis&nbsp;:=&nbsp;&lt;-builder.clock.After(pause)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;we&nbsp;are&nbsp;ready&nbsp;to&nbsp;build&nbsp;a&nbsp;block<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;building&nbsp;block&nbsp;at&nbsp;%s",&nbsp;builder.Name.String(),&nbsp;nowis.IsoTime())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;lastBlock&nbsp;=&nbsp;builder.buildBlock(prev,&nbsp;blocktime,&nbsp;lastBlock)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;builder.journaller.RecordBlock(lastBlock)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_BLOCK:internal/block/builder.go
+</p>And we need to add the <tt>RecordBlock</tt> method to the <tt>Journaller</tt> interface:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Journaller&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;RecordTx(tx&nbsp;*records.StoredTransaction)&nbsp;error<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;RecordBlock(block&nbsp;*records.Block)&nbsp;error<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;ReadTransactionsBetween(from&nbsp;types.Timestamp,&nbsp;upto&nbsp;types.Timestamp)&nbsp;([]*records.StoredTransaction,&nbsp;error)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Quit()&nbsp;error<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_BLOCK:internal/storage/journal.go
+</p>And then we need to create a struct to allow it to be a "command" to be sent to the journaller goroutine:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;JournalBlockCommand&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Block&nbsp;*records.Block<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_BLOCK:internal/storage/journal_thread.go
+</p>And then implement the <tt>MemoryJournaller</tt> API <tt>RecordBlock</tt> method to create one of these and sent it down the channel:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(d&nbsp;*MemoryJournaller)&nbsp;RecordBlock(block&nbsp;*records.Block)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;d.tothread&nbsp;&lt;-&nbsp;JournalBlockCommand{Block:&nbsp;block}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_BLOCK:internal/storage/journal.go
+</p>And finally actually process this command when it comes through:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;LaunchJournalThread(name&nbsp;string,&nbsp;finj&nbsp;helpers.FaultInjection)&nbsp;chan&lt;-&nbsp;JournalCommand&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;txs&nbsp;[]*records.StoredTransaction<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;blocks&nbsp;[]*records.Block<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make(chan&nbsp;JournalCommand,&nbsp;20)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("launching&nbsp;new&nbsp;journal&nbsp;thread&nbsp;with&nbsp;channel&nbsp;%p",&nbsp;ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;func()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;whenDone:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;x&nbsp;:=&nbsp;&lt;-ret<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;v&nbsp;:=&nbsp;x.(type)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalStoreCommand:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;txs&nbsp;=&nbsp;append(txs,&nbsp;v.Tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;recording&nbsp;tx&nbsp;with&nbsp;id&nbsp;%v,&nbsp;have&nbsp;%d&nbsp;at&nbsp;%p",&nbsp;name,&nbsp;v.Tx.TxID,&nbsp;len(txs),&nbsp;txs)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalBlockCommand:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;blocks&nbsp;=&nbsp;append(blocks,&nbsp;v.Block)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;recording&nbsp;block&nbsp;with&nbsp;id&nbsp;%v,&nbsp;have&nbsp;%d&nbsp;at&nbsp;%p",&nbsp;name,&nbsp;v.Block.ID,&nbsp;len(blocks),&nbsp;blocks)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalRetrieveCommand:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("reading&nbsp;txs&nbsp;=&nbsp;%p,&nbsp;len&nbsp;=&nbsp;%d",&nbsp;txs,&nbsp;len(txs))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ret&nbsp;[]*records.StoredTransaction<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;tx&nbsp;:=&nbsp;range&nbsp;txs&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;tx.WhenReceived&nbsp;&gt;=&nbsp;v.From&nbsp;&amp;&amp;&nbsp;tx.WhenReceived&nbsp;&lt;&nbsp;v.Upto&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;append(ret,&nbsp;tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;v.ResultChan&nbsp;&lt;-&nbsp;ret<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalCheckCapacityCommand:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;cap(txs)&nbsp;==&nbsp;len(txs)&nbsp;&amp;&amp;&nbsp;cap(txs)&nbsp;&gt;=&nbsp;v.AtLeast<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("checking&nbsp;capacity,&nbsp;returning&nbsp;%v\n",&nbsp;ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;v.ResultChan&nbsp;&lt;-&nbsp;ret<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalDoneCommand:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("was&nbsp;a&nbsp;done&nbsp;command&nbsp;%v\n",&nbsp;v)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;v.NotifyMe&nbsp;&lt;-&nbsp;struct{}{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break&nbsp;whenDone<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;default:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("not&nbsp;a&nbsp;valid&nbsp;journal&nbsp;command&nbsp;%v\n",&nbsp;x)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_BLOCK:internal/storage/journal_thread.go
+</p>For once, that was (almost) as easy as I'd thought.  There were a few other things that I had to move around to make sure that the harness closed down the journal thread and waited for that to finish before allowing the node, and thus the harness, to finish, and to make the journaller object available where it was needed, but on the whole, not too bad ...<br/>

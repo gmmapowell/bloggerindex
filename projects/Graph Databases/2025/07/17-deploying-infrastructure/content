@@ -1,0 +1,138 @@
+<br/>
+I first thought about using Neptune several months ago, but I ran into an obstacle I'd had with any number of other things.  It looked painful to deploy.<br/>
+<br/>
+I started trying to write a cloud deployer about five years ago, but ended up with a tangled mess of spaghetti because I started "coding things" and thought I could back out into a language-driven abstraction.  I couldn't.  There is a school of thought that the only valid abstractions are ones that are wrung out of example code.  I still find that incredibly difficult.<br/>
+<br/>
+So, given I had a number of things at the same time all waiting for the ability to deploy AWS infrastructure seamlessly, I decided to hold off on this project until I had made reasonable progress on my deployer.  Now that I have, I'm in a position to start playing with Neptune.<br/>
+<br/>
+The deployer now has  <a href='https://deployer.ziniki.org'>its own website</a>, but it is still very much in the alpha state.  I'm working on that, and it may be in a lot better shape by the time you are reading this.<br/>
+<br/>
+In the meantime, I have this configuration that I want to deploy today.  Note that is undoubtedly incomplete - indeed, woefully incomplete if you consider that there is nothing in here about web infrastructure.  Most importantly, though, I think a Neptune <tt>Cluster</tt> is insufficient on its own - I think we will need at least an <tt>Instance</tt>, and possibly an <tt>Endpoint</tt>.  We will come back to those as and when.<br/>
+<br/>
+I'm optimistic that I have commented the file well enough that I don't need to comment further.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+The&nbsp;purpose&nbsp;of&nbsp;this&nbsp;project&nbsp;is&nbsp;to&nbsp;test&nbsp;out&nbsp;how&nbsp;easy&nbsp;it&nbsp;is&nbsp;to&nbsp;"link"&nbsp;DynamoDB&nbsp;tables<br/>
+together&nbsp;using&nbsp;Neptune,&nbsp;and&nbsp;then&nbsp;to&nbsp;see&nbsp;how&nbsp;easily&nbsp;we&nbsp;can&nbsp;navigate&nbsp;the&nbsp;resulting&nbsp;graph.<br/>
+<br/>
+This&nbsp;obviously&nbsp;requires&nbsp;a&nbsp;lot&nbsp;of&nbsp;AWS&nbsp;infrastructure.<br/>
+<br/>
+This&nbsp;is&nbsp;the&nbsp;target&nbsp;to&nbsp;put&nbsp;up&nbsp;(and&nbsp;pull&nbsp;down)&nbsp;all&nbsp;the&nbsp;infrastructure.<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;target&nbsp;infrastructure<br/>
+<br/>
+The&nbsp;sample&nbsp;application&nbsp;calls&nbsp;for&nbsp;two&nbsp;core&nbsp;concepts:&nbsp;"stocks"&nbsp;and&nbsp;"users".&nbsp;&nbsp;Each&nbsp;of&nbsp;these<br/>
+requires&nbsp;a&nbsp;table&nbsp;in&nbsp;DynamoDB.<br/>
+<br/>
+Because&nbsp;DynamoDB&nbsp;tables&nbsp;are&nbsp;relatively&nbsp;simple,&nbsp;we&nbsp;can&nbsp;just&nbsp;use&nbsp;the&nbsp;standard&nbsp;verb&nbsp;"ensure"<br/>
+along&nbsp;with&nbsp;the&nbsp;concept&nbsp;of&nbsp;a&nbsp;"DynamoDB.Table".&nbsp;&nbsp;This&nbsp;one&nbsp;is&nbsp;going&nbsp;to&nbsp;be&nbsp;called&nbsp;"stocks".<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ensure&nbsp;aws.DynamoDB.Table&nbsp;"Stocks"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@teardown&nbsp;delete<br/>
+<br/>
+DynamoDB&nbsp;has&nbsp;a&nbsp;weird&nbsp;thing&nbsp;about&nbsp;AttributeDefinitions&nbsp;and&nbsp;KeySchema&nbsp;which&nbsp;is&nbsp;that&nbsp;there&nbsp;is<br/>
+considerable&nbsp;overlap,&nbsp;and&nbsp;only&nbsp;"key"&nbsp;attributes&nbsp;should&nbsp;appear&nbsp;in&nbsp;the&nbsp;AttributeDefinitions.<br/>
+This&nbsp;smacks&nbsp;of&nbsp;duplication&nbsp;to&nbsp;me,&nbsp;but&nbsp;the&nbsp;consequence&nbsp;is&nbsp;that&nbsp;any&nbsp;fields&nbsp;(such&nbsp;as&nbsp;price&nbsp;here)<br/>
+that&nbsp;are&nbsp;not&nbsp;_key_&nbsp;fields&nbsp;are&nbsp;not&nbsp;actually&nbsp;used.<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Fields&nbsp;&lt;=&nbsp;aws.DynamoFields<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Symbol&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@Key&nbsp;hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Price&nbsp;number<br/>
+<br/>
+And&nbsp;we&nbsp;have&nbsp;a&nbsp;table&nbsp;of&nbsp;users,&nbsp;which&nbsp;(for&nbsp;now)&nbsp;is&nbsp;just&nbsp;a&nbsp;username.<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ensure&nbsp;aws.DynamoDB.Table&nbsp;"Users"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@teardown&nbsp;delete<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Fields&nbsp;&lt;=&nbsp;aws.DynamoFields<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Username&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@Key&nbsp;hash<br/>
+<br/>
+Neptune&nbsp;is&nbsp;more&nbsp;complicated.&nbsp;&nbsp;I&nbsp;expect&nbsp;that&nbsp;when&nbsp;I&nbsp;know&nbsp;more&nbsp;about&nbsp;all&nbsp;the&nbsp;moving&nbsp;parts&nbsp;I&nbsp;will<br/>
+add&nbsp;a&nbsp;reductive&nbsp;"neptune"&nbsp;verb&nbsp;that&nbsp;makes&nbsp;sure&nbsp;you&nbsp;create&nbsp;all&nbsp;the&nbsp;necessary&nbsp;parts&nbsp;or&nbsp;gives&nbsp;you<br/>
+an&nbsp;error.&nbsp;&nbsp;But&nbsp;for&nbsp;now,&nbsp;I'm&nbsp;just&nbsp;going&nbsp;to&nbsp;create&nbsp;a&nbsp;cluster.<br/>
+<br/>
+Neptune&nbsp;has&nbsp;to&nbsp;run&nbsp;"inside"&nbsp;a&nbsp;VPC.&nbsp;&nbsp;In&nbsp;order&nbsp;to&nbsp;do&nbsp;this,&nbsp;it&nbsp;requires&nbsp;you&nbsp;to&nbsp;create&nbsp;a&nbsp;special<br/>
+"SubnetGroup"&nbsp;(specific&nbsp;to&nbsp;Neptune;&nbsp;this&nbsp;is&nbsp;not&nbsp;a&nbsp;VPC&nbsp;thing).&nbsp;&nbsp;This&nbsp;is&nbsp;quite&nbsp;hard&nbsp;to&nbsp;create,<br/>
+so&nbsp;I&nbsp;did&nbsp;it&nbsp;in&nbsp;the&nbsp;UI&nbsp;and&nbsp;I'm&nbsp;just&nbsp;finding&nbsp;it&nbsp;here&nbsp;and&nbsp;assigning&nbsp;it&nbsp;to&nbsp;the&nbsp;variable&nbsp;"subnet".<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;find&nbsp;aws.Neptune.SubnetGroup&nbsp;"neptunetest"&nbsp;=&gt;&nbsp;subnet<br/>
+<br/>
+So&nbsp;now&nbsp;we&nbsp;can&nbsp;create&nbsp;the&nbsp;Cluster.&nbsp;&nbsp;It&nbsp;would&nbsp;seem&nbsp;that&nbsp;you&nbsp;can&nbsp;create&nbsp;a&nbsp;cluster&nbsp;with&nbsp;little&nbsp;more<br/>
+than&nbsp;a&nbsp;name&nbsp;and&nbsp;a&nbsp;SubnetGroup.<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ensure&nbsp;aws.Neptune.Cluster&nbsp;"user-stocks"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@teardown&nbsp;delete<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;SubnetGroupName&nbsp;<b>&lt;-</b>&nbsp;subnet<br/>
+<br/>
+That&nbsp;"appears"&nbsp;to&nbsp;be&nbsp;enough&nbsp;to&nbsp;be&nbsp;getting&nbsp;on&nbsp;with,&nbsp;but&nbsp;I&nbsp;suspect&nbsp;we&nbsp;will&nbsp;be&nbsp;back&nbsp;here&nbsp;soon&nbsp;to<br/>
+create&nbsp;more&nbsp;elements.<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_DPLY:neptune/dply/infrastructure.dply
+</p>In order to use AWS, it's necessary to provide the <tt>$AWS_PROFILE</tt> environment variable.  Deployer handes these kinds of things seamlessly by allowing you to store collections of environment variables in files and then reference those files on the command line.  So I have this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+AWS_PROFILE=ziniki-admin<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_DPLY:neptune/dply/gareth.envs
+</p>And this, of course, references the relevant (secret) information in my <tt>~/.aws/credentials</tt> file.<br/>
+<br/>
+And this can all be deployed by running the command:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ $DEPLOYER/driver/cmd/deployer/deployer -m $DEPLOYER/coremod/plugin/coremod.so -m $DEPLOYER/../deployer-module-aws/plugin/deployer<i>module</i>aws.so -e gareth -d dply infrastructure<br/>
+</span>
+</blockquote>
+So, yes, that's ugly.  The thing is, the deployer is built to be <b>very</b> modular - so you need to specify which modules to include.  I am thinking of adding a <tt>modules</tt> file to the directory that is read and loads in the specified modules.  But in the meantime I have just put this in a script:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#!/bin/bash<br/>
+<br/>
+$DEPLOYER/driver/cmd/deployer/deployer&nbsp;-m&nbsp;$DEPLOYER/coremod/plugin/coremod.so&nbsp;-m&nbsp;$DEPLOYER/../deployer-module-aws/plugin/deployer_module_aws.so&nbsp;-e&nbsp;gareth&nbsp;-d&nbsp;dply&nbsp;"$@"&nbsp;infrastructure<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_DPLY:neptune/scripts/deploy
+</p>And when we run this, we see the following:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$scripts/deploy <br/>
+2025/07/10 12:15:24 loading scripts from dply<br/>
+2025/07/10 12:15:24 reading envs from gareth.envs<br/>
+2025/07/10 12:15:24 setting AWS_PROFILE to ziniki-admin<br/>
+2025/07/10 12:15:24 want to find dynamo table stocks<br/>
+2025/07/10 12:15:25 no dynamo table found called stocks<br/>
+2025/07/10 12:15:25 want to find dynamo table users<br/>
+2025/07/10 12:15:25 no dynamo table found called users<br/>
+2025/07/10 12:15:25 want to find neptune cluster neptunetest<br/>
+2025/07/10 12:15:25 subnets = 0xc000351880<br/>
+2025/07/10 12:15:25 subnet found for neptunetest<br/>
+2025/07/10 12:15:25 want to find neptune cluster user-stocks<br/>
+2025/07/10 12:15:26 clusters = 0x0<br/>
+2025/07/10 12:15:26 cluster user-stocks not found<br/>
+2025/07/10 12:15:26 have desired neptune config for user-stocks<br/>
+2025/07/10 12:15:26 asked to create table for stocks: arn:aws:dynamodb:us-east-1:331358773365:table/stocks<br/>
+2025/07/10 12:15:27 created table arn:aws:dynamodb:us-east-1:331358773365:table/stocks for stocks<br/>
+2025/07/10 12:15:27 asked to create table for users: arn:aws:dynamodb:us-east-1:331358773365:table/users<br/>
+2025/07/10 12:15:28 created table arn:aws:dynamodb:us-east-1:331358773365:table/users for users<br/>
+2025/07/10 12:15:29 initiated request to create cluster user-stocks: creating arn:aws:rds:us-east-1:331358773365:cluster:user-stocks<br/>
+2025/07/10 12:15:30 status was creating, not available<br/>
+2025/07/10 12:15:30 waiting another 2s<br/>
+2025/07/10 12:15:33 status was creating, not available<br/>
+2025/07/10 12:15:33 waiting another 4s<br/>
+2025/07/10 12:15:37 status was creating, not available<br/>
+2025/07/10 12:15:37 waiting another 8s<br/>
+2025/07/10 12:15:45 status was creating, not available<br/>
+2025/07/10 12:15:45 waiting another 15s<br/>
+2025/07/10 12:16:00 status was creating, not available<br/>
+2025/07/10 12:16:00 waiting another 30s<br/>
+2025/07/10 12:16:31 created neptune cluster user-stocks arn:aws:rds:us-east-1:331358773365:cluster:user-stocks<br/>
+</span>
+</blockquote>
+This output may change as the deployer evolves.  I'm still trying to find the right balance between "this is what's going on" and "this is what happened".  At the moment, while I'm working on it, I'm leaning towards the former.  In the fulness of time, I expect to move towards the latter with a "verbose" mode to get back to more detailed information.<br/>
+<h2>Conclusion
+</h2>
+This episode was a boring but necessary first step to have (some of?) the infrastructure we need available.<br/>
+<br/>
+We didn't come here to discuss the deployer.  So next time, let's get started writing some code.<br/>

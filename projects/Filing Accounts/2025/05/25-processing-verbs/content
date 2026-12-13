@@ -1,0 +1,153 @@
+<br/>
+The final step of generating a GnuCash file is to process the verbs.  Then we can wire everything up and let it rip.<br/>
+<br/>
+Each "verb/action" combines two sources of information: the source and destination accounts from the configuration file together with the date, description and amount from the spreadsheet.  There is also the odd case where the spreadsheet can "override" the source or destination accounts.<br/>
+<h2>Configuration
+</h2>
+We can start by defining the verbs in the configuration file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Configuration&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;APIKey&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;OAuth&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Token&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;RedirectPort&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Spreadsheet&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Output&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Business&nbsp;Business<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Accounts&nbsp;[]Account<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;Verbs&nbsp;&nbsp;&nbsp;&nbsp;[]Verb<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;VerbMap&nbsp;&nbsp;map[string]*Verb<br/>
+</span>}<br/>
+<br/>
+<span style='background-color: aquamarine'>
+<b>type</b>&nbsp;Verb&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Name&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Source&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Dest&nbsp;&nbsp;&nbsp;string<br/>
+}<br/>
+</span><br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_SPREADSHEET_TO_XML:accounts/internal/gnucash/config/config.go
+</p>Because we want to configure the verbs as a list, but use them as a map, I have defined <tt>VerbMap</tt> here which is not read from the JSON file but filled in later:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;ReadConfig(file&nbsp;string)&nbsp;(*Configuration,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("reading&nbsp;%s\n",&nbsp;file)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;os.ReadFile(file)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;Configuration{VerbMap:&nbsp;make(map[string]*Verb)}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;json.Unmarshal(bs,&nbsp;&amp;ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;v&nbsp;:=&nbsp;range&nbsp;ret.Verbs&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret.VerbMap[v.Name]&nbsp;=&nbsp;&amp;v<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("read&nbsp;%v\n",&nbsp;ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_SPREADSHEET_TO_XML:accounts/internal/gnucash/config/reader.go
+</p>That completes handling the configuration.<br/>
+<h2>Processing the Sheets
+</h2>
+The bulk of the code we're going to add is in the <tt>AccountsTransformer</tt>.  It receives a sheet and processes it.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(at&nbsp;*AccountsTransformer)&nbsp;DeliverSheet(tabs&nbsp;[]sheets.Tab)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("%v\n",&nbsp;tabs)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;accts&nbsp;:=&nbsp;writer.NewAccounts(at.conf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;tab&nbsp;:=&nbsp;range&nbsp;tabs&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;verb&nbsp;:=&nbsp;at.conf.VerbMap[tab.Title]<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;verb&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("there&nbsp;is&nbsp;no&nbsp;verb&nbsp;"&nbsp;+&nbsp;tab.Title)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;r&nbsp;:=&nbsp;range&nbsp;tab.Rows&nbsp;{<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dt&nbsp;:=&nbsp;r.Columns["Date"]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;yr,&nbsp;mon,&nbsp;day&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Sscanf(dt.(string),&nbsp;"%04d-%02d-%02d",&nbsp;&amp;yr,&nbsp;&amp;mon,&nbsp;&amp;day)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;amount&nbsp;:=&nbsp;r.Columns["Value"].(string)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;amt&nbsp;writer.Money<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;amount&nbsp;=&nbsp;strings.Replace(amount,&nbsp;"£",&nbsp;"",&nbsp;-1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;amount&nbsp;=&nbsp;strings.Replace(amount,&nbsp;",",&nbsp;"",&nbsp;-1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;strings.Contains(amount,&nbsp;".")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;gbp,&nbsp;pence&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Sscanf(amount,&nbsp;"%d.%d",&nbsp;&amp;gbp,&nbsp;&amp;pence)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;amt&nbsp;=&nbsp;writer.GBPP(gbp,&nbsp;pence)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;gbp&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Sscanf(amount,&nbsp;"%d",&nbsp;&amp;gbp)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;amt&nbsp;=&nbsp;writer.GBP(gbp)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx&nbsp;:=&nbsp;accts.Verb(verb,&nbsp;writer.Date(yr,&nbsp;mon,&nbsp;day,&nbsp;900),&nbsp;r.Columns["Description"].(string),&nbsp;amt)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;r.Columns["Source"]&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;r.Columns["Source"]&nbsp;!=&nbsp;""&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.SetSrc(r.Columns["Source"].(string))<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;r.Columns["Dest"]&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;r.Columns["Dest"]&nbsp;!=&nbsp;""&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.SetDest(r.Columns["Dest"].(string))<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;at.dlvr.Deliver(accts)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_SPREADSHEET_TO_XML:accounts/internal/gnucash/accounts/transform.go
+</p>The verb is chosen based on the title of the tab.  (This was not recorded when I wrote the original version of the spreadsheet reader, so I had to go back and add it.)<br/>
+<br/>
+Then, all the <tt>Rows</tt> are processed sequentially.  The date is recovered and parsed using <tt>Sscanf</tt>.  The amount is extracted and all the punctuation is removed before it is parsed using <tt>Sscanf</tt> (I'm sure that it's possible to do this all in one step, but I didn't want to deal).  I decided to consider the two separate cases of round pounds (which most of my transactions are) as well as pounds and pence (about 3).<br/>
+<br/>
+Then we call the <tt>Verb</tt> method on <tt>GnuCash</tt> which is just a simple wrapper over the <tt>Transact</tt> method we wrote last time which does the combining of the verb and transaction details.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(g&nbsp;*Gnucash)&nbsp;Verb(verb&nbsp;*config.Verb,&nbsp;date&nbsp;DateInfo,&nbsp;description&nbsp;string,&nbsp;amount&nbsp;Money)&nbsp;*Transaction&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;g.Transact(date,&nbsp;description,&nbsp;verb.Source,&nbsp;verb.Dest,&nbsp;amount)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_SPREADSHEET_TO_XML:accounts/internal/gnucash/writer/gnucash.go
+</p>And finally we consider that the user might have defined (and put values in) columns called <tt>Source</tt> and <tt>Dest</tt> which override the configured columns by calling <tt>SetSrc</tt> or <tt>SetDest</tt> on the transaction:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(tx&nbsp;*Transaction)&nbsp;SetDest(name&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;destGuid&nbsp;:=&nbsp;tx.accountGuids[name]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;destGuid&nbsp;==&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("there&nbsp;is&nbsp;no&nbsp;account&nbsp;<b>for</b>&nbsp;"&nbsp;+&nbsp;name)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.destAcct.Value&nbsp;=&nbsp;destGuid<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(tx&nbsp;*Transaction)&nbsp;SetSrc(name&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;srcGuid&nbsp;:=&nbsp;tx.accountGuids[name]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;srcGuid&nbsp;==&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("there&nbsp;is&nbsp;no&nbsp;account&nbsp;<b>for</b>&nbsp;"&nbsp;+&nbsp;name)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.srcAcct.Value&nbsp;=&nbsp;srcGuid<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_SPREADSHEET_TO_XML:accounts/internal/gnucash/writer/gnucash.go
+</p>(In the previous episode, we ignored the transaction description, so I quietly reworked that to add it.  I also realized that I had inverted the splits "from" and "to" so I changed them.  On top of that, a whole bunch of other things had to change to make it possible to implement <tt>SetSrc</tt> and <tt>SetDest</tt>.)<br/>
+<h2>Conclusion
+</h2>
+And, for now, that is that.  I ran through all my spreadsheets and after correcting a few data entry errors found that everything matched up.<br/>
+<br/>
+I want to do two more things with this project, though.  The first - and most important - is to see if I can use the GnuCash <tt>ixbrl-reporter</tt> project to automate generation of my accounts in <tt>iXBRL</tt> format (inline eXtensible Business Reporting Language).  If I understand this correctly, if correctly configured, I should be able to generate an HTML document that will present my accounts.  But, internally, it will have semantic tags that enable the government's computers to process it automatically.  The other - which is somewhat related inasmuch as it supports me understanding how to do that - is to generate my own reports (i.e. annual P&amp;L and Balance Sheets).  I can do all that without going through GnuCash, of course - and my plan is to do just that by keeping track of all the accounts in memory and then spewing out the appropriate things.<br/>
+<br/>
+Because it is a supporting task, and because I think I understand how to do it, I am going to do the second one first.<br/>

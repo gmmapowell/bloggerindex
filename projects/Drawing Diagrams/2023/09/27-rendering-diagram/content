@@ -1,0 +1,150 @@
+<br/>
+Now we've laid out the diagram, we can move on to the final step of drawing, or rendering it.  This is mainly dull and technical, relating to getting what we have in mind onto the canvas.  Inasmuch as there is anything interesting to the task, it is figuring out how much space to leave in the gaps between the shapes, and how to label both shapes and connectors so that nothing overlaps.  And while that may not be boring, it is tricky.<br/>
+<br/>
+In order to try and break up some of the complexity, I have added another layer into this, which abstracts away the canvas.  This also has the benefit of making the render algorithm testable.  The abstraction layer, of course, can only be tested using complex image-comparison tools.<br/>
+<h2>Creating the Diagram Tabs
+</h2>
+Anyway, first off, we need to dispose of something that's been hanging over us for a while, to wit, finding the tab and the canvas to draw into.  As I said before, I want to make this as stable as possible, so we want each tab to be named according to the first node laid out in the diagram (at least until we have some better way of naming things), and then to have the diagrams remain in the same sequence based on this.<br/>
+<br/>
+Then, as we render, we reuse the tabs and canvas objects that already existed, and delete or add any to reflect bigger changes in the overall portfolio of diagrams.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;ensureTabs(tabrow, tabdisplay) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.tabs = {};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var titles = tabrow.querySelectorAll(".diagram-tab");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var bodies = tabdisplay.querySelectorAll(".diagram-tab");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var toRemove = [];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var i=0;i&lt;titles.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;toRemove[titles[i].dataset["diagramFor"]] = { title: titles[i], body: bodies[i] };<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var i=0;i&lt;this.diagrams.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var d = this.diagrams[i];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var t = findTabFor(titles, d.named);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var b = findTabFor(bodies, d.named);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (!t) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t = addDiagramTab(tabrow, tabdisplay, d.named);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;} else {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;delete toRemove[d.named];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t = { title: t, diagram: b };<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.tabs[d.named] = t;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var keys = Object.keys(toRemove);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var i=0;i&lt;keys.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tabrow.removeChild(toRemove[keys[i]]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+(For complicated reasons, this code does not quite align with its history, and only works with the code that comes from polishing the UI which follows).<br/>
+<br/>
+The function to add a new diagram tab looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function addDiagramTab(titles, display, name) {<br/>
+&nbsp;&nbsp;var t = document.createElement("div");<br/>
+&nbsp;&nbsp;t.className = "diagram-tab tab-title";<br/>
+&nbsp;&nbsp;t.dataset["diagramFor"] = name;<br/>
+&nbsp;&nbsp;t.appendChild(document.createTextNode(name));<br/>
+&nbsp;&nbsp;titles.appendChild(t);<br/>
+&nbsp;&nbsp;clickFor(ev =&gt; selectDiagramTab(name)) (t);<br/>
+<br/>
+&nbsp;&nbsp;var d = document.createElement("div");<br/>
+&nbsp;&nbsp;d.className = "diagram-tab tab-body";<br/>
+&nbsp;&nbsp;d.dataset["diagramFor"] = name;<br/>
+&nbsp;&nbsp;var cd = document.createElement("div");<br/>
+&nbsp;&nbsp;var c = document.createElement("canvas");<br/>
+&nbsp;&nbsp;c.className="diagram";<br/>
+&nbsp;&nbsp;c.setAttribute("width", "1200");<br/>
+&nbsp;&nbsp;c.setAttribute("height", "800");<br/>
+&nbsp;&nbsp;cd.appendChild(c);<br/>
+&nbsp;&nbsp;d.appendChild(cd);<br/>
+&nbsp;&nbsp;display.appendChild(d);<br/>
+<br/>
+&nbsp;&nbsp;return { title: t, diagram: d };<br/>
+&nbsp;}<br/>
+<br/>
+export default Portfolio;<br/>
+</span>
+</blockquote>
+<h2>Rendering the Diagram
+</h2>
+Then we can come back and implement the render code. The first step is to implement the <tt>Render</tt> interface, and collect all the information from <tt>Layout</tt> about the shapes and connectors.  As we do this, we collect metadata about the rows and columns which are implied in the layout.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;shape(x, y, s) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (x &gt;= this.maxx) this.maxx = x+1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (y &gt;= this.maxy) this.maxy = y+1;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!this.rows[y]) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.rows[y] = new RowInfo();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!this.columns[x]) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.columns[x] = new ColumnInfo();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.rows[y].include(s);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.columns[x].include(s);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.shapes.push({ x: x, y: y, s: s });<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+Ultimately, the <tt>connector</tt> method needs to do similar analysis, figuring out how wide individual canals will need to be, and thus the spacing between the grid.  But we haven't got that far yet, so it's just a question of recording the fact that the connector needs to be drawn.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;connector(pts) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.connectors.push(pts);<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+When layout is complete, it calls the <tt>done</tt> method which figures out what the <b>actual</b> size of all the elements, including the overall diagram, will be and then draws all the shapes and connectors in the right places, using the canvas abstraction.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;done() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.figureGrid();<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// draw all the shapes<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var i=0;i&lt;this.shapes.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var si = this.shapes[i];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.drawShape(si.x, si.y, si.s);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// draw the connectors<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var i=0;i&lt;this.connectors.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var pts = this.connectors[i];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.drawConnector(pts);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;figureGrid() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// based on the rows and columns, we can figure out what the grid should be<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// because it's a grid, which just need two sets of values, one that maps x units to x locations and one for y<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var xpos = minCanal; // the left margin<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var i=0;i&lt;this.maxx;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (!this.columns[i]) continue; // this should not be possible, but safety first ...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var c = this.columns[i];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c.from = xpos;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;xpos += c.maxwidth;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c.to = xpos;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c.channels = [];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;xpos += c.right;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.totalWidth = xpos;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var ypos = minCanal; // the top margin<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var i=0;i&lt;this.maxy;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (!this.rows[i]) continue; // this should not be possible, but safety first ...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var c = this.rows[i];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c.from = ypos;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ypos += c.maxheight;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c.to = ypos;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c.channels = [];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ypos += c.below;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.totalHeight = ypos;<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>

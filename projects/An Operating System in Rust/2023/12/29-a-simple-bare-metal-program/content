@@ -1,0 +1,931 @@
+<a href='https://ignorancemaybestrength.blogspot.com/2023/12/getting-started-with-rust.html'>Previously,</a> I managed to install Rust and compile a simple, Linux-based, "hello world" program.  <a href='https://ignorancemaybestrength.blogspot.com/2023/12/an-operating-system.html'>Then</a> I outlined the background for building ZiOS, an "alternative", experimental operating system to run on a Raspberry Pi.  And I've done enough research to have a list of source material to draw on.<br/>
+<br/>
+I have learnt that 32-bit and 64-bit ARM are radically different, down to having different instruction sets.  And that means that all the 32-bit examples are not directly useful to me: I can extract information from them and use their resources but I cannot reuse any of the assembler code, and much of any C code may have references to addresses or layouts that are not compatible with the 64-bit model.<br/>
+<br/>
+Furthermore, although I think it's probably a good idea in general, I don't want to fiddle with GPIO pins and serial UART ports - I want to use the framebuffer and HDMI. And I want to write my code in Rust, although I will happily port code written in C.  So of the possible examples I have, it seems that  <a href='https://github.com/bztsrc/raspi3-tutorial/tree/master'>Koltan Baldaszti's repository</a> is the best starting point.  So, I'm going to copy the code from tutorial 9 and adapt it somewhat.  This tutorial sets out to display an image of Homer Simpson on the display during boot.<br/>
+<h2>Get it to Work
+</h2>
+I have a sample, but I still need to actually reproduce the results myself.  And before I can do anything else, I want to install the Pi Emulator.<br/>
+<br/>
+Fortunately, there is a Linux package for that.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+sudo&nbsp;apt&nbsp;install&nbsp;qemu-system-arm<br/>
+[sudo]&nbsp;password&nbsp;for&nbsp;gareth:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+Reading&nbsp;package&nbsp;lists...&nbsp;Done<br/>
+Building&nbsp;dependency&nbsp;tree...&nbsp;Done<br/>
+Reading&nbsp;state&nbsp;information...&nbsp;Done<br/>
+The&nbsp;following&nbsp;additional&nbsp;packages&nbsp;will&nbsp;be&nbsp;installed:<br/>
+&nbsp;&nbsp;ibverbs-providers&nbsp;ipxe-qemu&nbsp;ipxe-qemu-256k-compat-efi-roms&nbsp;libcacard0&nbsp;libdaxctl1&nbsp;libfdt1&nbsp;libgfapi0&nbsp;libgfrpc0&nbsp;libgfxdr0&nbsp;libglusterfs0<br/>
+&nbsp;&nbsp;libibverbs1&nbsp;libiscsi7&nbsp;libndctl6&nbsp;libpmem1&nbsp;libpmemobj1&nbsp;librados2&nbsp;librbd1&nbsp;librdmacm1&nbsp;libslirp0&nbsp;libspice-server1&nbsp;libusbredirparser1<br/>
+&nbsp;&nbsp;libvirglrenderer1&nbsp;qemu-block-extra&nbsp;qemu-efi-aarch64&nbsp;qemu-efi-arm&nbsp;qemu-system-common&nbsp;qemu-system-data&nbsp;qemu-system-gui&nbsp;qemu-utils<br/>
+Suggested&nbsp;packages:<br/>
+&nbsp;&nbsp;gstreamer1.0-libav&nbsp;gstreamer1.0-plugins-ugly&nbsp;samba&nbsp;vde2&nbsp;debootstrap<br/>
+The&nbsp;following&nbsp;NEW&nbsp;packages&nbsp;will&nbsp;be&nbsp;installed<br/>
+&nbsp;&nbsp;ibverbs-providers&nbsp;ipxe-qemu&nbsp;ipxe-qemu-256k-compat-efi-roms&nbsp;libcacard0&nbsp;libdaxctl1&nbsp;libfdt1&nbsp;libgfapi0&nbsp;libgfrpc0&nbsp;libgfxdr0&nbsp;libglusterfs0<br/>
+&nbsp;&nbsp;libibverbs1&nbsp;libiscsi7&nbsp;libndctl6&nbsp;libpmem1&nbsp;libpmemobj1&nbsp;librados2&nbsp;librbd1&nbsp;librdmacm1&nbsp;libslirp0&nbsp;libspice-server1&nbsp;libusbredirparser1<br/>
+&nbsp;&nbsp;libvirglrenderer1&nbsp;qemu-block-extra&nbsp;qemu-efi-aarch64&nbsp;qemu-efi-arm&nbsp;qemu-system-arm&nbsp;qemu-system-common&nbsp;qemu-system-data&nbsp;qemu-system-gui<br/>
+&nbsp;&nbsp;qemu-utils<br/>
+0&nbsp;to&nbsp;upgrade,&nbsp;30&nbsp;to&nbsp;newly&nbsp;install,&nbsp;0&nbsp;to&nbsp;remove&nbsp;and&nbsp;31&nbsp;not&nbsp;to&nbsp;upgrade.<br/>
+</span>
+</blockquote>
+We already have a suitable C compiler from our previous cross-compilation of Rust.  One of my modifications is to update the <tt>Makefile</tt> to use that rather than <tt>aarch64-elf-gcc</tt>.  After this, <tt>make</tt> will build our application and <tt>make run</tt> will run it in the emulator.  So far, so easy.<br/>
+<br/>
+At some point, I need to write a full post on the boot sequence for the Pi, but for now, the important thing to know is that the Pi looks for an SD Card with a "boot" partition which needs to be formatted for FAT32.  On that card, there need to be some "standard" firmware files and a <tt>kernel7.img</tt> or <tt>kernel8.img</tt> file.  All of this happens automatically when you create a standard Pi SD card, so I'm just reusing one of these.  The difference between <tt>kernel7.img</tt> and <tt>kernel8.img</tt> is the architecture that the system will boot into: if it finds <tt>kernel8.img</tt>, it will use ARMv8 (64-bit) whereas if it finds <tt>kernel7.img</tt>, it will use ARMv7 (which is the 32-bit version).  All very clever.<br/>
+<br/>
+So to deploy this program on my actual Pi box, it is simply necessary to copy the <tt>kernel8.img</tt> file produced by <tt>make</tt> into the "boot" partition of an SD card which was previously formatted to run the standard OS.  In spite of the name, this file doesn't need to be an OS kernel as such, just a program that can run <i>without</i> an existing operating system. Obviously, it is possible to start from scratch with a completely vanilla SD card and install all the necessary files:  I'm sure that at some point I will do this.<br/>
+<br/>
+When this card is put into the Pi and it is booted, a picture of Homer appears on the screen.<br/>
+<br/>
+Excellent.<br/>
+<h2>Introducing Rust
+</h2>
+I'm now going to go back and start again with a completely new Rust project based on the  <a href='https://wiki.osdev.org/Raspberry_Pi_Bare_Bones_Rust'>Rust Bare Bones Tutorial</a> which I have to admit I don't understand.  Since I don't like just following instructions I don't understand, I'm going to try and skip most of the steps and see what does and doesn't work.  If necessary, I'm going to come back around and fill in the blanks.<br/>
+<br/>
+The objective of this tutorial is just to get <i>something</i> to build using Rust that will run on the emulator and on the Pi.<br/>
+<br/>
+So, first off, I'm going to do the obvious and use <tt>cargo</tt> to create my new project:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;cargo&nbsp;new&nbsp;homer_rust<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Created&nbsp;binary&nbsp;(application)&nbsp;`homer_rust`&nbsp;package<br/>
+</span>
+</blockquote>
+I'm then going to follow the instruction to handle <tt>panic</tt> as <tt>abort</tt> in <tt>Cargo.html</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+[profile.dev]<br/>
+panic&nbsp;=&nbsp;"abort"<br/>
+</span>
+</blockquote>
+And then I'm going to put this in <tt>src/lb.rs</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#![no_std]<br/>
+<br/>
+#[no_mangle]<br/>
+pub&nbsp;extern&nbsp;fn&nbsp;kernel_main()&nbsp;{}<br/>
+</span>
+</blockquote>
+This implies to me that we don't want the <tt>src/main.rs</tt> which was automatically generated by cargo, so I'm going to delete it.<br/>
+<br/>
+And then I'm going to build it using a cross-compiling cargo target:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;cargo&nbsp;build&nbsp;--target=aarch64-unknown-linux-gnu<br/>
+&nbsp;&nbsp;&nbsp;Compiling&nbsp;homer<i>rust&nbsp;v0.1.0&nbsp;(/home/gareth/Projects/homer</i>rust)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Finished&nbsp;dev&nbsp;[unoptimized&nbsp;+&nbsp;debuginfo]&nbsp;target(s)&nbsp;in&nbsp;0.03s<br/>
+</span>
+</blockquote>
+We now have a <tt>target</tt> directory and, inside this, we have a subdirectory for our cross target <tt>aarch64-unknown-linux-gnu</tt>, and then, within that a <tt>debug</tt> directory.  In here are a number of files which I don't quite understand, but some judicious investigation suggests that the library has been built into <tt>homer_rust.rlib</tt> where the extension <tt>rlib</tt> is just an alias for an <tt>ar</tt> archive with compiled rust files in it (<tt>ar</tt> is the program used by the C compiler and other systems programming languages such as <tt>as</tt> for building archive libraries).<br/>
+<br/>
+This library can now be linked together with a <tt>boot.S</tt> assembler script using an appropriate linker script to build an entire kernel image.<br/>
+<br/>
+The instructions I'm following assume that you are familiar with the  <a href='https://wiki.osdev.org/Raspberry_Pi_Bare_Bones'>C version of the tutorial</a> so I will go there to pull in the relevant files.<br/>
+<br/>
+For now, just follow along.  When we move on from just trying to copy things and get them to work, I'll come back and either write updated versions of these files or keep the same versions and explain how and why they work.<br/>
+<br/>
+We need a <tt>linker.ld</tt> script which is appropriate for the Aarch64 architecture:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+ENTRY(_start)<br/>
+&nbsp;<br/>
+SECTIONS<br/>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;/*&nbsp;Starts&nbsp;at&nbsp;LOADER_ADDR.&nbsp;*/<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.&nbsp;=&nbsp;0x80000;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__start&nbsp;=&nbsp;.;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__text_start&nbsp;=&nbsp;.;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.text&nbsp;:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;KEEP(*(.text.boot))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*(.text)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.&nbsp;=&nbsp;ALIGN(4096);&nbsp;/*&nbsp;align&nbsp;to&nbsp;page&nbsp;size&nbsp;*/<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__text_end&nbsp;=&nbsp;.;<br/>
+&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__rodata_start&nbsp;=&nbsp;.;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.rodata&nbsp;:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*(.rodata)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.&nbsp;=&nbsp;ALIGN(4096);&nbsp;/*&nbsp;align&nbsp;to&nbsp;page&nbsp;size&nbsp;*/<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__rodata_end&nbsp;=&nbsp;.;<br/>
+&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__data_start&nbsp;=&nbsp;.;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.data&nbsp;:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*(.data)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.&nbsp;=&nbsp;ALIGN(4096);&nbsp;/*&nbsp;align&nbsp;to&nbsp;page&nbsp;size&nbsp;*/<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__data_end&nbsp;=&nbsp;.;<br/>
+&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__bss_start&nbsp;=&nbsp;.;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.bss&nbsp;:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;bss&nbsp;=&nbsp;.;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*(.bss)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.&nbsp;=&nbsp;ALIGN(4096);&nbsp;/*&nbsp;align&nbsp;to&nbsp;page&nbsp;size&nbsp;*/<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__bss_end&nbsp;=&nbsp;.;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__bss_size&nbsp;=&nbsp;__bss_end&nbsp;-&nbsp;__bss_start;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__end&nbsp;=&nbsp;.;<br/>
+}<br/>
+</span>
+</blockquote>
+And we also need the appropriate <tt>boot.S</tt> taken from the same source.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+//&nbsp;To&nbsp;keep&nbsp;this&nbsp;in&nbsp;the&nbsp;first&nbsp;portion&nbsp;of&nbsp;the&nbsp;binary.<br/>
+.section&nbsp;".text.boot"<br/>
+&nbsp;<br/>
+//&nbsp;Make&nbsp;_start&nbsp;global.<br/>
+.globl&nbsp;_start<br/>
+&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.org&nbsp;0x80000<br/>
+//&nbsp;Entry&nbsp;point&nbsp;for&nbsp;the&nbsp;kernel.&nbsp;Registers:<br/>
+//&nbsp;x0&nbsp;-&gt;&nbsp;32&nbsp;bit&nbsp;pointer&nbsp;to&nbsp;DTB&nbsp;in&nbsp;memory&nbsp;(primary&nbsp;core&nbsp;only)&nbsp;/&nbsp;0&nbsp;(secondary&nbsp;cores)<br/>
+//&nbsp;x1&nbsp;-&gt;&nbsp;0<br/>
+//&nbsp;x2&nbsp;-&gt;&nbsp;0<br/>
+//&nbsp;x3&nbsp;-&gt;&nbsp;0<br/>
+//&nbsp;x4&nbsp;-&gt;&nbsp;32&nbsp;bit&nbsp;kernel&nbsp;entry&nbsp;point,&nbsp;_start&nbsp;location<br/>
+_start:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;set&nbsp;stack&nbsp;before&nbsp;our&nbsp;code<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ldr&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;x5,&nbsp;=_start<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mov&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sp,&nbsp;x5<br/>
+&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;clear&nbsp;bss<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ldr&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;x5,&nbsp;=__bss_start<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ldr&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;w6,&nbsp;=__bss_size<br/>
+1:&nbsp;&nbsp;cbz&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;w6,&nbsp;2f<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;str&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;xzr,&nbsp;[x5],&nbsp;#8<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sub&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;w6,&nbsp;w6,&nbsp;#1<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cbnz&nbsp;&nbsp;&nbsp;&nbsp;w6,&nbsp;1b<br/>
+&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;jump&nbsp;to&nbsp;C&nbsp;code,&nbsp;should&nbsp;not&nbsp;return<br/>
+2:&nbsp;&nbsp;bl&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;kernel_main<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;for&nbsp;failsafe,&nbsp;halt&nbsp;this&nbsp;core<br/>
+halt:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;wfe<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;b&nbsp;halt<br/>
+</span>
+</blockquote>
+We now need to assemble this, and then link everything together:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+aarch64-linux-gnu-gcc&nbsp;-Wall&nbsp;-O2&nbsp;-ffreestanding&nbsp;-fno-stack-protector&nbsp;-nostdinc&nbsp;-nostdlib&nbsp;-nostartfiles&nbsp;-c&nbsp;boott.S&nbsp;-o&nbsp;boot.o<br/>
+aarch64-linux-gnu-ld&nbsp;-nostdlib&nbsp;-T&nbsp;linker.ld&nbsp;boot.o&nbsp;target/aarch64-unknown-linux-gnu/debug/libhomer_rust.rlib&nbsp;-o&nbsp;kernel8.elf<br/>
+</span>
+</blockquote>
+This produces a "standard binary", that is, one which would load and run under Linux.  But we are trying to execute something on bare metal, so we cannot expect to have a relocating loader to hand.  So we need to extract all the code and build an image file that can be directly mapped into memory.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+aarch64-linux-gnu-objcopy&nbsp;-O&nbsp;binary&nbsp;kernel8.elf&nbsp;kernel8.img<br/>
+</span>
+</blockquote>
+So this is the kernel image we will want to load.  And then we can run this in the emulator using the same command as before:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+qemu-system-aarch64&nbsp;-M&nbsp;raspi3b&nbsp;-kernel&nbsp;kernel8.img&nbsp;-serial&nbsp;stdio<br/>
+</span>
+</blockquote>
+The emulator starts up and doesn't complain, so I'm going to consider that a moral victory.<br/>
+<h2>Adding some actual code
+</h2>
+This "kernel" is the absolutely minimal bare metal Rust program - it does nothing.  It's probably possible to connect to the emulator in some way to see that the <tt>boot.S</tt> code at least is running.  But I'm going to assume that everything is OK and press on to writing some more serious code.<br/>
+<br/>
+At this point, the Rust bare bones tutorial uses the UART port (which is mapped to the console in the emulator) to write the string "Hello, Rust kernel world".  We can copy this code into our example and see if we can see this in the emulator.  Since I don't have the UART actually connected to my physical hardware, this won't work on the Pi box itself.<br/>
+<br/>
+There is a lot of complex code to actually drive the UART, which I'm not interested in, but ends up being wrapped up in a function <tt>write</tt>.  So the <tt>kernel_main</tt> function becomes:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#[no_mangle]<br/>
+pub&nbsp;extern&nbsp;fn&nbsp;kernel_main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;write("Hello&nbsp;Rust&nbsp;Kernel&nbsp;world!");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;loop&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;writec(getc())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+With this in place, we can re-link and re-run the code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+aarch64-linux-gnu-ld&nbsp;-nostdlib&nbsp;-T&nbsp;linker.ld&nbsp;boot.o&nbsp;target/aarch64-unknown-linux-gnu/debug/libhomer_rust.rlib&nbsp;-o&nbsp;kernel8.elf<br/>
+aarch64-linux-gnu-objcopy&nbsp;-O&nbsp;binary&nbsp;kernel8.elf&nbsp;kernel8.img<br/>
+qemu-system-aarch64&nbsp;-M&nbsp;raspi3b&nbsp;-kernel&nbsp;kernel8.img&nbsp;-serial&nbsp;stdio<br/>
+</span>
+</blockquote>
+Sadly, it doesn't work.<br/>
+<br/>
+It's not entirely clear why not.  This is why we have debuggers.<br/>
+<br/>
+It is possible to start the emulator QEMU with a couple of flags that say "don't start running the executable until the debugger says so" (<tt>-S</tt>) and "open a port to allow a debugger to connect" (<tt>-s</tt>).  The difference between these two flags is the case that they are in.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+qemu-system-aarch64&nbsp;-M&nbsp;raspi3b&nbsp;-S&nbsp;-s&nbsp;-kernel&nbsp;kernel8.img&nbsp;-serial&nbsp;stdio<br/>
+</span>
+</blockquote>
+But what debugger do we have?  There is a multi-architecture (i.e. cross) debugger available on linux:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;sudo&nbsp;apt&nbsp;install&nbsp;gdb-multiarch<br/>
+[sudo]&nbsp;password&nbsp;for&nbsp;gareth:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+Reading&nbsp;package&nbsp;lists...&nbsp;Done<br/>
+Building&nbsp;dependency&nbsp;tree...&nbsp;Done<br/>
+Reading&nbsp;state&nbsp;information...&nbsp;Done<br/>
+The&nbsp;following&nbsp;NEW&nbsp;packages&nbsp;will&nbsp;be&nbsp;installed<br/>
+&nbsp;&nbsp;gdb-multiarch<br/>
+0&nbsp;to&nbsp;upgrade,&nbsp;1&nbsp;to&nbsp;newly&nbsp;install,&nbsp;0&nbsp;to&nbsp;remove&nbsp;and&nbsp;31&nbsp;not&nbsp;to&nbsp;upgrade.<br/>
+Need&nbsp;to&nbsp;get&nbsp;4,589&nbsp;kB&nbsp;of&nbsp;archives.<br/>
+After&nbsp;this&nbsp;operation,&nbsp;18.2&nbsp;MB&nbsp;of&nbsp;additional&nbsp;disk&nbsp;space&nbsp;will&nbsp;be&nbsp;used.<br/>
+Get:1&nbsp;http://archive.ubuntu.com/ubuntu&nbsp;jammy-updates/universe&nbsp;amd64&nbsp;gdb-multiarch&nbsp;amd64&nbsp;12.1-0ubuntu1~22.04&nbsp;[4,589&nbsp;kB]<br/>
+Fetched&nbsp;4,589&nbsp;kB&nbsp;in&nbsp;1s&nbsp;(3,238&nbsp;kB/s)&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+Selecting&nbsp;previously&nbsp;unselected&nbsp;package&nbsp;gdb-multiarch.<br/>
+(Reading&nbsp;database&nbsp;...&nbsp;620618&nbsp;files&nbsp;and&nbsp;directories&nbsp;currently&nbsp;installed.)<br/>
+Preparing&nbsp;to&nbsp;unpack&nbsp;.../gdb-multiarch_12.1-0ubuntu1~22.04_amd64.deb&nbsp;...<br/>
+Unpacking&nbsp;gdb-multiarch&nbsp;(12.1-0ubuntu1~22.04)&nbsp;...<br/>
+Setting&nbsp;up&nbsp;gdb-multiarch&nbsp;(12.1-0ubuntu1~22.04)&nbsp;...<br/>
+</span>
+</blockquote>
+We obviously need to open a new terminal for this (the emulator is running in a terminal and is waiting for us to connect) and then run the debugger giving it information about the symbols in the program:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;gdb-multiarch&nbsp;-e&nbsp;kernel8.elf&nbsp;<br/>
+GNU&nbsp;gdb&nbsp;(Ubuntu&nbsp;12.1-0ubuntu1~22.04)&nbsp;12.1<br/>
+Copyright&nbsp;(C)&nbsp;2022&nbsp;Free&nbsp;Software&nbsp;Foundation,&nbsp;Inc.<br/>
+License&nbsp;GPLv3+:&nbsp;GNU&nbsp;GPL&nbsp;version&nbsp;3&nbsp;or&nbsp;later&nbsp;&lt;http://gnu.org/licenses/gpl.html&gt;<br/>
+This&nbsp;is&nbsp;free&nbsp;software:&nbsp;you&nbsp;are&nbsp;free&nbsp;to&nbsp;change&nbsp;and&nbsp;redistribute&nbsp;it.<br/>
+There&nbsp;is&nbsp;NO&nbsp;WARRANTY,&nbsp;to&nbsp;the&nbsp;extent&nbsp;permitted&nbsp;by&nbsp;law.<br/>
+Type&nbsp;"show&nbsp;copying"&nbsp;and&nbsp;"show&nbsp;warranty"&nbsp;for&nbsp;details.<br/>
+This&nbsp;GDB&nbsp;was&nbsp;configured&nbsp;as&nbsp;"x86_64-linux-gnu".<br/>
+Type&nbsp;"show&nbsp;configuration"&nbsp;for&nbsp;configuration&nbsp;details.<br/>
+For&nbsp;bug&nbsp;reporting&nbsp;instructions,&nbsp;please&nbsp;see:<br/>
+&lt;https://www.gnu.org/software/gdb/bugs/&gt;.<br/>
+Find&nbsp;the&nbsp;GDB&nbsp;manual&nbsp;and&nbsp;other&nbsp;documentation&nbsp;resources&nbsp;online&nbsp;at:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;http://www.gnu.org/software/gdb/documentation/&gt;.<br/>
+<br/>
+For&nbsp;help,&nbsp;type&nbsp;"help".<br/>
+Type&nbsp;"apropos&nbsp;word"&nbsp;to&nbsp;search&nbsp;for&nbsp;commands&nbsp;related&nbsp;to&nbsp;"word".<br/>
+</span>
+</blockquote>
+Once the debugger starts, we tell it that the running process has opened the port 1234 (the default for <tt>-s</tt>) and then say that we want the correct layout for assembler, since we want to start by stepping through the <tt>boot.S</tt> file.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+(gdb)&nbsp;target&nbsp;remote&nbsp;:1234<br/>
+Remote&nbsp;debugging&nbsp;using&nbsp;:1234<br/>
+0x0000000000000000&nbsp;in&nbsp;??&nbsp;()<br/>
+(gdb)&nbsp;layout&nbsp;asm<br/>
+</span>
+</blockquote>
+When we do this, we can see that the processor starts executing at address 0x0 and there is some "default" code there which executes and then transfers control to 0x80000.  When we get there, we find that the code there is not the code from <tt>boot.S</tt> that we are expecting.<br/>
+<br/>
+What can we do to find our code?  Well, <tt>objdump</tt> is a low-level introspector (compare to <tt>javap</tt> if you have a Java background).  It has a whole bunch of features, including the (<tt>-d</tt>) option to "disassemble" the code in a file, so let's see what we've got:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;aarch64-linux-gnu-objdump&nbsp;-d&nbsp;kernel8.elf<br/>
+kernel8.elf:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;file&nbsp;format&nbsp;elf64-littleaarch64<br/>
+<br/>
+Disassembly&nbsp;of&nbsp;section&nbsp;.text:<br/>
+<br/>
+0000000000080000&nbsp;&lt;_start&gt;:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;100000:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;58000185&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ldr&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;x5,&nbsp;100030&nbsp;&lt;halt+0xc&gt;<br/>
+&nbsp;&nbsp;100004:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;910000bf&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mov&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sp,&nbsp;x5<br/>
+&nbsp;&nbsp;100008:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;58000185&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ldr&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;x5,&nbsp;100038&nbsp;&lt;halt+0x14&gt;<br/>
+&nbsp;&nbsp;10000c:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;18000106&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ldr&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;w6,&nbsp;10002c&nbsp;&lt;halt+0x8&gt;<br/>
+&nbsp;&nbsp;100010:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;34000086&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cbz&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;w6,&nbsp;100020&nbsp;&lt;_start+0x80020&gt;<br/>
+&nbsp;&nbsp;100014:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;f80084bf&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;str&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;xzr,&nbsp;[x5],&nbsp;#8<br/>
+&nbsp;&nbsp;100018:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;510004c6&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sub&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;w6,&nbsp;w6,&nbsp;#0x1<br/>
+&nbsp;&nbsp;10001c:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;35ffffa6&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cbnz&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;w6,&nbsp;100010&nbsp;&lt;_start+0x80010&gt;<br/>
+&nbsp;&nbsp;100020:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;94000067&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;bl&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1001bc&nbsp;&lt;kernel_main&gt;<br/>
+</span>
+</blockquote>
+OK, well that at least explains what is going on:  <tt>_start</tt> has been correctly bound to 0x80000.  But then the first instruction doesn't actually come along until 0x100000.  Why not?  I have to confess that it took me a while to figure this out, including fiddling with different things, until I realized that 0x100000 is exactly double 0x80000.  What's happened is that we have applied two offsets of 0x80000 before the first instruction.  Why?  I'm not entirely sure, but I suspect that the instructions and code we have used have not all been entirely consistent.  Looking at the linker file, we have this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;.&nbsp;=&nbsp;0x80000;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__start&nbsp;=&nbsp;.;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__text_start&nbsp;=&nbsp;.;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.text&nbsp;:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;KEEP(*(.text.boot))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*(.text)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+while in the assembler file <tt>boot.S</tt>, we have:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+.globl&nbsp;_start<br/>
+&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.org&nbsp;0x80000<br/>
+_start:<br/>
+</span>
+</blockquote>
+And I think both of these are being applied, rather than being seen as saying the same thing.  So the obvious thing is to comment out the <tt>.org</tt> in the <tt>boot.S</tt> file.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+.globl&nbsp;_start<br/>
+&nbsp;<br/>
+//&nbsp;&nbsp;.org&nbsp;0x80000<br/>
+_start:<br/>
+</span>
+</blockquote>
+And with that fix, everything works!<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;qemu-system-aarch64&nbsp;-M&nbsp;raspi3b&nbsp;-kernel&nbsp;kernel8.img&nbsp;-serial&nbsp;stdio<br/>
+Hello&nbsp;Rust&nbsp;Kernel&nbsp;world!<br/>
+</span>
+</blockquote>
+Very good.  Let's check that in for posterity, and tag it <tt>RUST_BARE_METAL_MINIMAL</tt>.<br/>
+<h2>Making that reproducible
+</h2>
+I'm not happy with either the file layout I've ended up with, or with the number of steps that it takes to build it.  As far as I can tell, there is currently no standard way to perform "post-build" steps in a Rust project, such as the custom linking we are doing here.  So I'm going to use a shell script to coordinate the <tt>cargo</tt> build of the Rust project with <tt>make</tt> doing the final assembly.  To facilitate that, I'm going to copy the Makefile from my previous project and use that to assemble <tt>boot.S</tt>, do the linking and generate the final image.  It also provides the <tt>run</tt> target to run the resultant image in the emulator.<br/>
+<br/>
+The Makefile ends up looking like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#&nbsp;Allow&nbsp;run&nbsp;to&nbsp;connect&nbsp;to&nbsp;GDB&nbsp;by&nbsp;specifying&nbsp;GDB&nbsp;flags<br/>
+#&nbsp;for&nbsp;example,&nbsp;-s&nbsp;-S<br/>
+GDB&nbsp;=&nbsp;<br/>
+DEBUG_WITH_GDB&nbsp;=&nbsp;-s&nbsp;-S<br/>
+LIB&nbsp;=&nbsp;../target/aarch64-unknown-linux-gnu/debug/libhomer_rust.rlib<br/>
+<br/>
+all:&nbsp;kernel8.img<br/>
+<br/>
+boot.o:&nbsp;boot.S<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;aarch64-linux-gnu-gcc&nbsp;-Wall&nbsp;-O2&nbsp;-ffreestanding&nbsp;-fno-stack-protector&nbsp;-nostdinc&nbsp;-nostdlib&nbsp;-nostartfiles&nbsp;-c&nbsp;boot.S&nbsp;-o&nbsp;boot.o<br/>
+<br/>
+kernel8.img:&nbsp;boot.o&nbsp;$(LIB)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;aarch64-linux-gnu-ld&nbsp;-nostdlib&nbsp;boot.o&nbsp;$(LIB)&nbsp;-T&nbsp;linker.ld&nbsp;-o&nbsp;kernel8.elf<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;aarch64-linux-gnu-objcopy&nbsp;-O&nbsp;binary&nbsp;kernel8.elf&nbsp;kernel8.img<br/>
+<br/>
+clean:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rm&nbsp;-f&nbsp;kernel8.elf&nbsp;kernel8.img&nbsp;*.o<br/>
+<br/>
+run:&nbsp;kernel8.img<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;qemu-system-aarch64&nbsp;$(GDB)&nbsp;-M&nbsp;raspi3b&nbsp;-kernel&nbsp;kernel8.img&nbsp;-serial&nbsp;stdio<br/>
+</span>
+</blockquote>
+And then the build script which first does the Rust compilation, then calls <tt>make</tt>, looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+cargo&nbsp;build&nbsp;--target&nbsp;aarch64-unknown-linux-gnu<br/>
+cd&nbsp;asm<br/>
+make<br/>
+</span>
+</blockquote>
+At the same time, I'm going to move all the non-rust code down into a new directory called <tt>asm</tt>.  And wrap everything in a single script to build the Rust and assembler code and link it all together.<br/>
+<br/>
+This is now available in <tt>RUST_BARE_METAL_MAKEFILE</tt><br/>
+<h2>Porting Homer from C to Rust
+</h2>
+At this point, I have derived some code from two separate tutorials and have them both working.  One is written in C and does what I want: displays a picture of Homer on the monitor.  The other uses Rust but does none of this.<br/>
+<br/>
+So what I want to do now is to port the C code to Rust and ultimately have a program which is written in Rust, runs on actual Pi hardware and displays Homer's picture.  I'm actually not sure how hard that is going to be to do.<br/>
+<br/>
+The various parts of this code varies from the trivial to the hairy, so, in spite of the fact that nothing really works until we have some of the hairy code done, I am going to start with the trivial.  Homer's image in the tutorial is encoded in something called  <a href='https://www.disk91.com/2014/technology/programming/use-create-thegimp-header-file-format'>The Gimp Header File Format</a> which, it turns out, is just a way of encoding 24-bit RGB values as four printable characters.<br/>
+<br/>
+So I'm going to start by copying across the actual data into Rust, and then porting the decoding function and then write the resulting image to the UART in hex.<br/>
+<br/>
+In order to do this, I am going to first write a function (or two) to convert 24-bit RGB values (in a <tt>u32</tt>) to a "string".  But because we are working in a very constrained environment, it's hard to create <tt>String</tt>s or <tt>Vec</tt>s, so I'm using a static bufffer of <tt>u8</tt>s.  Sadly, because of the limitations of Rust, this appears to be <tt>unsafe</tt>.  Also, in order not to have <tt>panic</tt>s when doing arithmetic, I have also switched to using a <tt>release</tt> build, rather than a <tt>debug</tt> build.<br/>
+<br/>
+I'm slowly starting to realise why the various steps that I skipped in the "Bare Bones Rust tutorial" were there.  In order to be able to use the standard library, it's necessary to have a build of Rust you can modify at runtime, so that you can use your own calls to replace the underlying calls (such as memory management) that are normally found in the operating system. For now, I'm going to continue to resist the temptation, but one day it will become inevitable.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+static&nbsp;mut&nbsp;BUF:[u8;6]&nbsp;=&nbsp;[0;6];<br/>
+<br/>
+pub&nbsp;fn&nbsp;hex(n&nbsp;:&nbsp;u32)&nbsp;-&gt;&nbsp;&amp;'static[u8;6]&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;BUF[0]&nbsp;=&nbsp;digit((n&nbsp;&gt;&gt;&nbsp;20)&nbsp;&amp;&nbsp;0xf);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;BUF[1]&nbsp;=&nbsp;digit((n&nbsp;&gt;&gt;&nbsp;16)&nbsp;&amp;&nbsp;0xf);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;BUF[2]&nbsp;=&nbsp;digit((n&nbsp;&gt;&gt;&nbsp;12)&nbsp;&amp;&nbsp;0xf);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;BUF[3]&nbsp;=&nbsp;digit((n&nbsp;&gt;&gt;&nbsp;8)&nbsp;&amp;&nbsp;0xf);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;BUF[4]&nbsp;=&nbsp;digit((n&nbsp;&gt;&gt;&nbsp;4)&nbsp;&amp;&nbsp;0xf);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;BUF[5]&nbsp;=&nbsp;digit(n&nbsp;&amp;&nbsp;0xf);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&amp;BUF<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+fn&nbsp;digit(n:&nbsp;u32)&nbsp;-&gt;&nbsp;u8&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if&nbsp;n&nbsp;&lt;&nbsp;10&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;((48&nbsp;+&nbsp;n)&nbsp;&amp;&nbsp;0xff)&nbsp;as&nbsp;u8<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(55&nbsp;+&nbsp;n)&nbsp;as&nbsp;u8<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+And we can test that this works in the <tt>lib.rs</tt> file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+pub&nbsp;extern&nbsp;fn&nbsp;kernel_main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;write_chars(hex(0x9a3cb0));<br/>
+...<br/>
+}<br/>
+</span>
+</blockquote>
+With that in place for debugging, we can go back and convert Homer into RGB format by converting each group of four characters into 24-bit RGB pixel values.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+pub&nbsp;fn&nbsp;read_homer(homer:&nbsp;&amp;str)&nbsp;-&gt;&nbsp;&amp;'static[u8;HOMER_BYTES]&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;pos&nbsp;:&nbsp;usize&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;while&nbsp;pos&nbsp;&lt;&nbsp;homer.len()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;c0&nbsp;=&nbsp;homer.as_bytes()[pos];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;c1&nbsp;=&nbsp;homer.as_bytes()[pos+1];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;c2&nbsp;=&nbsp;homer.as_bytes()[pos+2];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;c3&nbsp;=&nbsp;homer.as_bytes()[pos+3];<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;IMAGE[pos]&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;IMAGE[pos+1]&nbsp;=&nbsp;((c0-33)&nbsp;&lt;&lt;&nbsp;2)&nbsp;|&nbsp;((c1-33)&nbsp;&gt;&gt;&nbsp;4);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;IMAGE[pos+2]&nbsp;=&nbsp;((c1-33)&nbsp;&lt;&lt;&nbsp;4)&nbsp;|&nbsp;((c2-33)&nbsp;&gt;&gt;&nbsp;2);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;IMAGE[pos+3]&nbsp;=&nbsp;((c2-33)&nbsp;&lt;&lt;&nbsp;6)&nbsp;|&nbsp;((c3-33));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;pos+=4;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&amp;IMAGE<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+This code is tagged as <tt>RUST_BARE_METAL_CONVERT_IMAGE</tt>.<br/>
+<h2>Framebuffer Initialization
+</h2>
+Before we can draw Homer on the screen, we need access to a "framebuffer".  If you've not come across the word before, a framebuffer is a low-level block of memory that is mapped onto the screen by the GPU.  So we need to ask the GPU to create a framebuffer for us.  This requires us to use a "mailbox" to talk to the GPU.<br/>
+<br/>
+A mailbox is a way in which the CPU can communicate with the hardware using a combination of Memory-Mapped I/O and DMA.  That is, a program can create a request in a buffer in memory, and then pass the address of that buffer to a specific memory-mapped address (the "mailbox") which is then read by the GPU, which then reads and processes the request from the buffer at that address.  A further memory-mapped status address is then used to determine when the operation has completed and the response has been written to the same buffer.<br/>
+<br/>
+It seems to me that there is not a single source you can go to in order to find out all the information you need in order to do this, but rather there are a number of different reference documents which you need to consult to put the entire picture together.<br/>
+<br/>
+Probably the best documentation for this I have come across so far is the  <a href='https://github.com/raspberrypi/firmware/wiki/Mailboxes'>Raspberry Pi firmware wiki</a> which has a page describing the various mailboxes.  In fact, there are only two actual "mailboxes", one to send messages from the ARM to the GPU, and one for the GPU to send messages to the ARM.  But the mailbox has within it a set of "channels", where each channel is essentially a different mailbox.<br/>
+<br/>
+The other key source of information is other people's code, which has the advantage of having been tested.  Unfortunately, it is often the case that this code worked in a different environment or on a different box to the one that we are using.  In this case, we have some C code which does exactly what we want and that we know works on our box in 64-bit mode.  So, first, let's look at that code.  For now, we are just going to try and initialize the frame buffer.<br/>
+<br/>
+The first thing is that there is a declaration of the message array.  This is declared to be 36 4-byte words (144 bytes).  This magic number is the size of the request, as we will see in a moment.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+extern&nbsp;volatile&nbsp;unsigned&nbsp;int&nbsp;mbox[36];<br/>
+</span>
+</blockquote>
+Among the challenges of working with devices on the Raspberry Pi is that everything is different everywhere depending on the specific device you have and how you are using it.  I will try to be repeatedly clear that I am using a 3B+ in 64-bit (aarch64) mode.  In this case, it would seem that the base address for all the memory-mapped devices is 0x3F000000.  I don't have a definitive reference for this, but I have seen it used a number of times (including in this project) and it is  <a href='https://forums.raspberrypi.com//viewtopic.php?t=142439#p941751'>the accepted answer in this question on the forum</a>.<br/>
+<br/>
+This is defined in <tt>gpio.h</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#define&nbsp;MMIO_BASE&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;0x3F000000<br/>
+</span>
+</blockquote>
+Separately, from somewhere has come the knowledge that the mailbox for the Videocore GPU is to be found at offset 0xB880 in this range - that is at 0x3f00b880.  This is defined in <tt>mbox.c</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#define&nbsp;VIDEOCORE_MBOX&nbsp;&nbsp;(MMIO_BASE+0x0000B880)<br/>
+</span>
+</blockquote>
+As yet, I have been unable to find any original source for this, just examples of people using it.<br/>
+<br/>
+The next step is to build a request in the <tt>mbox</tt> message defined earlier.  This consists of four set operations and two get operations.  These requests I can track back at least as far as the  <a href='https://github.com/raspberrypi/firmware/wiki/Mailbox-property-interface'>Wiki</a>, but I'm not sure where they get their information from.<br/>
+<br/>
+The first two words (remember, each of the entries in the <tt>mbox</tt> array is a 4-byte word) are the number of bytes in the request (not including this length) and a signal that this is a request (which is a word consisting of all zeros).  The same buffer is used for the request AND the reply, so this distinguishes between the two.  Responses all have a leading '1' (ie. 0x8xxxxxxx).<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[0]&nbsp;=&nbsp;35*4;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[1]&nbsp;=&nbsp;MBOX_REQUEST;<br/>
+</span>
+</blockquote>
+The first request is to  <a href='https://github.com/raspberrypi/firmware/wiki/Mailbox-property-interface#set-physical-display-widthheight'>set the physical width and height of the framebuffer</a>. "Physical" refers to how big we think the actual screen is in pixels.<br/>
+<br/>
+<tt>0x48003</tt> is the magic code which says that this is the operation we want to perform.  The next word contains the space allocated for the value in bytes.  We are going to be sending two words (a width and a height), so that is 8. As I read it, the following value is for flags sent with the request, which must have its top bit (b31) clear, and all the rest of the fields are reserved; I would use 0 myself (and will do later unless it doesn't work), but this code has repeated 8.  When the request is overwritten by the response, this field will hold the length of the response value, again in bytes.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[2]&nbsp;=&nbsp;0x48003;&nbsp;&nbsp;//set&nbsp;phy&nbsp;wh<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[3]&nbsp;=&nbsp;8;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[4]&nbsp;=&nbsp;8;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[5]&nbsp;=&nbsp;1024;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//FrameBufferInfo.width<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[6]&nbsp;=&nbsp;768;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//FrameBufferInfo.height<br/>
+</span>
+</blockquote>
+To set the virtual width and height, we use the code <tt>0x48004</tt>.  This dictates how much memory is to be allocated for the display.  In this case, the code has simply requested the same size as the physical screen, but it is common to request double the height to allow for double buffering of the display.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[7]&nbsp;=&nbsp;0x48004;&nbsp;&nbsp;//set&nbsp;virt&nbsp;wh<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[8]&nbsp;=&nbsp;8;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[9]&nbsp;=&nbsp;8;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[10]&nbsp;=&nbsp;1024;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//FrameBufferInfo.virtual_width<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[11]&nbsp;=&nbsp;768;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//FrameBufferInfo.virtual_height<br/>
+</span>
+</blockquote>
+Given that there are both physical and virtual framebuffers, it is necessary to specify where in the virtual framebuffer the origin of the physical framebuffer is to be found.  Tag <tt>0x48009</tt> performs this operation.  Obviously, since our physical and virtual framebuffers are the same size, the offset must be (0,0).<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[12]&nbsp;=&nbsp;0x48009;&nbsp;//set&nbsp;virt&nbsp;offset<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[13]&nbsp;=&nbsp;8;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[14]&nbsp;=&nbsp;8;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[15]&nbsp;=&nbsp;0;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//FrameBufferInfo.x_offset<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[16]&nbsp;=&nbsp;0;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//FrameBufferInfo.y.offset<br/>
+</span>
+</blockquote>
+<tt>0x48005</tt> sets the depth of the framebuffer.  This is the number of bits that are used to represent each pixel.  This is set as 32.  I'm not quite sure what that actually means - is it 24 rounded up to 32 or is it RGBA?  Note that we only have 4 bytes of data with this tag.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[17]&nbsp;=&nbsp;0x48005;&nbsp;//set&nbsp;depth<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[18]&nbsp;=&nbsp;4;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[19]&nbsp;=&nbsp;4;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[20]&nbsp;=&nbsp;32;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//FrameBufferInfo.depth<br/>
+</span>
+</blockquote>
+The Videocore apparently allows both RGB and BGR orderings on the pixels, so we have to request the one that we want (if available).  The <tt>0x48006</tt> request chooses a particular order (0 = BGR, 1 = RGB).<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[21]&nbsp;=&nbsp;0x48006;&nbsp;//set&nbsp;pixel&nbsp;order<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[22]&nbsp;=&nbsp;4;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[23]&nbsp;=&nbsp;4;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[24]&nbsp;=&nbsp;1;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//RGB,&nbsp;not&nbsp;BGR&nbsp;preferably<br/>
+</span>
+</blockquote>
+Now we need a memory address for the framebuffer.  The  <a href='https://github.com/raspberrypi/firmware/wiki/Mailbox-property-interface#allocate-buffer'>allocate buffer</a> request allocates a framebuffer and responds with the address.  This code does not seem to exactly match the specification, which says the request value size should be 4.  On the other hand, the response value size is expected to be 8, so it makes sense if the response is going to be written in the same place that we need 8 bytes here.<br/>
+<br/>
+The value that is passed here (4096) is the alignment, written as a modulus rather than a bit count or a mask.  I'm assuming that's right.  So whatever address we get back should be aligned to 4096, i.e. the bottom 14 bits will all be 0s.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[25]&nbsp;=&nbsp;0x40001;&nbsp;//get&nbsp;framebuffer,&nbsp;gets&nbsp;alignment&nbsp;on&nbsp;request<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[26]&nbsp;=&nbsp;8;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[27]&nbsp;=&nbsp;8;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[28]&nbsp;=&nbsp;4096;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//FrameBufferInfo.pointer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[29]&nbsp;=&nbsp;0;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//FrameBufferInfo.size<br/>
+</span>
+</blockquote>
+The description of the  <a href='https://github.com/raspberrypi/firmware/wiki/Mailbox-property-interface#get-pitch'>Get Pitch</a> tag says that it is the number of bytes per line.  I would expect this to be four times the width in pixels (so 4096), but hardware being hardware, I can understand why it is good to check.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[30]&nbsp;=&nbsp;0x40008;&nbsp;//get&nbsp;pitch<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[31]&nbsp;=&nbsp;4;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[32]&nbsp;=&nbsp;4;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[33]&nbsp;=&nbsp;0;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//FrameBufferInfo.pitch<br/>
+</span>
+</blockquote>
+<tt>MBOX_TAG_LAST</tt> (which has the value 0) says that there are no more tags in this request.  Which is good, because we have run out of bytes in which to place them.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[34]&nbsp;=&nbsp;MBOX_TAG_LAST;<br/>
+</span>
+</blockquote>
+OK.  So now we know what we want the code to do, how do we write that in Rust?<br/>
+<br/>
+Well, it's a little complicated, I think because we don't have proper memory allocation.  But a mutable buffer seems able to handle the construction of the message.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;buf:&nbsp;[u32;36]&nbsp;=&nbsp;[0;&nbsp;36];<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;The&nbsp;header&nbsp;of&nbsp;the&nbsp;message&nbsp;has&nbsp;a&nbsp;length&nbsp;and&nbsp;a&nbsp;status&nbsp;(0&nbsp;=&nbsp;REQUEST;&nbsp;0x8000xxxx&nbsp;=&nbsp;RESPONSE)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[0]&nbsp;=&nbsp;35&nbsp;*&nbsp;4;&nbsp;//&nbsp;the&nbsp;buffer&nbsp;has&nbsp;35&nbsp;4-byte&nbsp;words<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[1]&nbsp;=&nbsp;0;&nbsp;//&nbsp;we&nbsp;indicate&nbsp;we&nbsp;are&nbsp;sending&nbsp;a&nbsp;MBOX_REQUEST&nbsp;as&nbsp;0<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Now&nbsp;each&nbsp;of&nbsp;the&nbsp;tags<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;First,&nbsp;set&nbsp;the&nbsp;physical&nbsp;size&nbsp;of&nbsp;the&nbsp;framebuffer&nbsp;to&nbsp;1024&nbsp;x&nbsp;768<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[2]&nbsp;=&nbsp;0x48003;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[3]&nbsp;=&nbsp;8;&nbsp;//&nbsp;the&nbsp;number&nbsp;of&nbsp;bytes&nbsp;in&nbsp;the&nbsp;request&nbsp;value<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[4]&nbsp;=&nbsp;0;&nbsp;//&nbsp;reserved&nbsp;in&nbsp;request&nbsp;-&nbsp;will&nbsp;be&nbsp;used&nbsp;for&nbsp;the&nbsp;length&nbsp;of&nbsp;the&nbsp;response&nbsp;value<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[5]&nbsp;=&nbsp;1024;&nbsp;//&nbsp;the&nbsp;requested&nbsp;width<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[6]&nbsp;=&nbsp;768;&nbsp;//&nbsp;the&nbsp;requested&nbsp;height<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Now,&nbsp;set&nbsp;the&nbsp;virtual&nbsp;size&nbsp;of&nbsp;the&nbsp;framebuffer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;This&nbsp;must&nbsp;be&nbsp;at&nbsp;least&nbsp;as&nbsp;big&nbsp;as&nbsp;the&nbsp;physical&nbsp;framebuffer,&nbsp;but&nbsp;can&nbsp;be&nbsp;bigger,&nbsp;e.g.&nbsp;to&nbsp;support&nbsp;double&nbsp;buffering<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;or&nbsp;to&nbsp;support&nbsp;scrolling<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[7]&nbsp;=&nbsp;0x48004;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[8]&nbsp;=&nbsp;8;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[9]&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[10]&nbsp;=&nbsp;1024;&nbsp;//&nbsp;the&nbsp;requested&nbsp;virtual&nbsp;width<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[11]&nbsp;=&nbsp;768;&nbsp;//&nbsp;the&nbsp;requested&nbsp;virtual&nbsp;height<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Now&nbsp;specify&nbsp;where&nbsp;the&nbsp;physical&nbsp;framebuffer&nbsp;is&nbsp;in&nbsp;the&nbsp;virtual&nbsp;framebuffer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[12]&nbsp;=&nbsp;0x48009;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[13]&nbsp;=&nbsp;8;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[14]&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[15]&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[16]&nbsp;=&nbsp;0;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Now&nbsp;set&nbsp;the&nbsp;depth&nbsp;of&nbsp;the&nbsp;framebuffer&nbsp;in&nbsp;bits.&nbsp;&nbsp;This&nbsp;is&nbsp;32,&nbsp;presumably&nbsp;to&nbsp;get&nbsp;24&nbsp;bits&nbsp;aligned&nbsp;nicely<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[17]&nbsp;=&nbsp;0x48005;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[18]&nbsp;=&nbsp;4;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[19]&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[20]&nbsp;=&nbsp;32;&nbsp;//&nbsp;allocate&nbsp;32&nbsp;bits&nbsp;per&nbsp;pixel<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;choose&nbsp;RGB&nbsp;over&nbsp;BGR<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[21]&nbsp;=&nbsp;0x48006;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[22]&nbsp;=&nbsp;4;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[23]&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[24]&nbsp;=&nbsp;1;&nbsp;//&nbsp;1&nbsp;=&nbsp;RGB,&nbsp;0&nbsp;=&nbsp;BGR<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Now&nbsp;we&nbsp;are&nbsp;ready&nbsp;to&nbsp;allocate&nbsp;the&nbsp;buffer.<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[25]&nbsp;=&nbsp;0x40001;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[26]&nbsp;=&nbsp;8;&nbsp;&nbsp;//&nbsp;we&nbsp;are&nbsp;only&nbsp;sending&nbsp;4&nbsp;bytes,&nbsp;but&nbsp;we&nbsp;want&nbsp;8&nbsp;bytes&nbsp;back<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[27]&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[28]&nbsp;=&nbsp;4096;&nbsp;//&nbsp;the&nbsp;modulus&nbsp;of&nbsp;the&nbsp;alignment&nbsp;we&nbsp;want&nbsp;(i.e.&nbsp;only&nbsp;the&nbsp;top&nbsp;20&nbsp;bits&nbsp;are&nbsp;significant)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[29]&nbsp;=&nbsp;0;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;And&nbsp;we&nbsp;want&nbsp;to&nbsp;check&nbsp;that&nbsp;we&nbsp;were&nbsp;given&nbsp;RGB&nbsp;(or&nbsp;not)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[30]&nbsp;=&nbsp;0x40008;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[31]&nbsp;=&nbsp;4;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[32]&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[33]&nbsp;=&nbsp;0;&nbsp;//&nbsp;this&nbsp;is&nbsp;just&nbsp;a&nbsp;placeholder&nbsp;for&nbsp;the&nbsp;value&nbsp;to&nbsp;come&nbsp;back<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;We&nbsp;have&nbsp;no&nbsp;more&nbsp;tags<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[34]&nbsp;=&nbsp;0;<br/>
+</span>
+</blockquote>
+So now we need to actually send that whole message to the GPU for processing.<br/>
+<br/>
+Sadly, before we can do that, it seems that we need to add a spin loop to avoid a SEGV in the emulator <tt>qemu</tt> (this saddens me, but such is life). This doesn't do anything, it just wastes time.  The <tt>mmio_read</tt> is just there to stop the compiler from optimizing the entire loop away.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;avoid&nbsp;a&nbsp;SEGV&nbsp;in&nbsp;the&nbsp;emulator<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;y&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;while&nbsp;y&nbsp;&lt;&nbsp;1000000&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;y&nbsp;=&nbsp;y&nbsp;+&nbsp;1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mmio_read(MBOX_STATUS);&nbsp;//&nbsp;do&nbsp;something&nbsp;to&nbsp;waste&nbsp;time<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+So now we can write to the mbox.  We call a function <tt>mbox_send</tt> to make it clear where the separation is between creating the request and dealing with the hardware.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox_send(8,&nbsp;&amp;mut&nbsp;buf);<br/>
+</span>
+</blockquote>
+This, of course, is where the magic happens.  The "magic number" <tt>8</tt> here is the "channel" number that we want to send the message on.  Again, this is poorly documented; I obtained it mainly from examples, but I would cite as a "definitive" source <a href='https://github.com/raspberrypi/firmware/wiki/Mailboxes'>the raspberry pi wiki</a>.<br/>
+<br/>
+This method starts by polling the <tt>MBOX_STATUS</tt> port until it stops being "busy".<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+fn&nbsp;mbox_send(ch:&nbsp;u8,&nbsp;buf:&nbsp;&amp;mut[u32;&nbsp;36])&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;while&nbsp;mmio_read(MBOX_STATUS)&nbsp;&amp;&nbsp;MBOX_BUSY&nbsp;!=&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+The message is passed in as a strongly typed array, but right now we are about to descend into the dark world of systems programming, and deal with "unsafe" raw pointers and integers, so that we can manipulate them.  Note that this code does <i>not</i> need to be wrapped in an <tt>unsafe</tt> block, because converting pointers to integers is not inherently unsafe: it is taking a "random" integer and using it as a pointer which is unsafe.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;obtain&nbsp;the&nbsp;address&nbsp;of&nbsp;buf&nbsp;as&nbsp;a&nbsp;raw&nbsp;pointer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;volbuf&nbsp;=&nbsp;buf&nbsp;as&nbsp;*const&nbsp;u32;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;then&nbsp;convert&nbsp;that&nbsp;to&nbsp;just&nbsp;a&nbsp;plain&nbsp;integer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;ptr:u32&nbsp;=&nbsp;volbuf&nbsp;as&nbsp;u32;<br/>
+</span>
+</blockquote>
+Please pay attention!  I am going to describe this next bit as "the most important thing to note here" for two reasons: first, I didn't do this right when I first wrote this code and spent about an hour trying to figure out why nothing happened; and, secondly, it is so counterintuitive to me.<br/>
+<br/>
+The pointer is a "word" pointer and thus the bottom 4 bits are all zeros.  The mailbox interface wants to just read one word for ease, so it re-purposes those four bits to send the channel number.  If you don't merge the channel number in here, it will be sent to channel <tt>0</tt>, which (at least in this case) won't do what you expect.  I don't actually know what it will do, but it definitely won't initialize the framebuffer.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;what&nbsp;we&nbsp;pass&nbsp;to&nbsp;the&nbsp;mailbox&nbsp;is&nbsp;that&nbsp;in&nbsp;the&nbsp;top&nbsp;28&nbsp;bits&nbsp;and&nbsp;the&nbsp;channel&nbsp;number&nbsp;(ch)&nbsp;in&nbsp;the&nbsp;bottom&nbsp;4&nbsp;bits<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;addr&nbsp;=&nbsp;(ptr&nbsp;&amp;&nbsp;!0x0F)&nbsp;|&nbsp;((ch&nbsp;as&nbsp;u32)&nbsp;&amp;&nbsp;0x0f);<br/>
+</span>
+</blockquote>
+Now we write this to the <tt>MBOX_WRITE</tt> address, which is a memory mapped device address, so it immediately causes the GPU (which is listening on the other end) to process our message.  When it has finished processing, it will put a response back on the <tt>MBOX_STATUS</tt> address, so we wait for that to happen.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;send&nbsp;to&nbsp;the&nbsp;mailbox&nbsp;write&nbsp;address<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mmio_write(MBOX_WRITE,&nbsp;addr);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;wait&nbsp;until&nbsp;we&nbsp;have&nbsp;a&nbsp;response&nbsp;from&nbsp;the&nbsp;GPU<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;while&nbsp;mmio_read(MBOX_STATUS)&nbsp;&amp;&nbsp;MBOX_PENDING&nbsp;!=&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+We can then write the output to the tty, which will come out on the terminal screen when running in the emulator.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;show&nbsp;the&nbsp;returned&nbsp;buffer&nbsp;contents<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;write("returned&nbsp;buffer&nbsp;contents:\n");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;x&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;while&nbsp;x&nbsp;&lt;&nbsp;36&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;write_8_chars(hex32(buf[x]));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;write("\n");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;x&nbsp;=&nbsp;x&nbsp;+&nbsp;1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+We now want to process the response.  We know that the response is written back into the same buffer that we sent, so we should just be able to use buffer accesses.  I ran into a problem that this didn't seem to be happening, and concluded that the compiler had decided it shouldn't have changed and returned the constants I had put there.  I'm not sure that was true, but I added a <tt>read_volatile</tt> anyway.  Once we have the response in place, we can check that all the things that should have happened in a particular way did, in fact, happen in that way.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;The&nbsp;compiler&nbsp;optimizes&nbsp;away&nbsp;(or&nbsp;something)&nbsp;reads&nbsp;into&nbsp;buf&nbsp;and&nbsp;returns&nbsp;what&nbsp;we&nbsp;wrote<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;We&nbsp;need&nbsp;to&nbsp;be&nbsp;sure&nbsp;we&nbsp;read&nbsp;what&nbsp;was&nbsp;written<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;stat&nbsp;=&nbsp;unsafe&nbsp;{&nbsp;read_volatile(volbuf.add(1))&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;test&nbsp;that&nbsp;we&nbsp;received&nbsp;valid&nbsp;data<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if&nbsp;stat&nbsp;!=&nbsp;0x80000000&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;write("error&nbsp;returned&nbsp;from&nbsp;getfb&nbsp;");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;write_8_chars(hex32(stat));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;write("\n");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;pixdepth&nbsp;=&nbsp;unsafe&nbsp;{&nbsp;read_volatile(volbuf.add(20))&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if&nbsp;pixdepth&nbsp;!=&nbsp;32&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;write("pixel&nbsp;depth&nbsp;is&nbsp;not&nbsp;32");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;alignment&nbsp;=&nbsp;unsafe&nbsp;{&nbsp;read_volatile(volbuf.add(28))&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if&nbsp;alignment&nbsp;==&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;write("alignment&nbsp;is&nbsp;zero");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+We can now run this in the emulator by using <tt>make</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+cd&nbsp;asm<br/>
+make&nbsp;run<br/>
+</span>
+</blockquote>
+Nothing very exciting happens, but we do get a bunch of numbers coming out confirming the buffer response and also showing us the converted RGB pixels of the image.<br/>
+<br/>
+I have checked this in as <tt>RUST_BARE_METAL_INITIALIZE_FRAMEBUFFER</tt>.  So now it's time to move on to actually rendering the image on the screen.<br/>
+<h2>Rendering the Image
+</h2>
+So now we have an image in a buffer that is in basic RGB format, and we have a connection to the framebuffer.  We need to extract the address of the framebuffer from the mailbox reply, and then start copying our image data from the decoded buffer to the framebuffer.<br/>
+<br/>
+Again, we have example C code to follow, and it's just a question of trying to convert that into Rust.  I'm not going to reproduce all the C code here, although you can look at it in  <a href='https://github.com/bztsrc/raspi3-tutorial/tree/master'>the relevant tutorial</a> if you want.<br/>
+<br/>
+The code to render Homer is fundamentally simple, so I'm going to present the function I ended up with all in a single slab here, and then go back and show the changes I had to make elsewhere in order to make everything fit together.<br/>
+<br/>
+Basically, it is just a question of copying the array of pixels that make up the image of Homer into the block of memory we have been allocated as the framebuffer.  The only caveat is that we need to copy it into the centre of the screen on a line-by-line basis.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+fn&nbsp;show_homer(fb&nbsp;:&nbsp;&amp;FrameBufferInfo,&nbsp;homer&nbsp;:&nbsp;&amp;[u8;&nbsp;HOMER_BYTES])&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Because&nbsp;we&nbsp;want&nbsp;to&nbsp;put&nbsp;Homer&nbsp;in&nbsp;the&nbsp;middle&nbsp;of&nbsp;the&nbsp;screen,&nbsp;we&nbsp;need&nbsp;to&nbsp;first&nbsp;figure&nbsp;out&nbsp;where<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;he&nbsp;should&nbsp;go.&nbsp;&nbsp;We&nbsp;have&nbsp;a&nbsp;framebuffer&nbsp;width&nbsp;and&nbsp;height,&nbsp;and&nbsp;a&nbsp;homer&nbsp;width&nbsp;and&nbsp;height.<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;So&nbsp;we&nbsp;need&nbsp;to&nbsp;put&nbsp;half&nbsp;of&nbsp;the&nbsp;distance&nbsp;in&nbsp;each&nbsp;direction&nbsp;as&nbsp;an&nbsp;initial&nbsp;value&nbsp;for&nbsp;x&nbsp;and&nbsp;y<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;xoff&nbsp;=&nbsp;fb.width/2&nbsp;-&nbsp;HOMER_WIDTH/2;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;yoff&nbsp;=&nbsp;fb.height/2&nbsp;-&nbsp;HOMER_HEIGHT/2;<br/>
+</span>
+</blockquote>
+So the first thing we do is to figure out how much blank space we need at the top and the left.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Now&nbsp;we&nbsp;want&nbsp;to&nbsp;go&nbsp;over&nbsp;each&nbsp;of&nbsp;the&nbsp;scan&nbsp;lines,&nbsp;having&nbsp;the&nbsp;ptr&nbsp;be&nbsp;the&nbsp;base&nbsp;(from&nbsp;fb.base_addr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;plus&nbsp;the&nbsp;current&nbsp;y&nbsp;multiplied&nbsp;by&nbsp;the&nbsp;pitch,&nbsp;plus&nbsp;the&nbsp;above&nbsp;xoff<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;homer_index:&nbsp;usize&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;y&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;while&nbsp;y&nbsp;&lt;&nbsp;HOMER_HEIGHT&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;ptr&nbsp;=&nbsp;fb.base_addr&nbsp;+&nbsp;(yoff&nbsp;+&nbsp;y)&nbsp;*&nbsp;fb.pitch&nbsp;+&nbsp;xoff*4;<br/>
+</span>
+</blockquote>
+Each row is just copied sequentially from the source image (using <tt>homer_index</tt>) into a single scan line.  We figure out where to put this starting at the base address of the framebuffer PLUS the number of bytes per line multiplied by the top margin added to the current line, and then finally a left indent of 4 (the number of bytes per pixel) multiplied by the left margin.  It is important to remember here that both the framebuffer pointer and <tt>ptr</tt> are pointers to <b>bytes</b>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;x:&nbsp;u32&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;while&nbsp;x&nbsp;&lt;&nbsp;HOMER_WIDTH&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{&nbsp;*((ptr&nbsp;+&nbsp;x*4&nbsp;+&nbsp;0)&nbsp;as&nbsp;*mut&nbsp;u8)&nbsp;=&nbsp;homer[homer_index&nbsp;+&nbsp;0];&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{&nbsp;*((ptr&nbsp;+&nbsp;x*4&nbsp;+&nbsp;1)&nbsp;as&nbsp;*mut&nbsp;u8)&nbsp;=&nbsp;homer[homer_index&nbsp;+&nbsp;1];&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{&nbsp;*((ptr&nbsp;+&nbsp;x*4&nbsp;+&nbsp;2)&nbsp;as&nbsp;*mut&nbsp;u8)&nbsp;=&nbsp;homer[homer_index&nbsp;+&nbsp;2];&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{&nbsp;*((ptr&nbsp;+&nbsp;x*4&nbsp;+&nbsp;3)&nbsp;as&nbsp;*mut&nbsp;u8)&nbsp;=&nbsp;homer[homer_index&nbsp;+&nbsp;3];&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;x&nbsp;+=&nbsp;1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;homer_index&nbsp;+=&nbsp;4;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;y&nbsp;+=&nbsp;1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+Finally, we can copy across one row of pixels, and then increase the <tt>x</tt> position by one (which will be multiplied by 4 when computing the start location of the next pixel) and <tt>homer_index</tt> by 4.  At the end of a row, we increase the line count by <tt>1</tt>.<br/>
+<br/>
+So far, so good, except that doesn't compile for a number of reasons.  Most importantly, where did that new argument type <tt>FrameBufferInfo</tt> come from?<br/>
+<br/>
+In order to group together all of the information about the framebuffer when collecting it from the return from the mailbox call to initialize the framebuffer and pass it to the render function, I declared a <tt>struct</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+struct&nbsp;FrameBufferInfo&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;width&nbsp;:&nbsp;u32,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;height&nbsp;:&nbsp;u32,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pitch:&nbsp;u32,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;base_addr:&nbsp;u32<br/>
+}<br/>
+</span>
+</blockquote>
+The four pieces of information we need here are the physical width and height of the framebuffer (which may be set differently to what we asked for), the <i>pitch</i> (the number of bytes in each line) and the allocated base address of the framebuffer.<br/>
+<br/>
+Less obviously, we have reused <tt>HOMER_HEIGHT</tt> and <tt>HOMER_WIDTH</tt> which were defined in <tt>ghff.rs</tt> when we were reading the file.  These are inaccessible due to protection, so we have made them <tt>pub</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+pub&nbsp;const&nbsp;HOMER_HEIGHT&nbsp;:&nbsp;u32&nbsp;=&nbsp;64;<br/>
+pub&nbsp;const&nbsp;HOMER_WIDTH&nbsp;:&nbsp;u32&nbsp;=&nbsp;96;<br/>
+</span>
+</blockquote>
+Furthermore, in the file where we are referencing them, they need to be explicitly imported:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+use&nbsp;crate::ghff::HOMER_WIDTH;<br/>
+use&nbsp;crate::ghff::HOMER_HEIGHT;<br/>
+</span>
+</blockquote>
+Of course, we need to actually hook this code into the main flow somewhere, otherwise it will just be so much dead code.<br/>
+<br/>
+So we add a call to it in <tt>kernel_main</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;fb&nbsp;=&nbsp;FrameBufferInfo{width:&nbsp;0,&nbsp;height:&nbsp;0,&nbsp;pitch:&nbsp;0,&nbsp;base_addr:&nbsp;0};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;lfb_init(&amp;mut&nbsp;fb);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;homer:&nbsp;&amp;[u8;&nbsp;HOMER_BYTES]&nbsp;=&nbsp;read_homer(HOMER_DATA);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;show_homer(&amp;fb,&nbsp;&amp;homer);<br/>
+</span>
+</blockquote>
+Of course, that's never quite enough: in order to pass in a <tt>FrameBufferInfo</tt>, we need to first declare it and then populate it, which requires us to pass it to <tt>lfb_init</tt>.<br/>
+<br/>
+This, in turn, populates it when it has the answers back from the mailbox:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;volbuf&nbsp;=&nbsp;&amp;mut&nbsp;buf&nbsp;as&nbsp;*mut&nbsp;u32;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fb.width&nbsp;=&nbsp;unsafe&nbsp;{&nbsp;read_volatile(volbuf.add(5))&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fb.height&nbsp;=&nbsp;unsafe&nbsp;{&nbsp;read_volatile(volbuf.add(6))&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fb.pitch&nbsp;=&nbsp;unsafe&nbsp;{&nbsp;read_volatile(volbuf.add(33))&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fb.base_addr&nbsp;=&nbsp;unsafe&nbsp;{&nbsp;read_volatile(volbuf.add(28))&nbsp;}&nbsp;&amp;&nbsp;0x3fffffff;<br/>
+</span>
+</blockquote>
+OK, so we are ready to give this a go.  But I'm bored of running multiple commands to build and run in the emulator, so I'm adding a second script, <tt>run.sh</tt> which combines both.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+set&nbsp;-e<br/>
+<br/>
+`dirname&nbsp;$0`/build.sh<br/>
+cd&nbsp;asm<br/>
+make&nbsp;run<br/>
+</span>
+</blockquote>
+Sadly, when we run this, bad things happen:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;Compiling&nbsp;homer_rust&nbsp;v0.1.0&nbsp;(/home/gareth/Projects/IgnoranceBlog/homer_rust)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Finished&nbsp;release&nbsp;[optimized]&nbsp;target(s)&nbsp;in&nbsp;0.20s<br/>
+aarch64-linux-gnu-ld&nbsp;-nostdlib&nbsp;boot.o&nbsp;../target/aarch64-unknown-linux-gnu/release/libhomer_rust.rlib&nbsp;-T&nbsp;linker.ld&nbsp;-o&nbsp;kernel8.elf<br/>
+aarch64-linux-gnu-ld:&nbsp;../target/aarch64-unknown-linux-gnu/release/libhomer_rust.rlib(homer_rust-2e5114238dd615aa.homer_rust.f56f16d2546ffac4-cgu.0.rcgu.o):&nbsp;in&nbsp;function&nbsp;`kernel_main':<br/>
+homer_rust.f56f16d2546ffac4-cgu.0:(.text.kernel_main+0x9e4):&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`core::panicking::panic_bounds_check'<br/>
+aarch64-linux-gnu-ld:&nbsp;homer_rust.f56f16d2546ffac4-cgu.0:(.text.kernel_main+0x9fc):&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`core::panicking::panic_bounds_check'<br/>
+aarch64-linux-gnu-ld:&nbsp;homer_rust.f56f16d2546ffac4-cgu.0:(.text.kernel_main+0xa18):&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`core::panicking::panic_bounds_check'<br/>
+aarch64-linux-gnu-ld:&nbsp;homer_rust.f56f16d2546ffac4-cgu.0:(.text.kernel_main+0xa34):&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`core::panicking::panic_bounds_check'<br/>
+make:&nbsp;**&nbsp;[Makefile:13:&nbsp;kernel8.img]&nbsp;Error&nbsp;1<br/>
+</span>
+</blockquote>
+It would seem that the problem here is that some part of the render code uses an array reference which is automatically bounds checked by Rust.  In doing so, it calls <tt>panic_bounds_check</tt> if the index is out of bounds.  But this is part of the standard library which we are NOT including.<br/>
+<br/>
+The simplest solution is to define it, but how and where?  If we can find the mangled name (which has been demangled for the purposes of this error message), we can simply define it in boot.S.<br/>
+<br/>
+<tt>objdump</tt> is our friend again, and we can use it to dump all the symbols found or referenced in our library:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+aarch64-linux-gnu-objdump&nbsp;-t&nbsp;target/aarch64-unknown-linux-gnu/release/libhomer_rust.rlib&nbsp;<br/>
+In&nbsp;archive&nbsp;target/aarch64-unknown-linux-gnu/release/libhomer_rust.rlib:<br/>
+<br/>
+...<br/>
+homer_rust-2e5114238dd615aa.homer_rust.f56f16d2546ffac4-cgu.0.rcgu.o:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;file&nbsp;format&nbsp;elf64-littleaarch64<br/>
+<br/>
+SYMBOL&nbsp;TABLE:<br/>
+...<br/>
+0000000000000000&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*UND*&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;0000000000000000&nbsp;_ZN4core9panicking18panic_bounds_check17h75f9d87f2a814b7bE<br/>
+</span>
+</blockquote>
+Yes, that was my reaction too.  Not the world's most obvious name.  But we can take it and run with it.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+.globl&nbsp;_ZN4core9panicking18panic_bounds_check17h75f9d87f2a814b7bE<br/>
+_ZN4core9panicking18panic_bounds_check17h75f9d87f2a814b7bE:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;b&nbsp;halt<br/>
+</span>
+</blockquote>
+So, let's try running it again.  And there he is!  Homer appears in the middle of the screen.<br/>
+<br/>
+But ... he looks a little weird.  Sort of off-colour.  I'm not 100% sure what, if any, tools can tell you what I've done wrong here, but given how close it is, it's fairly obvious the pixels are in the wrong places.  Exhaustive testing would probably indicate the problem, but I did random trial-and-error and then went back and compared what I'd done to the original.<br/>
+<br/>
+The problem is that we have three significant bytes (red, green and blue) in a 32-bit word (4 bytes) for each pixel.  One of them has to be zero.  I thought, given that it was really a 24-bit value, the most significant 8 bits would be zero and the three data bytes would be packed into the low 24 bits.  But apparently not, the first three are significant and the fourth is zero.  Thus, I need to go back and rework the code that expands the GHFF into bytes for <tt>HOMER_DATA</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;IMAGE[pos]&nbsp;=&nbsp;((c0-33)&nbsp;&lt;&lt;&nbsp;2)&nbsp;|&nbsp;((c1-33)&nbsp;&gt;&gt;&nbsp;4);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;IMAGE[pos+1]&nbsp;=&nbsp;((c1-33)&nbsp;&lt;&lt;&nbsp;4)&nbsp;|&nbsp;((c2-33)&nbsp;&gt;&gt;&nbsp;2);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;IMAGE[pos+2]&nbsp;=&nbsp;((c2-33)&nbsp;&lt;&lt;&nbsp;6)&nbsp;|&nbsp;((c3-33));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;IMAGE[pos+3]&nbsp;=&nbsp;0;<br/>
+</span>
+</blockquote>
+And just like that, amazingly, we have Homer in the middle of the screen.  While it's working, let's check it in as <tt>RUST_BARE_METAL_HOMER_APPEARS</tt>.<br/>
+<br/>
+I say amazingly because, knowing what I know now, it is amazing that this works.  More luck than judgment, some would say. I tried removing all the trace statements and it stopped working.  I tried it in a real device: no joy.  I tried this and tried that, none of them worked.  It is amazing how fragile it is.  This does not seem like what we would expect.<br/>
+<h2>Conclusion
+</h2>
+We have succeeded in building a bare metal program which runs, at least under certain conditions, in the emulator.  It does not run under all conditions and not at all on real hardware.<br/>
+<br/>
+It is a mess.  As I looked over the code while writing up the description of it, I was appalled at how quickly it has spiralled out of control.<br/>
+<br/>
+I am obviously not very experienced with Rust, and it shows: I am using all kinds of odd features in ways that I don't think the designers intended.  We need to pull that back in.<br/>
+<br/>
+I don't feel I have a stable methodology for development here.<br/>
+<br/>
+All, of that, of course, is considered acceptable on this blog: here we support ignorance and the ability to learn from that and to grow and discover things.  The big problem is deciding which order we are going to deal with things in.  There is so much to do here, and so little time.<br/>
+<br/>
+For me (at least; speak up if you feel differently), the most important thing is stability: I want it to behave predictably.  Most importantly, in a given environment (in this case, the emulator) it should not be influenced by such trivia as whether or not there are debugging statements in the code.  Then I want to get it working on real hardware, which I think will involve getting the real UART to work, and only then will I be able to consider what an appropriate factoring might be.<br/>

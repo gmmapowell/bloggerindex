@@ -1,0 +1,102 @@
+<br/>
+Picking up where we left off, the HMRC has rejected our submission because of a schema validation, but locally everything validates.  How can that be?<br/>
+<br/>
+Well, <tt>xmllint</tt> is somewhat "generous" in that it only validates schemas it has access to; anything else it just waves on through.  We need to find and use those.  Do I have these additional schemas somewhere?<br/>
+<br/>
+Digging through everything I have, I do not have the schemas, but it turns out that one of the technical packs has another document that uses them (and it's considerably longer), so I'm going to copy that across.  But where are the schemas?  It turns out that <tt>xbrl.org</tt> has put the schemas exactly where they declare them to be.  Who knew?<br/>
+<br/>
+There are quite a few of them; a bit of manual downloading followed by writing a short script to <tt>curl</tt> more of them down later, and we have at least the <tt>ixbrl</tt> schema.  I think I may need to go back and download others.  When I run <tt>xmllint</tt> on my <tt>ixbrl</tt> sample, I get schema validation errors.  I fixed a number of them (which were just spaces in tokens that I had not removed from the PDF), and one seemed a random token (had I copied it in by accident)?<br/>
+<br/>
+OK, let's try submitting again:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+---- xmllint output<br/>
+submit.xml validates<br/>
+----<br/>
+2 error(s) reported:<br/>
+&nbsp;&nbsp;Code  Raised By            Location   Type       Message                                           <br/>
+&nbsp;&nbsp;3001  Department                      business   The submission of this document has failed due to departmental specific business logic in the Body tag.<br/>
+&nbsp;&nbsp;4999  ChRIS                /hd:GovTalkMessage[1]/hd:Body[1]/ct:IRenvelope[1]/ct:CompanyTaxReturn[1]/ct:AttachedFiles[1]/ct:XBRLsubmission[1]/ct:Accounts[1]/ct:Instance[1]/ct:InlineXBRLDocument[1] schema     Internal schema validation error         <br/>
+</span>
+</blockquote>
+OK, no different.  Well, let's check all those schemas in under the tag <tt>CT600_XBRL_SCHEMAS</tt> anyway.  I'm sure it's better validation (it certainly takes longer; I'd started to think I'd created an infinite loop).  I included more of these in <tt>importer.xml</tt> but it seems that a lot of them are already included by something else, so I commented them out again.<br/>
+<br/>
+Let's try using the other file I found.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+---- xmllint output<br/>
+submit.xml validates<br/>
+----<br/>
+101 error(s) reported:<br/>
+&nbsp;&nbsp;Code  Raised By            Location   Type       Message                                           <br/>
+&nbsp;&nbsp;3001  Department                      business   The submission of this document has failed due to departmental specific business logic in the Body tag.<br/>
+&nbsp;&nbsp;0     ChRIS                Accounts   xbrl.core.xml.SchemaValidationError.UndeclaredPrefix UndeclaredPrefix: Cannot resolve 'iso4217:GBP' as a QName: the prefix 'iso4217' is not declared.<br/>
+&nbsp;&nbsp;0     ChRIS                Accounts   xbrl.core.xml.SchemaValidationError.cvc-type<i>3</i>1_3 cvc-type.3.1.3: The value 'iso4217:GBP' of element 'xbrli:measure' is not valid.<br/>
+&nbsp;&nbsp;0     ChRIS                Accounts   xbrl.core.xml.SchemaValidationError.UndeclaredPrefix UndeclaredPrefix: Cannot resolve 'ct-comp:CompanyName' as a QName: the prefix 'ct-comp' is not declared.<br/>
+...<br/>
+</span>
+</blockquote>
+(I won't bore you with all 101; there is a lot of similarity here.)<br/>
+<br/>
+I don't know why this one gives detailed errors while the other one didn't, but what stands out to me here is that it is telling me that I don't have schemas defined, when the <tt>xbrl</tt> file does.  What gives?<br/>
+<br/>
+Well, we're still saving the submissions as we send them (mainly so that we can check them against the schema locally).  So we can look at what we're actually submitting.  And something immediately jumps out at me.  When we look at the attachment, it looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;XBRLsubmission&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Accounts&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Instance&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;InlineXBRLDocument&gt;<br/>
+&lt;html xmlns="http://www.w3.org/1999/xhtml" version="-//XBRL International//DTD XHTML Inline XBRL 1.0//EN"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&lt;head&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;meta content="text/html; charset=UTF-8" http-equiv="Content-Type"&gt;&lt;/meta&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;title&gt;Sample iXBRL instance&lt;/title&gt;<br/>
+&nbsp;&nbsp;&nbsp;&lt;/head&gt;<br/>
+</span>
+</blockquote>
+All the namespace declarations have been removed!  No wonder it's complaining that they're not there.  So the question is, where do I attach them?  Let's try with the <tt>iso4217</tt> first and try attaching it to the <tt>GovTalkMessage</tt> first, since I normally see them attached to the top level element.<br/>
+<br/>
+So now <tt>submit.xml</tt> starts like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;GovTalkMessage xmlns="http://www.govtalk.gov.uk/CM/envelope" xmlns:iso4217="http://www.xbrl.org/2003/iso4217"&gt;<br/>
+</span>
+</blockquote>
+and the response starts like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+101 error(s) reported:<br/>
+&nbsp;&nbsp;Code  Raised By            Location   Type       Message                                           <br/>
+&nbsp;&nbsp;3001  Department                      business   The submission of this document has failed due to departmental specific business logic in the Body tag.<br/>
+&nbsp;&nbsp;0     ChRIS                Accounts   xbrl.core.xml.SchemaValidationError.UndeclaredPrefix UndeclaredPrefix: Cannot resolve 'iso4217:GBP' as a QName: the prefix 'iso4217' is not declared.<br/>
+</span>
+</blockquote>
+OK, that's no improvement.  Let's try adding it onto the <tt>IRenvelope</tt> instead.<br/>
+<br/>
+No, again, the canonicalisation process seems to remove it from there.  Time to go back to Google.<br/>
+<br/>
+Google offers that there is an  <a href='https://test-validator.companieshouse.gov.uk/xbrl_validate/submit-accounts'>iXBRL validator</a> offered by Companies House, which, while part of the government, is different from the HMRC tax people.  Let's try that.<br/>
+<br/>
+That fails.  Your file is not valid.  Most telling, it says that it cannot obtain the <tt>schemaRef</tt> referred to by <tt>http://www.hmrc.gov.uk/schemas/ct/comp/2023-01-01/ct-comp-2023.xsd</tt>.  But that URL is a schema.<br/>
+<br/>
+Wait a moment ... that URL is the actual schema location; I thought we were using the fake schema names.  Looking through the file, I can see that there is a section in <tt>ix:header</tt> that explicitly links in the schema location:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;ix:references&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;link:schemaRef xlink:type="simple"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;xlink:href="http://www.hmrc.gov.uk/schemas/ct/comp/2023-01-01/ct-comp-2023.xsd"/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/ix:references&gt;<br/>
+</span>
+</blockquote>
+And given that the <tt>xsd</tt> has a <tt>targetNamespace</tt> which links back to the "fake" name for the schema, all should be good.  So now there are about three things I do not understand:<br/>
+<ul>
+  <li>How to submit my CT-600 with these external namespaces;
+  <li>Why the ixbrl validation fails for the sample files;
+  <li>Why, specifically, it complains that a schema for which it can find the correct <tt>xsd</tt> path cannot be found.
+</ul>
+I sense I am inevitably heading down the path of emailing the support team again.  But before I do, there is an "escape hatch" (described on page 7 of the  <a href='https://assets.publishing.service.gov.uk/media/5a7f8095e5274a2e8ab4c8f9/xbrl-style-guide.pdf'>xbrl style guide</a>) to submit "encoded" accounts if you are doing something with them that can't be embedded.  I'm not sure what cases they are really trying to cover there, but it's worth trying to base64 encode this file and submit it within an <tt>EncodedInlineXBRLDocument</tt> tag.<br/>
+<br/>
+At the end of the day, nothing I read, including the xbrl style guide and the  <a href='https://assets.publishing.service.gov.uk/media/5d84bef7e5274a27c2c6d5aa/CT_Online_XBRL_Technical_Pack_2.0.pdf'>XBRL Technical Pack</a> helped me at all.  I'm stuck.  Time to email the SDST again.<br/>
+<h2>Conclusion
+</h2>
+I don't think I made any real progress here at all.  I made some random changes and have checked them in as <tt>CT600_ATTEMPTS_AT_IXBRL</tt><br/>

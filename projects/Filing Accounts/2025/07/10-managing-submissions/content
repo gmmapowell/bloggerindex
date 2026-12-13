@@ -1,0 +1,367 @@
+<br/>
+After that digression, I'm now ready to pick up where I left off.<br/>
+<br/>
+I've now submitted multiple entries to the [test] system.  I believe they automatically prune this on a regular (daily?) basis, so I shouldn't be all that worried, but I do tend to think about these things.  But, in any case, we will need to be able to monitor this sooner or later, so why not sooner?<br/>
+<h2>List Current Submissions
+</h2>
+So, now that we have a command line tool, I'm going to add a "--list" option to it that says "don't submit anything but list all of the current submissions".  As I start to do this, I realize that the "main" function is getting too long, so I push off the arguments parsing into its own file.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;conf,&nbsp;mode,&nbsp;err&nbsp;:=&nbsp;config.ParseArguments(os.Args[1:])<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;parsing&nbsp;arguments:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;mode&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;config.SUBMIT_MODE:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;submission.Submit(conf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("submission&nbsp;failed:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;config.LIST_MODE:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("unimplemented")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;default:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("there&nbsp;is&nbsp;no&nbsp;handler&nbsp;<b>for</b>&nbsp;mode&nbsp;%s\n",&nbsp;mode)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_ARGS:accounts/cmd/ct600/main.go
+</p><blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;config<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+)<br/>
+<br/>
+const&nbsp;SUBMIT_MODE&nbsp;=&nbsp;"--submit"<br/>
+const&nbsp;LIST_MODE&nbsp;=&nbsp;"--list"<br/>
+<br/>
+<b>func</b>&nbsp;ParseArguments(args&nbsp;[]string)&nbsp;(*Config,&nbsp;string,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mode&nbsp;:=&nbsp;""<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;conf&nbsp;:=&nbsp;MakeBlankConfig()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;f&nbsp;:=&nbsp;range&nbsp;args&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;f&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;LIST_MODE:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fallthrough<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;SUBMIT_MODE:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;mode&nbsp;!=&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;"",&nbsp;fmt.Errorf("cannot&nbsp;specify&nbsp;%s&nbsp;and&nbsp;%s",&nbsp;mode,&nbsp;f)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mode&nbsp;=&nbsp;f<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;default:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;IncludeConfig(conf,&nbsp;f)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;"",&nbsp;fmt.Errorf("failed&nbsp;to&nbsp;read&nbsp;config&nbsp;%s:&nbsp;%v",&nbsp;f,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;mode&nbsp;==&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mode&nbsp;=&nbsp;SUBMIT_MODE&nbsp;//&nbsp;default&nbsp;is&nbsp;submit<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;conf,&nbsp;mode,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_ARGS:accounts/internal/ct600/config/args.go
+</p>Going back to the  <a href='https://assets.publishing.service.gov.uk/media/5b90f59de5274a0bd7d11954/Transaction.pdf'>transaction guide</a>, I can see in section 3.9 that there is a "DATA_REQUEST" command.  This is what I want to use for "--list".  This is not that different from submitting, so I'm going to put it in the same package, but call the function <tt>List</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;conf,&nbsp;mode,&nbsp;err&nbsp;:=&nbsp;config.ParseArguments(os.Args[1:])<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;parsing&nbsp;arguments:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;mode&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;config.SUBMIT_MODE:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;submission.Submit(conf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("submission&nbsp;failed:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;config.LIST_MODE:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;submission.List(conf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("submission&nbsp;failed:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;default:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("there&nbsp;is&nbsp;no&nbsp;handler&nbsp;<b>for</b>&nbsp;mode&nbsp;%s\n",&nbsp;mode)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_LIST:accounts/cmd/ct600/main.go
+</p>Obviously I want to share as much code as possible, so I've duplicated the minimal amount of <tt>submit.go</tt> and called it <tt>list.go</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;submission<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/ct600/config"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/ct600/govtalk"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;List(conf&nbsp;*config.Config)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pollOptions&nbsp;:=&nbsp;&amp;govtalk.EnvelopeOptions{Qualifier:&nbsp;"request",&nbsp;Function:&nbsp;"list",&nbsp;SendCorrelationID:&nbsp;true,&nbsp;IncludeSender:&nbsp;true}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;send,&nbsp;err&nbsp;:=&nbsp;Generate(conf,&nbsp;pollOptions)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;transmit(send)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_LIST:accounts/internal/ct600/submission/list.go
+</p>And introduced an options class to say how I would like the GovTalk message to encode itself:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;govtalk<br/>
+<br/>
+<b>type</b>&nbsp;EnvelopeOptions&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Qualifier&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Function&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;SendCorrelationID&nbsp;bool<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;CorrelationID&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;IncludeSender&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;bool<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;IncludeKeys&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;bool<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;IncludeBody&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;bool<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_LIST:accounts/internal/ct600/govtalk/options.go
+</p>The idea here is that the format of the messages is very, very similar and what we want to do is tweak and configure them to look the way the individual messages need to look.  There are more options here than we are currently using, for the simple reason that I started off down the bunnyhole of trying to implement the <tt>POLL</tt> command before realizing that was for something else.<br/>
+<br/>
+And this leads to lots of "if-then" code like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(gtm&nbsp;*GovTalkMessage)&nbsp;AsXML()&nbsp;any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env&nbsp;:=&nbsp;ElementWithText("EnvelopeVersion",&nbsp;"2.0")<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;corrId&nbsp;*SimpleElement<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;gtm.opts.SendCorrelationID&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;corrId&nbsp;=&nbsp;ElementWithText("CorrelationID",&nbsp;gtm.opts.CorrelationID)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msgDetails&nbsp;:=&nbsp;ElementWithNesting(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"MessageDetails",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Class",&nbsp;"HMRC-CT-CT600"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Qualifier",&nbsp;gtm.opts.Qualifier),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Function",&nbsp;gtm.opts.Function),<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;corrId,<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Transformation",&nbsp;"XML"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("GatewayTest",&nbsp;"1"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;)<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_LIST:accounts/internal/ct600/govtalk/govtalk.go
+</p>And finally, I went back and fixed up the implementation of <tt>submit.go</tt> to specify the appropriate options:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;submission<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/ct600/config"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/ct600/govtalk"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;Submit(conf&nbsp;*config.Config)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;submitOptions&nbsp;:=&nbsp;&amp;govtalk.EnvelopeOptions{Qualifier:&nbsp;"request",&nbsp;Function:&nbsp;"submit",&nbsp;IncludeSender:&nbsp;true,&nbsp;IncludeKeys:&nbsp;true,&nbsp;IncludeBody:&nbsp;true}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;send,&nbsp;err&nbsp;:=&nbsp;Generate(conf,&nbsp;submitOptions)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;transmit(send)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_LIST:accounts/internal/ct600/submission/submit.go
+</p>And then I get output back like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;GovTalkMessage&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;Body&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;StatusReport&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;SenderID/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;StartTimeStamp&gt;&lt;/StartTimeStamp&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;EndTimeStamp&gt;&lt;/EndTimeStamp&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;StatusRecord&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;TimeStamp&gt;08/07/2025 11:41:01&lt;/TimeStamp&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;CorrelationID&gt;ED9FFE0EE5344728998DB2F7662E1046&lt;/CorrelationID&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;TransactionID/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Status&gt;SUBMISSION_ERROR&lt;/Status&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/StatusRecord&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;StatusRecord&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;TimeStamp&gt;08/07/2025 11:39:02&lt;/TimeStamp&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;CorrelationID&gt;48195E6313C647528497B3C92070BF0F&lt;/CorrelationID&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;TransactionID/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Status&gt;SUBMISSION_ERROR&lt;/Status&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/StatusRecord&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/StatusReport&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;/Body&gt;<br/>
+&lt;/GovTalkMessage&gt;<br/>
+</span>
+</blockquote>
+That's the information I want, but it's all a bit ugly, so let's turn it into a normal list.<br/>
+<br/>
+My first thought was to call <tt>Unmarshal</tt>, but it turns out with the way I have encoded my XML, <tt>Unmarshal</tt> cannot figure out how to turn the XML back into <tt>struct</tt>s.  That being the case, I need to look for an alternative.  Digging through the documentation, it seems that there is an <tt>xml.Decoder</tt> class which I can use to scan the XML and analyze it.  It is the work of five minutes (well, closer to half an hour, but you know what I mean!) to produce a list.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;List(conf&nbsp;*config.Config)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pollOptions&nbsp;:=&nbsp;&amp;govtalk.EnvelopeOptions{Qualifier:&nbsp;"request",&nbsp;Function:&nbsp;"list",&nbsp;SendCorrelationID:&nbsp;true,&nbsp;IncludeSender:&nbsp;true}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;send,&nbsp;err&nbsp;:=&nbsp;Generate(conf,&nbsp;pollOptions)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg,&nbsp;err&nbsp;:=&nbsp;transmit(send)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;summary&nbsp;[]*Record<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;decoder&nbsp;:=&nbsp;xml.NewDecoder(bytes.NewReader(msg))<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;r&nbsp;*Record<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;data&nbsp;string<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;tok,&nbsp;err&nbsp;:=&nbsp;decoder.Token();&nbsp;err&nbsp;==&nbsp;nil;&nbsp;tok,&nbsp;err&nbsp;=&nbsp;decoder.Token()&nbsp;{<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;tok&nbsp;:=&nbsp;tok.(type)&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;xml.StartElement:<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;tok.Name.Local&nbsp;==&nbsp;"StatusRecord"&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;=&nbsp;&amp;Record{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;summary&nbsp;=&nbsp;append(summary,&nbsp;r)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;xml.EndElement:<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;tok.Name.Local&nbsp;==&nbsp;"StatusRecord"&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;=&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;r&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;tok.Name.Local&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"TimeStamp":<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("parsing&nbsp;time&nbsp;%s",&nbsp;data)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.time,&nbsp;err&nbsp;=&nbsp;time.Parse("02/01/2006&nbsp;15:04:05",&nbsp;data)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("failed&nbsp;to&nbsp;parse&nbsp;%s&nbsp;as&nbsp;a&nbsp;mm/dd/yyyy&nbsp;hh:mm:ss&nbsp;date",&nbsp;data)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"CorrelationID":<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.corrId&nbsp;=&nbsp;data<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"Status":<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.status&nbsp;=&nbsp;data<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;xml.CharData:<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;data&nbsp;=&nbsp;string(tok)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;default:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%T",&nbsp;tok)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;slices.SortFunc(summary,&nbsp;<b>func</b>(a,&nbsp;b&nbsp;*Record)&nbsp;int&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ct&nbsp;:=&nbsp;a.time.Compare(b.time)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ct&nbsp;!=&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ct<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;strings.Compare(a.corrId,&nbsp;b.corrId)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;})<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;r&nbsp;:=&nbsp;range&nbsp;summary&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;%v&nbsp;%s&nbsp;%s\n",&nbsp;r.time.Format("2006-01-02&nbsp;15:04:05"),&nbsp;r.corrId,&nbsp;r.status)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_NEAT_LIST:accounts/internal/ct600/submission/list.go
+</p>The main loop moves through all the tokens provided by the <tt>decoder</tt>.  At the <tt>StartElement</tt> of a <tt>StatusRecord</tt>, a new record is created and appended to the <tt>summary</tt> list.  Each text element is captured temporarily in the variable <tt>data</tt>.  And then when we reach the <tt>EndElement</tt> of the fields <tt>TimeStamp</tt>, <tt>CorrelationID</tt> and <tt>Status</tt> we transfer that into the record.  When we reach the end of the <tt>StatusRecord</tt> we set the current record pointer, <tt>r</tt>, back to <tt>nil</tt>.<br/>
+<br/>
+Once we have collected all the records into <tt>summary</tt>, we can sort them and then print out all the responses in a list, one per line.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/07/08 18:17:26 have 2025-07-08 17:09:01 42C7C64B260440AB9E4B3C0FE6914888 SUBMISSION_ERROR<br/>
+2025/07/08 18:17:26 have 2025-07-08 17:09:01 44BCEFBC20AB4E9D893A10C734E19337 SUBMISSION_ERROR<br/>
+2025/07/08 18:17:26 have 2025-07-08 17:09:02 C770B3E731EF447AA62EB156EE2D709D SUBMISSION_ERROR<br/>
+2025/07/08 18:17:26 have 2025-07-08 17:11:01 D76E609476344BD4842A535FBDD3D714 SUBMISSION_ERROR<br/>
+</span>
+</blockquote>
+Now that I can see the list clearly, it is obvious that a lot of those submissions are not mine - I wasn't even at my computer at 1709.  I had previously suspected that the (test) credentials that the SDST had given me were not unique to me, but I think this confirms it.  I was going to go through and delete all the submissions, but this now seems a bad idea, since they are other people's.<br/>
+<br/>
+But it does make me realize that I need to capture the <tt>CorrelationID</tt> that is generated in response to my own submissions so that I can see what is going on inside the system - and delete them selectively if I want.<br/>
+<br/>
+I can use what amounts to the same code (only much simpler) in <tt>Submit</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;Submit(conf&nbsp;*config.Config)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;submitOptions&nbsp;:=&nbsp;&amp;govtalk.EnvelopeOptions{Qualifier:&nbsp;"request",&nbsp;Function:&nbsp;"submit",&nbsp;IncludeSender:&nbsp;true,&nbsp;IncludeKeys:&nbsp;true,&nbsp;IncludeBody:&nbsp;true}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;send,&nbsp;err&nbsp;:=&nbsp;Generate(conf,&nbsp;submitOptions)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg,&nbsp;err&nbsp;:=&nbsp;transmit(send)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;decoder&nbsp;:=&nbsp;xml.NewDecoder(bytes.NewReader(msg))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;data&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;tok,&nbsp;err&nbsp;:=&nbsp;decoder.Token();&nbsp;err&nbsp;==&nbsp;nil;&nbsp;tok,&nbsp;err&nbsp;=&nbsp;decoder.Token()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;tok&nbsp;:=&nbsp;tok.(type)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;xml.StartElement:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;xml.EndElement:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;tok.Name.Local&nbsp;==&nbsp;"CorrelationID"&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("CorrelationID:&nbsp;%s\n",&nbsp;data)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;xml.CharData:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;data&nbsp;=&nbsp;string(tok)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CAPTURE_CORRID:accounts/internal/ct600/submission/submit.go
+</p>This now produces:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+CorrelationID: F1349E7293D34B4A92BBA52BC991BCAC<br/>
+</span>
+</blockquote>
+And we can go back to the list and see the following:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/07/08 18:39:02 have 2025-07-08 17:38:45 F1349E7293D34B4A92BBA52BC991BCAC SUBMISSION_ERROR<br/>
+</span>
+</blockquote>
+If I needed any further proof that other people are using the same account, I can see that there are two other submissions just after mine.<br/>
+<br/>
+Also, I can now see that the submission is failing, although I don't receive an error immediately in response to my <tt>submit</tt>; I suspect that is because it is <i>valid</i> but not <i>correct</i>.  The next thing to do is probably to dig in and see what I can get back by using the <tt>CorrelationID</tt> to do a <tt>poll</tt>, but that will have to wait until tomorrow.<br/>
+<h2>Conclusions
+</h2>
+This did not go at all where I was expecting.<br/>
+<br/>
+I can now see a list of submissions, but it's not a list of <b>my</b> submissions, so it isn't really much use to anybody.  I did, however, manage to capture the <tt>CorrelationID</tt> from my submissions, so, although I will have to do more manual work than I had hoped, I can at least make some progress.<br/>
+<br/>
+So, tomorrow I will come back to that and see if my intuition is correct: the submission is failing because it has a valid envelope but there isn't a letter inside.  The moment that the CT introspector opens the envelope, it immediately notices this and complains.<br/>

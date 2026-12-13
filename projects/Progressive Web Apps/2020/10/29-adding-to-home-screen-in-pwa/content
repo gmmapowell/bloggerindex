@@ -1,0 +1,83 @@
+Moving on from "just being a website", there are two things that most Progressive Web Apps want to do: be added to the home screen, and to deliver notifications.<br/>
+<br/>
+These are relatively easy to achieve, but possibly more arcane than I would like, not to mention being inconsistent: the treatment on different platforms is platform- and browser-specific.  It would seem to me that Chrome on Android is the "gold standard" of what's supported, and everything else is either "inadequate", "on the way there" or "unsupported" depending on your perspective.<br/>
+<h1>Tidying up from before
+</h1>
+While everything seemed to work before, it nevertheless remained the case that Chrome felt a bit "picky" about what we'd done.  There are a couple of warnings that tell you that something is up, but not really what.<br/>
+<h2>Scope
+</h2>
+Message: <tt>Site cannot be installed.  No matching service worker detected.</tt><br/>
+<br/>
+The service worker runs in the background and has the ability to 'intercept' requests (see the next section).  But it can be limited in the number of requests that it can intercept by specifying a "scope".  Either way, the scope is constrained by the directory from which the service worker file is loaded.  This is annoying, since it stops you properly arranging your code, but only the service worker file itself needs to be at the top level.<br/>
+<br/>
+I moved <tt>service_worker.js</tt> up to the top level.<br/>
+<h2>Intercepting Requests
+</h2>
+One of the key functions of a PWA is its ability to continue to function even when the device is not connected to the internet (this is also one of the main reasons that support is so much better on mobile devices than desktop devices).<br/>
+<br/>
+In order to make this work, it is necessary to be able to provide all of the resources from local storage rather than from the internet, which means that you need to know where to find them locally.<br/>
+<br/>
+The browser delegates this task to the service worker through the "fetch" mechanism.<br/>
+<br/>
+<tt>fetch</tt> is an event which the service worker must register for.  Registering for events in the service worker is just like doing so in a regular javascript application except that the "magic" variable is not <tt>document</tt> but <tt>self</tt>.  <tt>self</tt> is a global variable in the context of the service worker which resolves to the current instance of type  <a href='https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerGlobalScope'>ServiceWorkerGlobalScope</a>.<br/>
+<br/>
+Thus we have something like this in <tt>service_worker.js</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+self.addEventListener('fetch',&nbsp;
+function(ev)&nbsp;
+{<br/>
+&nbsp;
+...<br/>
+});<br/>
+</span>
+</blockquote>
+Here <tt>ev</tt> is a  <a href='https://developer.mozilla.org/en-US/docs/Web/API/FetchEvent'>FetchEvent</a>.  The key thing that it supports is a <tt>respondWith</tt> method which enables the service worker to return a cached copy of a file.<br/>
+<br/>
+It seems to me that most of this method is "boilerplate" code in that it seems to be there to connect requests from the browser to a builtin "caching" mechanism.  Of course, it also gives you the opportunity to decide that some URIs cannot be cached, or to pull them from another data source - such as a database - but it seems overly reliant on user code rather than allowing more of a "filter" approach.<br/>
+<br/>
+The "cache" is not in fact a single cache but a set of caches.  In order to store the results of a fetch it is necessary to <tt>open</tt> an individual cache, but the matching process - by which we test if we have a cached file - operates across all the caches.<br/>
+<br/>
+The implementation of the <tt>fetch</tt> logic can be found in the git repo with the tag <tt>PWA_BASIC_FETCH</tt>.<br/>
+<h2>Background Color
+</h2>
+For some reason, before you can add to the home screen, you need to set a <tt>background_color</tt>.  This is mentioned in the  <a href='https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Add_to_home_screen'>Mozilla Documentation</a> <br/>
+<h1>Adding to Home Screen
+</h1>
+This feature comes for free on Android the moment you load a PWA that Google Chrome recognizes.  On the desktop however, more work is still required.<br/>
+<br/>
+There is an event on the <tt>window</tt> called <tt>beforeinstallprompt</tt> which is triggered by the browser when all the conditions for being installed locally are met.  In short these are:<br/>
+<ul>
+<li>the manifest can be found and is configured correctly;
+<li>the service worker is installed and has a correctly configured fetch event;
+<li>the app is being served securely (either by HTTPS or from localhost);
+<li>it hasn't already been installed.
+</ul>
+We can now add the appropriate handler in our <tt>start.js</tt> script (because this is on the <tt>window</tt>, we need to do this in the client portion of the browser, not the service worker).<br/>
+<br/>
+This does not immediately add the app to the home screen; rather it needs to provide an affordance - usually a button - to enable the user to do so.  It is a requirement of the specification that the user must actively choose to enable this feature.<br/>
+<br/>
+However, the action to actually <i>add</i> the app to the home screen is triggered by calling a method on the event passed to your <tt>beforeinstallprompt</tt> handler.  Thus we need to squirrel away a copy of this event when we are given it for later usage.<br/>
+<br/>
+Because this is a two-step process (first receive the <tt>beforeinstallprompt</tt> event, then click on a button), we need to make our button initially invisible and then make it visible when the event arrives.  We do this by attaching a CSS class to the button with an initial setting of <tt>display: none</tt> and then specifically overriding the style of the element when the <tt>beforeinstallprompt</tt> event arrives.  (I realize that there are many other ways of doing this; I'm just saying what I chose).<br/>
+<br/>
+This is sufficiently tricky that I've checked it in before moving on - the tag is <tt>PWA_BASIC_BEFORE_INSTALL_PROMPT</tt>.<br/>
+<br/>
+If you refresh, the button should appear.  Note that the system can be a little picky about this, so you may need to hard refresh to get it to happen reliably.<br/>
+<br/>
+Finally, we need to wire up the event handler.  This does three things:<br/>
+<ul>
+<li>makes the button vanish again by setting its display value back to 'none';
+<li>prompts the user to check that they want to add to the home screen;
+<li>if they agree, does any subsidiary processing.
+</ul>
+Note that we don't actually do any subsidiary processing, but the code is there for completeness and reference.<br/>
+<br/>
+In Chrome on a Mac (my environment), once this is complete the browser window "pops out" and becomes its own application.  It is also added to the "Chrome Apps" folder which is then opened in Finder.<br/>
+<br/>
+This is all checked in with the tag <tt>PWA_BASIC_A2HS</tt>.<br/>
+<h2>Removing the App from the Home Screen
+</h2>
+Again, I can't speak for all platforms, but on the Mac it is possible to uninstall the app by selecting the three dots in the right hand corner of the window and choosing "Uninstall …".<br/>
+<br/>
+This is obviously useful - and important - for developing the install flow without reinstalling Chrome.<br/>

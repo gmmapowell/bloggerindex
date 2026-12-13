@@ -1,0 +1,207 @@
+<br/>
+So far, we have written a minimal server and an inadequate client.  But for sure, the client is a long way ahead of the server and we'll only be making changes there that we need in order to make progress on the server side.  So now, we're going to slow down (a bit) and tackle the basic server functionality.  Remember, what I still really want to do is get into the nitty-gritty of testing that this can operate at scale and keep functioning in the face of multiple network problems.  Apologies if I'm still going faster than you want - get back to me in the comments and I'll try and address your concerns.<br/>
+<br/>
+At the end of the last episode, we claimed to have a working client and server, but in reality we have put a JSON transaction onto the wire and alert the server.  Before we can go any further we need to unpack it on the server side.  I was going to "just do this", but it turns out to be trickier than I thought.<br/>
+<h2>The handler code
+</h2>
+We left our handler last time with this code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+//&nbsp;ServeHTTP&nbsp;implements&nbsp;http.Handler.<br/>
+<b>func</b>&nbsp;(r&nbsp;RecordStorage)&nbsp;ServeHTTP(http.ResponseWriter,&nbsp;*http.Request)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("asked&nbsp;to&nbsp;store&nbsp;record")<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>FIRST_CLIENT_SERVER:internal/clienthandler/recordstorage.go
+</p>The <tt>http.Request</tt> is some abstract thing which, given the context, we assume is a <tt>POST</tt> of a transaction as a JSON message.  We need parse the JSON into a "client" transaction.<br/>
+<br/>
+(We should (arguably?) also check things like whether it is a <tt>POST</tt> request, and we should also probably have some kind of session ID - if I don't find I need them before the end of this blog, adding them will be left as an exercise for the reader.  This is true of a lot of validation steps at the moment, but I imagine I will end up checking all the signatures I care about.)<br/>
+<br/>
+On the face of it, it would seem we can read the body of the request using <tt>io.ReadAll</tt> and convert it from JSON into a <tt>Transaction</tt> object using <tt>json.Unmarshal</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+//&nbsp;ServeHTTP&nbsp;implements&nbsp;http.Handler.<br/>
+<b>func</b>&nbsp;(r&nbsp;RecordStorage)&nbsp;ServeHTTP(resp&nbsp;http.ResponseWriter,&nbsp;req&nbsp;*http.Request)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("asked&nbsp;to&nbsp;store&nbsp;record&nbsp;with&nbsp;length&nbsp;%d\n",&nbsp;req.ContentLength)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;body,&nbsp;err&nbsp;:=&nbsp;io.ReadAll(req.Body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;resp.WriteHeader(http.StatusBadRequest)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;json&nbsp;input&nbsp;%s\n",&nbsp;string(body))<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tx&nbsp;=&nbsp;api.Transaction{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;json.Unmarshal(body,&nbsp;&amp;tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;unmarshalling:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;resp.WriteHeader(http.StatusBadRequest)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Have&nbsp;transaction&nbsp;%v\n",&nbsp;tx)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>UNPACK_JSON_1:internal/clienthandler/recordstorage.go
+</p>Sadly this does not work.  There are two problems:  let's tackle the trivial one first.  I assumed that when it came to sending a URL over the wire, the marshaller would automatically transform it back into a string, because that's what we all think URLs are.  But not so much - this is what we see when we dump the body:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{"ContentLink":{"Scheme":"http","Opaque":"","User":null,<br/>
+"Host":"tx.info","Path":"/msg1","RawPath":"","OmitHost":false,<br/>
+"ForceQuery":false,"RawQuery":"","Fragment":"","RawFragment":""},<br/>
+"ContentHash":{},<br/>
+"Signatories":[{"Signer":{"Scheme":"https","Opaque":"","User":null,<br/>
+"Host":"user2.com","Path":"","RawPath":"","OmitHost":false,<br/>
+"ForceQuery":false,"RawQuery":"","Fragment":"","RawFragment":""},<br/>
+"Signature":null},<br/>
+{"Signer":{"Scheme":"https","Opaque":"","User":null,<br/>
+"Host":"user1.com","Path":"/","RawPath":"","OmitHost":false,<br/>
+"ForceQuery":false,"RawQuery":"","Fragment":"","RawFragment":""},<br/>
+"Signature":"oxjfkiItXMa/jME0zSuVwlTjlyAd3ITYxZ/JslmT5o4Aj+cwiSN7tQX7OKBAE+tX4DZ9Qe+yEclwIKJUeCMvjXdQ9zPDBktkC0njdkybjaUbiNXrhLSCWLOz2861lzuNQd92GAoMErwy3bBI9qthhoBG47gMTC/bEzesH33WL+ZenDYQhsyrk0DXlT/BokghGVI9H1XTSpfespOFxOEH7SZMAw1HSBtNFkF5VsE66Je66suirLk3Pb2+ClTjOs4NXwlTGv11a1BZWZA9lKqs4M3rNmzLWJiz8FmGL4XTNpyAS/XNL1o9UOLxK+OnckU+pd4md8fTRTLK0su16I6rwA=="<br/>
+}]}<br/>
+</span>
+</blockquote>
+Now, the <tt>json.Marshal</tt> function can adapt its behaviour based on tags associated with a struct field, but as far as I can see, there isn't one that says "use the <tt>Stringer</tt> interface" (there is a "<tt>,string</tt>", but that says it only works for primitive fields).<br/>
+<br/>
+So, it looks like I need to write my own marshalling (and unmarshalling) code for <tt>Transaction</tt> and <tt>Signatory</tt>.  Fortunately, it's not too hard.  It would seem that you can copy the fields into a <tt>map</tt> and then marshal that:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(tx&nbsp;Transaction)&nbsp;MarshalJSON()&nbsp;([]byte,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;m&nbsp;=&nbsp;make(map[string]any)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m["ContentLink"]&nbsp;=&nbsp;tx.ContentLink.String()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m["ContentHash"]&nbsp;=&nbsp;tx.ContentHash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m["Signatories"]&nbsp;=&nbsp;tx.Signatories<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;json.Marshal(m)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CUSTOM_MARSHAL_URL:internal/api/transaction.go
+</p>Likewise for Signatory:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(sig&nbsp;Signatory)&nbsp;MarshalJSON()&nbsp;([]byte,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;m&nbsp;=&nbsp;make(map[string]any)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m["Signer"]&nbsp;=&nbsp;sig.Signer.String()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m["Signature"]&nbsp;=&nbsp;sig.Signature<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;json.Marshal(m)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CUSTOM_MARSHAL_URL:internal/types/signatory.go
+</p>Of course, that now means that you have one more moving part you need to keep synchronized every time you add a field :-(<br/>
+<br/>
+Now we see the following output from the server when it unpacks the message:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{"ContentHash":{},<br/>
+"ContentLink":"http://tx.info/msg1",<br/>
+"Signatories":[<br/>
+{"Signature":null,"Signer":"https://user2.com"},<br/>
+{"Signature":"E6x5u3lOi6PwiXuDUCPMd4sv87LVxZVCng50MTe/dtIG9e8HuZFS4Z1K11t/VoKR1PtWPyNMLtIQnsd+dYRhnPFOA1HUErH0Xnd2rwS/tX4DHrISYLj9ioyuD4f0kJyGTEZIORm9nnL01vYBWukwZ+2Ghbfvy65ElzCjmhyexCtwGMOCpL3ao3z0WmRY+RHn4XRTZrMyLX0NkX96Mcpz75WRlu+uwxnbUvJnfpeXJYFT5XA1K/8r/iEhq71EGEg4mKQgJcrwVid9rZDeKu1s8HU1hpJ2zDQQGcxpdFdxbgcGPby0vQ/J1VzmEX0OTpqrgL0WF9JnuVBysVx7mrwN0w==","Signer":"https://user1.com/"}<br/>
+]}<br/>
+</span>
+</blockquote>
+The bigger problem is that Unmarshalling just fails:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+Error unmarshalling: json: cannot unmarshal object into Go struct field Transaction.ContentHash of type hash.Hash<br/>
+</span>
+</blockquote>
+Looking back at the JSON we printed out, that would seem to be most likely connected to the fact that <tt>ContentHash</tt> is represented as <tt>{}</tt>.  In all likelihood, we need to do something with that as well in order to marshal it correctly.<br/>
+<br/>
+But, no.  It turns out that I have misunderstood the term <tt>Hash</tt> as used in Go.  A <tt>hash.Hash</tt> is a <i>hasher</i>, not the resultant <i>hash</i>.  In order to get that, I need to call <tt>Sum</tt>, which returns a <tt>[]byte</tt>.  That's what I want to store.<br/>
+<br/>
+But I don't want to declare to all and sundry that it <i>is</i> a <tt>[]byte</tt>, so I'm going to introduce another type in my own space called <tt>Hash</tt>.  This has a ripple effect through the code, but the main thing is that we need to call <tt>Sum</tt> on the hash in <tt>main()</tt> and pass that.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;var hasher maphash.Hash<br/>
+&nbsp;&nbsp;hasher.WriteString("hello, world")<br/>
+&nbsp;&nbsp;h := hasher.Sum(nil)<br/>
+<br/>
+&nbsp;&nbsp;tx, err := api.NewTransaction("http://tx.info/msg1", h)<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTRODUCED_HASH_TYPE:cmd/ledgerclient/main.go
+</p>It's a somewhat complicated and subtle thing, but apart from the "clarity" that you get from renaming a type in this way, there are practical benefits in Go: "methods" can be associated with types, even if the type is, as here, just a slice of bytes.  Because although you could argue that's what it <i>is</i>, the compiler carries around a static type that enables it to understand a "method application" and turn it into a function call with the array of bytes as the method receiver.  I don't understand enough yet to know whether this persists at runtime, or whether this is forgotten in the code and it really is just a "byte slice".<br/>
+<br/>
+Since this is a change on the client side, it automatically propagates to the server and we now see on the that the JSON to be unmarshalled looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{"ContentHash":"/pWORCcEdbM=",<br/>
+"ContentLink":"http://tx.info/msg1",<br/>
+"Signatories":[<br/>
+{"Signature":null,"Signer":"https://user2.com"},<br/>
+{"Signature":"Mizxonkpsi/tGykneTeprJ0LovyxMBDWZ3uF6S4LlLX+Ssy+rhPTfq26ILGhDJiIOlPHNebyoGW3+yFQCYu3NFRNuGwZnAGoFajnBDO7oTf2ctk8GBLypb5Ow8IzkiSNU1LPD8c/ZoUkE1qlx6niQXAbH3UpQ1drvh0Td0JP2ja3RktxFKCz9B36X/Hkj3lBOb0hv+ztCD4LVTbd49RSh4ROoLcBFkaqNXx7OuJGIUEMXwBofbvVSnuzZZV4oc6OP/JIl/MUqRHa+uqIGSSOHiZXZZjJ0OVFJKTUYbu5+lTxmzdX/TxcOx8svkbnnst2w1mxBxVVpmCql3VgD3PIDw==","Signer":"https://user1.com/"}<br/>
+]}<br/>
+</span>
+</blockquote>
+But it still doesn't unmarshal successfully, because those <tt>string</tt>s cannot be automatically unmarshalled back into <tt>url.URL</tt> fields in <tt>Transaction</tt>.  To handle this, we need a custom <tt>UnmarshalJson</tt> method:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(tx&nbsp;*Transaction)&nbsp;UnmarshalJSON(bs&nbsp;[]byte)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;wire&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ContentLink&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ContentHash&nbsp;[]byte<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Signatories&nbsp;[]*types.Signatory<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;:=&nbsp;json.Unmarshal(bs,&nbsp;&amp;wire);&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;url,&nbsp;err&nbsp;:=&nbsp;url.Parse(wire.ContentLink);&nbsp;err&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.ContentLink&nbsp;=&nbsp;url<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.ContentHash&nbsp;=&nbsp;wire.ContentHash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.Signatories&nbsp;=&nbsp;wire.Signatories<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CUSTOM_UNMARSHAL_URL:internal/api/transaction.go
+</p>I was actually surprised how hard this was to do; I was thinking there would be some way to specify that you wanted to intervene in the standard unmarshalling process, but you basically need to rewrite the whole unmarshaller, including specifying the wire type.  So what this does is to declare an anonymous type which has fields with the same names as the ones transmitted on the wire (this is obviously very important) and the types which were marshalled.<br/>
+<br/>
+It then parses the URL <tt>ContentLink</tt> field and assigns it to the <tt>Transaction</tt>, followed by the other two fields which can just be copied.<br/>
+<br/>
+There are a couple of things about Go which I've used here that I didn't know yesterday.  When I was reading one of the books about go, it talked about the form of the <tt>if</tt> statement I've used here and it seemed weird to me although it did describe it as "common in idiomatic Go".  But seeing this in the example I was referencing from StackOverflow today, it made perfect sense, at least as long as you read it correctly.  And, of course, learning to read a new programming language correctly is part of learning a new programming language :-)<br/>
+<br/>
+It allows you to place the assignment of <tt>url</tt> and <tt>err</tt> in a scope which lasts <b>just</b> for the duration of the <tt>if</tt> and <tt>else</tt> blocks (and, presumably, any <tt>else if</tt> blocks).  This means that you can reuse the same name <tt>err</tt> in multiple if statements without conflict, which is something I've been doing up until now that has been annoying me.  Look for that to quietly change off camera as we go along.<br/>
+<br/>
+The other thing is the anonymous type.  I haven't thoroughly understood this yet, but it seems to be that the Go compiler builds up a "real" typename which is some kind of view of the structure of the declaration and can decide to use that as opposed to just going off the declared type name, although often it will choose to say that two types are different just because of the name they have been given.  Anyway, the important point is that you can create an anonymous type here, in a very lightweight way, and then use it as a stepping stone to your real objective.<br/>
+<br/>
+We then obviously have to do the same thing with the <tt>Signatory</tt> struct:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(sig&nbsp;*Signatory)&nbsp;UnmarshalJSON(bs&nbsp;[]byte)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;wire&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Signer&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Signature&nbsp;*Signature<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;:=&nbsp;json.Unmarshal(bs,&nbsp;&amp;wire);&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;url,&nbsp;err&nbsp;:=&nbsp;url.Parse(wire.Signer);&nbsp;err&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sig.Signer&nbsp;=&nbsp;url<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sig.Signature&nbsp;=&nbsp;wire.Signature<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CUSTOM_UNMARSHAL_URL:internal/types/signatory.go
+</p><h2>Reflections
+</h2>
+I am still having some issues with getting used to Go, and in particular the VSCode environment I've chosen to use.<br/>
+<br/>
+One of the general problems of developing client/server applications is that (by definition) you have two binaries that you need to run simultaneously.  This is quite a lot of clicking, and I haven't yet seen a way of reducing it to one click (although believe that such a thing may be possible in VSCode).  When running the client, you run it and then it's done.  But when it comes to debugging the server, you have to remember to stop it and restart it, otherwise your changes have no effect.<br/>
+<br/>
+VSCode does have a warning for this, but I turned it off because it warns you all the time when you are writing code; even when you are changing client code that doesn't affect the running server.  So there isn't a perfect solution (if there is a perfect solution, please let me know?).<br/>
+<br/>
+Hopefully most of these issues will go away in a short while when I start writing and running automated tests instead of testing manually.<br/>

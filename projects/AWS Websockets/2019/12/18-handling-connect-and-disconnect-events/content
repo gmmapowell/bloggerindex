@@ -1,0 +1,121 @@
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/using-api-gateway-with-java.html"><i>Go to the Table of Contents for the Java API Gateway</i></a><br />
+<br />
+As we near our goal of being able to send unsolicited messages to a group of connected websocket listeners, we need to be able to figure out who is <i>in</i>&nbsp;our group.<br />
+<br />
+To be in the group, you obviously have to have connected and not yet have disconnected.&nbsp; You probably should also register an interest in the group, but we will leave that as an exercise for the reader (especially since it feels more application level).<br />
+<br />
+Building on what we did in the last post, we are going to capture <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">$connect</span> and <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">$disconnect</span> events and store the current set of members in an array in an object in Couchbase.<br />
+<br />
+This can all be found under the tag <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">API_GATEWAY_CONNECTING</span>.<br />
+<h3>
+Configuration</h3>
+<div>
+First and foremost, we need to update our configuration to add the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">$connect</span> and <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">$disconnect</span> routes.</div>
+<div>
+<br /></div>
+<div>
+I'm not going to show all the JSON code for the CounterConnect and CounterDisconnect route definitions (which is basically the same as CounterRoute) but there are a couple of points I wanted to make:</div>
+<div>
+<ul>
+<li>It is important to add these new objects to the DependsOn field of the CounterDeployment</li>
+<li>It appears to be necessary to tear down the entire gateway and recreate it</li>
+</ul>
+<div>
+I'm not entirely sure on the latter point, but I tried everything I could think of and nothing worked, but tearing it down and starting again did work.&nbsp; It's possible that there is a way to achieve the same results from the UI, but as far as I could tell everything was being constructed correctly, it just didn't "take".&nbsp; Since I had had a similar problem in defining the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">$default</span> route originally, I suspect that there is a problem updating the "built-in" routes on the API Gateway.&nbsp; It may be connected with the issues around updating deployments with RestApis (you need to change them in some way more than just their dependencies, for instance the logical name) but it seems more insidious than that.</div>
+</div>
+<h3>
+Handling the Routes</h3>
+<div>
+Through my setup, I have intentionally chosen to direct the connection routes to the same lambda and same handler that we have already set up.&nbsp; This is very definitely a choice, but it is a choice driven by a desire to have minimal overlap of similar code (in the next section we will see the consequences of the other choice).</div>
+<div>
+<br /></div>
+<div>
+Before starting to handle these routes, I'm going to do a refactoring.&nbsp; Websocket events have a different "structure" to HTTP events, and I'm going to use this to break up the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">handleIt</span> code in <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">ProcessorRequest</span> into two functions: <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">handleHTTPMethod</span> will handle "regular" HTTP requests and <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">handleWSEvent</span> will handle websocket events.&nbsp; I'm also going to add cases to cover not receiving a context (a 500) and the context not having any of the parameters I expect (a 400).</div>
+<div>
+<br /></div>
+<div>
+The rest of the changes we are going to make are isolated in <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">handleWSEvent</span>.</div>
+<div>
+<br /></div>
+<div>
+First, I have extracted the responder from the call to onText into its own variable, since we will be passing it to each of the three methods.&nbsp; Then I have looked at the context's routeKey variable and decided whether the route is <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">$connect</span>, <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">$default</span> or <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">$disconnect</span> and called <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">open</span>, <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">onText</span> or <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">close</span> as appropriate.</div>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">WSResponder responder = central.responderFor(logger,
+                                            (String) context.get("connectionId"),
+                                            (String)context.get("domainName"),
+                                            (String)context.get("stage"));
+if ("$connect".equals(context.get("routeKey"))) {
+  wsproc.open(responder);
+} else if ("$default".equals(context.get("routeKey"))) {
+  wsproc.onText(responder, body);
+} else if ("$disconnect".equals(context.get("routeKey"))) {
+  wsproc.close(responder);
+}
+</code></pre>
+<div>
+<h3>
+Handler Code</h3>
+</div>
+<div>
+On the handler side, we have quite a bit of complex logic to do.&nbsp; I think in any serious application, this would be hidden in a separate data-management object, itself hidden behind an interface.&nbsp; But because we don't have that whole application, I am just going to put the Couchbase code directly in the handler.</div>
+<div>
+<br /></div>
+<div>
+First off, we acquire a handle to the Couchbase bucket.&nbsp; We do this by implementing the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">WithCouchbase</span> interface we created in the last post and storing the handle passed into it.&nbsp; This is probably the best moment to make the point that, for professional purposes, an asynchronous handle to the bucket is to be preferred to using the synchronous Couchbase client, but that makes the code here significantly more cluttered; if you are using Couchbase professionally, you will know what to do.&nbsp; If you are not, then do not take this as an example of what to do.</div>
+<div>
+<br /></div>
+<div>
+The logic is quite simple but contains two cases: whether the object already exists or not.&nbsp; If the group does not exist, we create a new object with a members array containing the current connection id; if the group does exist, we add the current connection to the existing array and replace the object.</div>
+<div>
+<br /></div>
+<div>
+For simplicity, I have also chosen to ignore error handling, instead just logging the exception.&nbsp; Note that because of concurrency, it is entirely possible for two lambdas to come through here at the same time: if they do, the insert or replace could fail with a write conflict.&nbsp; In the real world this exception would need to be caught and retried.</div>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public void open(WSResponder responder) {
+  try {
+    JsonDocument doc = bucket.get("groups/everybody");
+    JsonArray members;
+    if (doc == null) {
+      members = JsonArray.ja();
+      members.add(responder.connectionName());
+      bucket.insert(JsonDocument.create("groups/everybody",
+                                        JsonObject.jo().put("members", members)));
+    } else {
+      members = doc.content().getArray("members");
+      members.add(responder.connectionName());
+      bucket.replace(doc);
+    }
+  } catch (Throwable t) {
+    logger.log("couchbase error", t);
+  }
+}
+</code></pre>
+<div>
+To handle the logging of the error, I added a new method to <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">ServerLogger</span> to log a message along with an exception.<br />
+<br />
+More importantly, we need some storable representation of the connection name.&nbsp; We delegate this to the <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">WSResponder</span> interface, requiring it to return us a string value that we can store.&nbsp; While we have the <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">connectionId</span> as a string already, that is not quite enough: when we want to send a message to the connection, we also need to know the endpoint name (the domain and the stage) and the region.&nbsp; We can "always" (unless you are going to deploy this application across multiple regions) obtain the region from the environment, so we will just capture the endpoint; we separate it from the connectionId by a colon, since we believe this is not a valid character in either token.<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public String connectionName() {
+  return domainName + "/" + stage + ":" + connId;
+}
+</code></pre>
+The logic for <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">close</span>() is very similar, except that we don't need to consider the case that the object has not been created but we do have some complex juggling because Couchbase does not have a method for removing an object from an array.<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public void close(WSResponder responder) {
+  try {
+    JsonDocument doc = bucket.get("groups/everybody");
+    JsonArray ja = doc.content().getArray("members");
+    JsonArray copyTo = JsonArray.ja();
+    String conn = responder.connectionName();
+    for (int i=0;i&lt;ja.size();i++) {
+      if (!conn.equals(ja.getString(i)))
+        copyTo.add(ja.getString(i));
+    }
+    doc.content().put("members", copyTo);
+    bucket.replace(doc);
+  } catch (Throwable t) {
+    logger.log("couchbase error", t);
+  }
+}
+</code></pre>
+<h3>
+Conclusion</h3>
+We have configured our API Gateway to be able to handle the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">$connect</span>&nbsp;and <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">$disconnnect</span>&nbsp;routes and, in doing so, keep track of a list of everybody currently connected in Couchbase.<br />
+<br />
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/sending-unsolicited-messages.html">Next: Finally Sending Unsolicited Messages</a></div>

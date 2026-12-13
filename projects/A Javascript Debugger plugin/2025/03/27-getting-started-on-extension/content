@@ -1,0 +1,202 @@
+<br/>
+Well, I hope you enjoyed that edition of "Writing Compilers with Gareth".  I know <i>I</i> had fun.<br/>
+<br/>
+But, here we are, on the third day of this project, having spent 12 hours coding (and blogging) and I haven't even so much as looked at the sample Chrome Extension yet, let alone built something that could <i>look</i> like it was a debugger, with side panels and source panes and the like.  So I think it's time we did that.<br/>
+<br/>
+Let's just take the plunge and use the "<a href='https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world'>hello, world</a>" tutorial as the basis to create an extension.<br/>
+<br/>
+<i>At this point, you may be asking yourself, are we <b>just</b> talking about Chrome here?  What about Firefox, Safari or Edge?  What about IE6 or Opera?  Yes, we are <b>just</b> talking about Chrome here.  I use Chrome and I'm not really interested in other browsers.  If you want me to come and investigate how to do something like this for you for some other browser, you can pay me to do that if you want.</i><br/>
+<br/>
+After the somewhat breathless previous episodes, I'm going to slow down a lot now, because this is what I'm investigating, and I really don't know what I'm doing.<br/>
+<h2>Creating a Basic Extension
+</h2>
+An extension needs a directory, so let's create that:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ mkdir plugin<br/>
+</span>
+</blockquote>
+<i>(Note that while Chrome calls these things <b>extensions</b>, I tend to think of them as <b>plugins</b>; my apologies if me conflating these terms is confusing.)</i><br/>
+<br/>
+With every extension, it seems that you need to start with a manifest, called <tt>manifest.json</tt>.  I'm not sure how much of what they show me is required, so let's start with nothing and build up from there until something loads:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+}<br/>
+</span>
+</blockquote>
+In my "Testing" version of Chrome (the same one I'm running the Till app in), I choose "Extensions &gt; Manage Extensions" from the Kabob Menu, and then turn on the "Developer Mode" toggle.  There is now an option to "Load Unpacked" extensions, so I click that, and then navigate to the <tt>cdp-till</tt> directory, click on <tt>plugin</tt> and then click <tt>Select</tt>.<br/>
+<br/>
+It tells me I don't have <tt>manifest_version</tt> - which must be either 2 or 3.  OK, let's go with 3.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"manifest_version": 3<br/>
+}<br/>
+</span>
+</blockquote>
+Apparently <tt>name</tt> is also required.  It's cool that the loader offers "Retry" as an option, because that is going to save me a lot of time.  Probably not as much as telling me <b>all</b> the things I'm missing in one go, but I can understand why.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"manifest_version": 3,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"name": "Till Debugger"<br/>
+}<br/>
+</span>
+</blockquote>
+<tt>Version</tt> - a dotted version number - is also required.  I went to Ubuntu-style date versions a long time ago, and that appears to be valid, even encouraged (four segments are allowed), so:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"manifest_version": 3,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"name": "Till Debugger",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"version": "2025.03.19"<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_MINIMAL_EXTENSION:cdp-till/plugin/manifest.json
+</p>And that is acceptable.  We have a Till Debugger Extension!  Wow.<br/>
+<br/>
+<img border='0' src='https://gmmapowell.com/blog-images/cdp/extension-info.jpg' /><br/>
+<br/>
+There is an option to "pin" this to the extension bar, so I'll do that.  If it becomes unpinned (because I reinstall it or whatever), I will keep on pinning it back.<br/>
+<h2>A SidePanel
+</h2>
+I believe I want a "sidePanel" to open when I click on the extension.  It's my understanding that this is the name that Chrome gives to the kind of sub-window that the developer tools open in.  Looking through the documentation, this is described  <a href='https://developer.chrome.com/docs/extensions/reference/api/sidePanel'>here</a>, and I will now pick up on that.<br/>
+<br/>
+It says I need a <tt>sidePanel</tt> permission and it would seem that is declared in the <tt>manifest.json</tt>, so let's add that and refresh.<br/>
+<br/>
+When I try refreshing, and even pressing <tt>Update</tt>, the <tt>Details</tt> pane on my extension continues to say it doesn't need any special permissions.  Maybe this isn't a "special" permission?  Well, I'm going to uninstall and reinstall and see what happens.<br/>
+<br/>
+OK, it still doesn't say anything about permissions, so let's move on.<br/>
+<br/>
+There is apparently a separate block in the manifest for configuring the <tt>side_panel</tt>, so let's do that.  It requires you to specify a default html page, so I'll do that as well.  Now when I reload it, I can click on the pinned icon, and there is an option to "open side panel".  I click on that and ... the side panel opens.  Excellent.<br/>
+<br/>
+The manifest now looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"manifest_version": 3,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"name": "Till Debugger",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"version": "2025.03.19",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"permissions": ["sidePanel"],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"side_panel": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"default_path": "sidepanel.html"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SIDEPANEL:cdp-till/plugin/manifest.json
+</p>and I have this in the sidepanel.html:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;<b>!DOCTYPE</b>&nbsp;html&gt;<br/>
+&lt;<b>html</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>head</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>title</b>&gt;Till Debugger Panel&lt;<b>/title</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>/head</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>body</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>h1</b>&gt;Till Debugger&lt;<b>/h1</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>p</b>&gt;This is the panel for displaying everything&lt;<b>/p</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>/body</b>&gt;<br/>
+&lt;<b>/html</b>&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SIDEPANEL:cdp-till/plugin/sidepanel.html
+</p>I would like the panel to appear at the bottom, but that doesn't seem to be possible.  It's possible that I need something that <i>isn't</i> a side panel, but if so, I'm not sure what.  I'm going to press on for now.<br/>
+<br/>
+It seems to me that I would feel happier if my html file were buried a little, say under an <tt>html</tt> folder.  Is that possible?  Yes, that's possible, so I'll do that.<br/>
+<br/>
+It would be good if the side panel opened when I clicked on the extension button.  There's an example of how to do that in the tutorial, so let's do that now.<br/>
+<br/>
+This appears to require the <tt>action</tt> key in the manifest.  I've seen this quite a bit when looking at Chrome extensions, but I haven't quite figured out exactly what it means.  It seems to have a lot of options.  Maybe it is just "what does clicking the button do?"<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"manifest_version": 3,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"name": "Till Debugger",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"version": "2025.03.19",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"permissions": ["sidePanel"],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"side_panel": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"default_path": "html/sidepanel.html"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"action": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"default_title": "Click to open debugger"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"background": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"service_worker": "js/service-worker.js"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_OPEN_PANEL_BUTTON:cdp-till/plugin/manifest.json
+</p>Separately, it specifies that we want to run a script in the background.  This appears to be a key part of the infrastructure for Chrome Extensions.  You can do things in this "worker" thread that you can't do elsewhere.  It would seem if you specify this script in the manifest, then it is just "run" when your extension starts up.  This gives us somewhere to add the code that says "open side panel on click":<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+// Allows users to open the side panel by clicking on the action toolbar icon<br/>
+chrome.sidePanel<br/>
+&nbsp;&nbsp;.setPanelBehavior({ openPanelOnActionClick: true })<br/>
+&nbsp;&nbsp;.catch((error) =&gt; console.error(error));<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_OPEN_PANEL_BUTTON:cdp-till/plugin/js/service-worker.js
+</p>And that just works.  I click on my extension button and the side panel opens.  Cool.  I feel we're getting somewhere.<br/>
+<h2>Fetching Files from the Server
+</h2>
+What I want to do first is to be able to show the source code in this side panel.  How to do that?  It feels like the first thing is to <i>fetch</i> the source code.  So can I ask the server for the source code for <tt>cafe.till</tt>?  It would seem that I can use the <tt>fetch</tt> operation to obtain the source code.  Of course, I would need to provide a Go handler to offer the source code, so for now, I'll just fetch the JSON.  We'll need that sooner or later anyway.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+chrome.sidePanel<br/>
+&nbsp;&nbsp;.setPanelBehavior({ openPanelOnActionClick: true })<br/>
+&nbsp;&nbsp;.catch((error) =&gt; console.error(error));<br/>
+<span style='background-color: aquamarine'>
+fetch("http://localhost:1399/till-code").then(resp =&gt; {<br/>
+</span>&nbsp;&nbsp;console.log(resp.status, resp.statusText);<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_PLUGIN_FETCH:cdp-till/plugin/js/service-worker.js
+</p>It seems that I need the permission <tt>webRequest</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"manifest_version": 3,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"name": "Till Debugger",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"version": "2025.03.19",<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;"permissions": ["sidePanel", "webRequest"],<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;"side_panel": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"default_path": "html/sidepanel.html"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"action": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"default_title": "Click to open debugger"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"background": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"service_worker": "js/service-worker.js"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_PLUGIN_FETCH:cdp-till/plugin/manifest.json
+</p>It also seems that I need the server to conform to CORS:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(r&nbsp;*RepoHandler)&nbsp;ServeHTTP(resp&nbsp;http.ResponseWriter,&nbsp;req&nbsp;*http.Request)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs&nbsp;:=&nbsp;r.repo.Json()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resp.Header().Set("Content-Type",&nbsp;r.mediatype)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resp.Header().Set("Content-Length",&nbsp;fmt.Sprintf("%d",&nbsp;len(bs)))<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;resp.Header().Set("Access-Control-Allow-Origin",&nbsp;"*")<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;resp.Write(bs)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_PLUGIN_FETCH:cdp-till/internal/web/handlers.go
+</p>But when I've done that, it does work.<br/>
+<br/>
+I wasn't quite sure what would happen with <tt>console.log</tt> in this context and, indeed, it doesn't come out on "the" console.  But in the extension box on the extensions page, there is now an opportunity to <tt>Inspect views</tt> that wasn't there before.  Clicking on that allows me to see "my" console view.  And I have a <tt>200 OK</tt>, indicating that my fetch worked.  Excellent.<br/>
+<br/>
+<img border='0' src='https://gmmapowell.com/blog-images/cdp/inspect-views.jpg' /><br/>
+<h2>Conclusion
+</h2>
+Well, I think that wraps up "getting started" on the extension.  I think from here, I'm going to be actually <i>building</i> a debugger extension, so while there's still <i>everything</i> to learn, I am happy to leave this here and move on.<br/>

@@ -1,0 +1,618 @@
+<br/>
+What we want to do now is just "store the transaction", but I'm afraid it's not quite as simple as that.<br/>
+<br/>
+Right now, at the end of transaction resolution, we just return a dummy <tt>StoredTransaction</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;complete&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;records.StoredTransaction{},&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_PENDING_TXS_BY_ID:internal/clienthandler/resolver.go
+</p>This needs to have the relevant fields filled in, and then (in <tt>recordstorage.go</tt>) we need to store it persistently.<br/>
+<h2>Filling out the StoredTransaction
+</h2>
+We can easily write a test that checks that the stored transaction has all the same fields as the resolved transaction:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestTheReturnedTxHasAllTheFields(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;setup()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx1&nbsp;:=&nbsp;maketx("https://test.com/msg1",&nbsp;"hash",&nbsp;"https://user1.com/",&nbsp;true,&nbsp;"https://user2.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r.ResolveTx(tx1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx2&nbsp;:=&nbsp;maketx("https://test.com/msg1",&nbsp;"hash",&nbsp;"https://user1.com/",&nbsp;"https://user2.com/",&nbsp;true)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx,&nbsp;_&nbsp;:=&nbsp;r.ResolveTx(tx2)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("a&nbsp;stored&nbsp;transaction&nbsp;was&nbsp;not&nbsp;returned&nbsp;after&nbsp;both&nbsp;parties&nbsp;had&nbsp;submitted&nbsp;a&nbsp;signed&nbsp;copy")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx.ContentLink&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;transaction&nbsp;did&nbsp;not&nbsp;have&nbsp;the&nbsp;ContentLink")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;*stx.ContentLink&nbsp;!=&nbsp;*tx1.ContentLink&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;transaction&nbsp;ContentLink&nbsp;did&nbsp;not&nbsp;match")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(stx.ContentHash,&nbsp;tx1.ContentHash)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;transaction&nbsp;ContentHash&nbsp;did&nbsp;not&nbsp;match")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(stx.Signatories)&nbsp;!=&nbsp;len(tx1.Signatories)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;transaction&nbsp;did&nbsp;not&nbsp;have&nbsp;the&nbsp;correct&nbsp;number&nbsp;of&nbsp;signatories&nbsp;(%d&nbsp;not&nbsp;%d)",&nbsp;len(stx.Signatories),&nbsp;len(tx1.Signatories))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;checkSignature(t,&nbsp;0,&nbsp;stx.Signatories,&nbsp;tx1.Signatories)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;checkSignature(t,&nbsp;1,&nbsp;stx.Signatories,&nbsp;tx2.Signatories)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORED_TX_INITIALIZED_TEST:internal/clienthandler/resolver_test.go
+</p>Delegating the task of checking individual signatures to <tt>checkSignature</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;checkSignature(t&nbsp;*testing.T,&nbsp;which&nbsp;int,&nbsp;blockA&nbsp;[]*types.Signatory,&nbsp;blockB&nbsp;[]*types.Signatory)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sigA&nbsp;:=&nbsp;blockA[which]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sigB&nbsp;:=&nbsp;blockB[which]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;sigA.Signer.String()&nbsp;!=&nbsp;sigB.Signer.String()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Signer&nbsp;<b>for</b>&nbsp;%d&nbsp;did&nbsp;not&nbsp;match:&nbsp;%s&nbsp;not&nbsp;%s",&nbsp;which,&nbsp;sigA.Signer.String(),&nbsp;sigB.Signer.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(*sigA.Signature,&nbsp;*sigB.Signature)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Signature&nbsp;<b>for</b>&nbsp;%d&nbsp;did&nbsp;not&nbsp;match:&nbsp;%x&nbsp;not&nbsp;%x",&nbsp;which,&nbsp;sigA.Signature,&nbsp;sigB.Signature)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORED_TX_INITIALIZED_TEST:internal/clienthandler/resolver_test.go
+</p>And, as always with such tests, it fails <i>precisely because</i> we know we haven't written the code yet.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+=== RUN   TestTheReturnedTxHasAllTheFields<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver_test.go:89: the stored transaction did not have the ContentLink<br/>
+--- FAIL: TestTheReturnedTxHasAllTheFields (0.33s)<br/>
+</span>
+</blockquote>
+Let's fix that.  First off, we can replace the current "just build one" code with a call to a pseudo-copy-constructor, which we will call <tt>CreateStoredTransaction</tt> and pass it the resolved transaction:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;complete&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;records.CreateStoredTransaction(curr),&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CREATING_STORED_TX:internal/clienthandler/resolver.go
+</p>and implement that over in <tt>records.StoredTransaction</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;StoredTransaction&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;TxID&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;types.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;WhenReceived&nbsp;types.Timestamp<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ContentLink&nbsp;&nbsp;*url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ContentHash&nbsp;&nbsp;types.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Signatories&nbsp;&nbsp;[]*types.Signatory<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;NodeSig&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*types.Signature<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;CreateStoredTransaction(tx&nbsp;*api.Transaction)&nbsp;*StoredTransaction&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;copyLink&nbsp;:=&nbsp;*tx.ContentLink<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;StoredTransaction{ContentLink:&nbsp;&amp;copyLink,&nbsp;ContentHash:&nbsp;bytes.Clone(tx.ContentHash),&nbsp;Signatories:&nbsp;make([]*types.Signatory,&nbsp;len(tx.Signatories))}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;v&nbsp;:=&nbsp;range&nbsp;tx.Signatories&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copySigner&nbsp;:=&nbsp;*v.Signer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copySig&nbsp;:=&nbsp;types.Signature(bytes.Clone(*v.Signature))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;signatory&nbsp;:=&nbsp;types.Signatory{Signer:&nbsp;&amp;copySigner,&nbsp;Signature:&nbsp;&amp;copySig}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret.Signatories[i]&nbsp;=&nbsp;&amp;signatory<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CREATING_STORED_TX:internal/records/storedtransaction.go
+</p>(the alert among you will notice that the members of <tt>StoredTransaction</tt> have changed subtly since I first presented it).<br/>
+<br/>
+This is enough to make our current test pass:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+=== RUN   TestTheReturnedTxHasAllTheFields<br/>
+--- PASS: TestTheReturnedTxHasAllTheFields (0.14s)<br/>
+</span>
+</blockquote>
+So far, so good.  But looking at the definition of <tt>StoredTransaction</tt>, it's clear that we have three fields we still haven't initialized.  These are different in character to the fields above, because they are not copied from the resolved transaction.  At first glance, it might seem like <tt>TxID</tt> is our old friend <tt>Transaction.ID()</tt>, but this actually isn't the case: that was used to match up partial transactions, and deliberately did not include the signatures (only one of which would usually be present).  When we store the ID for all time, we want to include the signatures in our hash so that they can never be changed.  The hash also wants to include the timestamp "when we received the message" or, more accurately, "when we created this <tt>StoredTransaction</tt>".  Finally, we want the node itself to sign off on the whole thing and store its signature at the bottom.  Specifically, it is going to sign the <tt>TxID</tt> hash.  So the chain of custody is: all of the fields except <tt>TxID</tt> and <tt>NodeSig</tt> are included in the hash <tt>TxID</tt>.  That is then signed and the signature is stored in <tt>NodeSig</tt>.  Nothing can be changed without having the private signing key for this node.<br/>
+<br/>
+How do we do this, and how do we test it?  Time is one of those annoying things that changes all the time (pun may not have been intended), but we have to get it from somewhere.  If we provide a <tt>Clock</tt> interface, during testing we can use a  <a href='https://en.wikipedia.org/wiki/Test_double'>test double</a>, and then in the "live" environment we can use a trivial implementation which calls through to the real time clock.  As with most things of this ilk, I almost deny that it is possible to test this, since its whole existence is predicated on the fact that you can't test without it.  So I'm just going to write it and present it:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;helpers<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"time"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/types"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Clock&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Time()&nbsp;types.Timestamp<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;ClockDouble&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Times&nbsp;[]types.Timestamp<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;next&nbsp;&nbsp;int<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ClockDoubleIsoTimes(isoTimes&nbsp;...string)&nbsp;ClockDouble&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ts&nbsp;:=&nbsp;make([]types.Timestamp,&nbsp;len(isoTimes))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;s&nbsp;:=&nbsp;range&nbsp;isoTimes&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ts[i],&nbsp;_&nbsp;=&nbsp;types.ParseTimestamp(s)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ClockDouble{Times:&nbsp;ts,&nbsp;next:&nbsp;0}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ClockDoubleSameDay(isoDate&nbsp;string,&nbsp;times&nbsp;...string)&nbsp;ClockDouble&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ts&nbsp;:=&nbsp;make([]types.Timestamp,&nbsp;len(times))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;s&nbsp;:=&nbsp;range&nbsp;times&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ts[i],&nbsp;_&nbsp;=&nbsp;types.ParseTimestamp(isoDate&nbsp;+&nbsp;"_"&nbsp;+&nbsp;s)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ClockDouble{Times:&nbsp;ts,&nbsp;next:&nbsp;0}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ClockDoubleSameMinute(isoDateHM&nbsp;string,&nbsp;seconds&nbsp;...string)&nbsp;ClockDouble&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ts&nbsp;:=&nbsp;make([]types.Timestamp,&nbsp;len(seconds))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;s&nbsp;:=&nbsp;range&nbsp;seconds&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ts[i],&nbsp;_&nbsp;=&nbsp;types.ParseTimestamp(isoDateHM&nbsp;+&nbsp;":"&nbsp;+&nbsp;s)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ClockDouble{Times:&nbsp;ts,&nbsp;next:&nbsp;0}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(clock&nbsp;*ClockDouble)&nbsp;Time()&nbsp;types.Timestamp&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;clock.next&nbsp;&gt;&nbsp;len(clock.Times)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("more</b>&nbsp;timestamps&nbsp;requested&nbsp;than&nbsp;provided")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;:=&nbsp;clock.Times[clock.next]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock.next++<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;r<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;ClockLive&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(clock&nbsp;*ClockLive)&nbsp;Time()&nbsp;types.Timestamp&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gotime&nbsp;:=&nbsp;time.Now().UnixMilli()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("%d",&nbsp;gotime)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;types.Timestamp(gotime)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CLOCK_DOUBLE:internal/helpers/clock.go
+</p>The three constructors for the double give us flexibility in how we write our tests, especially since we are going to generally be working with times in and around the same second.  Quite a bit of the work here has been delegated to the <tt>TimeStamp</tt> type:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;types<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"time"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Timestamp&nbsp;int64<br/>
+<br/>
+const&nbsp;IsoFormat&nbsp;=&nbsp;"2006-01-02_15:04:05.999"<br/>
+<br/>
+<b>func</b>&nbsp;ParseTimestamp(iso&nbsp;string)&nbsp;(Timestamp,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ts,&nbsp;err&nbsp;:=&nbsp;time.Parse(IsoFormat,&nbsp;iso)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;Timestamp(0),&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;Timestamp(ts.UnixMilli()),&nbsp;nil<br/>
+<br/>
+}<br/>
+<b>func</b>&nbsp;(ts&nbsp;Timestamp)&nbsp;IsoTime()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;time.UnixMilli(int64(ts)).Format(IsoFormat)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CLOCK_DOUBLE:internal/types/timestamp.go
+</p>We are now in a position to write another test to drive the setting of the time the message was "received":<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestTheReturnedTxHasATimestamp(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;setup()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;:=&nbsp;helpers.ClockDoubleIsoTimes("2024-12-25_03:00:00.121")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx1&nbsp;:=&nbsp;maketx("https://test.com/msg1",&nbsp;"hash",&nbsp;"https://user1.com/",&nbsp;true,&nbsp;"https://user2.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r.ResolveTx(tx1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx2&nbsp;:=&nbsp;maketx("https://test.com/msg1",&nbsp;"hash",&nbsp;"https://user1.com/",&nbsp;"https://user2.com/",&nbsp;true)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx,&nbsp;_&nbsp;:=&nbsp;r.ResolveTx(tx2)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("a&nbsp;stored&nbsp;transaction&nbsp;was&nbsp;not&nbsp;returned&nbsp;after&nbsp;both&nbsp;parties&nbsp;had&nbsp;submitted&nbsp;a&nbsp;signed&nbsp;copy")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx.WhenReceived&nbsp;!=&nbsp;clock.Times[0]&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;transaction&nbsp;was&nbsp;received&nbsp;at&nbsp;%s&nbsp;not&nbsp;%s",&nbsp;stx.WhenReceived.IsoTime(),&nbsp;clock.Times[0].IsoTime())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>RESOLVED_TX_TIMESTAMP_TEST:internal/clienthandler/resolver_test.go
+</p>This creates one of our <tt>ClockDouble</tt> instances and then checks at the end that the <tt>WhenReceived</tt> field has the first such timestamp.  It doesn't, of course.<br/>
+<br/>
+Making this work is a "one-line change" plus a whole bunch of plumbing to get the <tt>Clock</tt> where it needs to be, both for this test and for the live case (in <tt>cmd/chainledger</tt>).  Take a deep breath and ...<br/>
+<br/>
+The "one-line change" (<tt>WhenReceived</tt> is initialized in the creation of <tt>StoredTransaction</tt>):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;CreateStoredTransaction(clock&nbsp;helpers.Clock,&nbsp;tx&nbsp;*api.Transaction)&nbsp;*StoredTransaction&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;copyLink&nbsp;:=&nbsp;*tx.ContentLink<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;StoredTransaction{WhenReceived:&nbsp;clock.Time(),&nbsp;ContentLink:&nbsp;&amp;copyLink,&nbsp;ContentHash:&nbsp;bytes.Clone(tx.ContentHash),&nbsp;Signatories:&nbsp;make([]*types.Signatory,&nbsp;len(tx.Signatories))}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;v&nbsp;:=&nbsp;range&nbsp;tx.Signatories&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copySigner&nbsp;:=&nbsp;*v.Signer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copySig&nbsp;:=&nbsp;types.Signature(bytes.Clone(*v.Signature))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;signatory&nbsp;:=&nbsp;types.Signatory{Signer:&nbsp;&amp;copySigner,&nbsp;Signature:&nbsp;&amp;copySig}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret.Signatories[i]&nbsp;=&nbsp;&amp;signatory<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_TX_TIMESTAMP:internal/records/storedtransaction.go
+</p>This requires a <tt>clock</tt> to be passed in from the resolver:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;complete&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;records.CreateStoredTransaction(r.clock,&nbsp;curr),&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+In turn, this needs a clock to be defined in the struct and passed to its constructor, <tt>NewResolver</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;TxResolver&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;helpers.Clock<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;store&nbsp;storage.PendingStorage<br/>
+}<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewResolver(clock&nbsp;helpers.Clock,&nbsp;store&nbsp;storage.PendingStorage)&nbsp;Resolver&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;TxResolver{clock:&nbsp;clock,&nbsp;store:&nbsp;store}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_TX_TIMESTAMP:internal/clienthandler/resolver.go
+</p>Since <tt>NewResolver</tt> is called from the <tt>setup</tt> method in the <tt>resolver</tt> tests, that also needs a <tt>Clock</tt> passed in, and then all the tests need to pass that.  Some of them can just pass "nil" without difficulty and are not shown, but there are three (the ones where the transaction resolves) which now need a timestamp.  They are all much the same, but here is the one for the test we are just writing:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestTheReturnedTxHasATimestamp(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;:=&nbsp;helpers.ClockDoubleIsoTimes("2024-12-25_03:00:00.121")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;setup(&amp;clock)<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_TX_TIMESTAMP:internal/clienthandler/resolver_test.go
+</p>And, finally, the <tt>chainledger/main.go</tt> file needs to pass in a <tt>Clock</tt>, but it wants to pass in the "real thing": an instance of <tt>ClockLive</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("starting&nbsp;chainledger")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pending&nbsp;:=&nbsp;storage.NewMemoryPendingStorage()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver&nbsp;:=&nbsp;clienthandler.NewResolver(&amp;helpers.ClockLive{},&nbsp;pending)<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_TX_TIMESTAMP:cmd/chainledger/main.go
+</p>And, with that, we can rerun the tests and they all pass:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+=== RUN   TestTheReturnedTxHasATimestamp<br/>
+--- PASS: TestTheReturnedTxHasATimestamp (0.23s)<br/>
+</span>
+</blockquote>
+<h2>Hashing and Signing
+</h2>
+Time to move on to those last two fields.  We need to create a hash of everything we have so far and store that in <tt>TxID</tt>, and then sign that with our (as yet non-existent) node-specific private key and store that in the <tt>NodeSig</tt> field.  Then we'll be ready to actually store the transaction.<br/>
+<br/>
+As I commented with <tt>Transaction.ID()</tt>, it's hard to accurately test a hashing function; you are generally just asserting something you don't understand or know.  So this time, I'm not going to bother for now.  If I later realize the error of my ways, I'll write a "regression test" that checks that I'm protected against whatever went wrong in the future.  I will, however, test that there is <b>something</b> in TxID at the same time as testing that there is a timestamp:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestTheReturnedTxHasATimestamp(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;:=&nbsp;helpers.ClockDoubleIsoTimes("2024-12-25_03:00:00.121")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;setup(&amp;clock)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx1&nbsp;:=&nbsp;maketx("https://test.com/msg1",&nbsp;"hash",&nbsp;"https://user1.com/",&nbsp;true,&nbsp;"https://user2.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r.ResolveTx(tx1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx2&nbsp;:=&nbsp;maketx("https://test.com/msg1",&nbsp;"hash",&nbsp;"https://user1.com/",&nbsp;"https://user2.com/",&nbsp;true)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx,&nbsp;_&nbsp;:=&nbsp;r.ResolveTx(tx2)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("a&nbsp;stored&nbsp;transaction&nbsp;was&nbsp;not&nbsp;returned&nbsp;after&nbsp;both&nbsp;parties&nbsp;had&nbsp;submitted&nbsp;a&nbsp;signed&nbsp;copy")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx.WhenReceived&nbsp;!=&nbsp;clock.Times[0]&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;transaction&nbsp;was&nbsp;received&nbsp;at&nbsp;%s&nbsp;not&nbsp;%s",&nbsp;stx.WhenReceived.IsoTime(),&nbsp;clock.Times[0].IsoTime())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx.TxID&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;transaction&nbsp;did&nbsp;not&nbsp;have&nbsp;a&nbsp;TxID")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HASH_STORED_TX:internal/clienthandler/resolver_test.go
+</p>Again, this will fail until we store something there.  In the create function I have mixed the hashing code in with the copying code for simplicity.  If you prefer to go the other way, it would obviously be possible to duplicate the traversal logic and separate the hashing into its own step:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;CreateStoredTransaction(clock&nbsp;helpers.Clock,&nbsp;tx&nbsp;*api.Transaction)&nbsp;*StoredTransaction&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;copyLink&nbsp;:=&nbsp;*tx.ContentLink<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;StoredTransaction{WhenReceived:&nbsp;clock.Time(),&nbsp;ContentLink:&nbsp;&amp;copyLink,&nbsp;ContentHash:&nbsp;bytes.Clone(tx.ContentHash),&nbsp;Signatories:&nbsp;make([]*types.Signatory,&nbsp;len(tx.Signatories))}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;sha512.New()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;binary.Write(hasher,&nbsp;binary.LittleEndian,&nbsp;ret.WhenReceived)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte(ret.ContentLink.String()))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte("\n"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(tx.ContentHash)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;v&nbsp;:=&nbsp;range&nbsp;tx.Signatories&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copySigner&nbsp;:=&nbsp;*v.Signer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte(copySigner.String()))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte("\n"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copySig&nbsp;:=&nbsp;types.Signature(bytes.Clone(*v.Signature))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(copySig)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;signatory&nbsp;:=&nbsp;types.Signatory{Signer:&nbsp;&amp;copySigner,&nbsp;Signature:&nbsp;&amp;copySig}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret.Signatories[i]&nbsp;=&nbsp;&amp;signatory<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.TxID&nbsp;=&nbsp;hasher.Sum(nil)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HASH_STORED_TX:internal/records/storedtransaction.go
+</p>We have already seen how easy it is to sign things in Go.  With signatures, we can at least write a test that the signature is correct.  Because the resolver isn't actually necessary to call <tt>CreateStoredTransaction</tt>, I'm not going to use it in this test, but I'm still going to put it in <tt>resolver_test.go</tt> because I want to take advantage of the scaffolding that is there.  The test starts like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestTheReturnedTxIsSigned(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;:=&nbsp;helpers.ClockDoubleIsoTimes("2024-12-25_03:00:00.121")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;setup(&amp;clock)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx&nbsp;:=&nbsp;maketx("https://test.com/msg1",&nbsp;"hash",&nbsp;"https://user1.com/",&nbsp;true,&nbsp;"https://user2.com/",&nbsp;true)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx&nbsp;:=&nbsp;records.CreateStoredTransaction(&amp;clock,&nbsp;tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx.NodeSig&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;transaction&nbsp;was&nbsp;not&nbsp;signed")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>TEST_TX_SIGNED:internal/clienthandler/resolver_test.go
+</p>and, of course (say it with me), that fails.  The transaction was not signed.<br/>
+<br/>
+Superficially, the signing code looks fairly simple, but there are a few catches:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;CreateStoredTransaction(clock&nbsp;helpers.Clock,&nbsp;nodeKey&nbsp;*rsa.PrivateKey,&nbsp;tx&nbsp;*api.Transaction)&nbsp;(*StoredTransaction,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;copyLink&nbsp;:=&nbsp;*tx.ContentLink<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;StoredTransaction{WhenReceived:&nbsp;clock.Time(),&nbsp;ContentLink:&nbsp;&amp;copyLink,&nbsp;ContentHash:&nbsp;bytes.Clone(tx.ContentHash),&nbsp;Signatories:&nbsp;make([]*types.Signatory,&nbsp;len(tx.Signatories))}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;sha512.New()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;binary.Write(hasher,&nbsp;binary.LittleEndian,&nbsp;ret.WhenReceived)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte(ret.ContentLink.String()))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte("\n"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(tx.ContentHash)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;v&nbsp;:=&nbsp;range&nbsp;tx.Signatories&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copySigner&nbsp;:=&nbsp;*v.Signer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte(copySigner.String()))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte("\n"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copySig&nbsp;:=&nbsp;types.Signature(bytes.Clone(*v.Signature))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(copySig)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;signatory&nbsp;:=&nbsp;types.Signatory{Signer:&nbsp;&amp;copySigner,&nbsp;Signature:&nbsp;&amp;copySig}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret.Signatories[i]&nbsp;=&nbsp;&amp;signatory<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.TxID&nbsp;=&nbsp;hasher.Sum(nil)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sig,&nbsp;err&nbsp;:=&nbsp;rsa.SignPSS(rand.Reader,&nbsp;nodeKey,&nbsp;crypto.SHA512,&nbsp;ret.TxID,&nbsp;nil)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sig1&nbsp;:=&nbsp;types.Signature(sig)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.NodeSig&nbsp;=&nbsp;&amp;sig1<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>SIGN_STORED_TX:internal/records/storedtransaction.go
+</p>First off, because signing can fail, we need to return an error, which changes the signature and will have repercussions.  At the same time, we need to pass in a private key, so that changes the signature as well.  So, we need to go everywhere this method is called and make the relevant changes ...<br/>
+<br/>
+First, we need to update the test we just wrote:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestTheReturnedTxIsSigned(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;:=&nbsp;helpers.ClockDoubleIsoTimes("2024-12-25_03:00:00.121")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;setup(&amp;clock)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx&nbsp;:=&nbsp;maketx("https://test.com/msg1",&nbsp;"hash",&nbsp;"https://user1.com/",&nbsp;true,&nbsp;"https://user2.com/",&nbsp;true)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx,&nbsp;_&nbsp;:=&nbsp;records.CreateStoredTransaction(&amp;clock,&nbsp;nodeKey,&nbsp;tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx.NodeSig&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;transaction&nbsp;was&nbsp;not&nbsp;signed")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>SIGN_STORED_TX:internal/clienthandler/resolver_test.go
+</p>That now requires a <tt>nodeKey</tt>, so we need to declare that and define it in <tt>setup</tt><br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;repo&nbsp;client.ClientRepository<br/>
+<b>var</b>&nbsp;nodeKey&nbsp;*rsa.PrivateKey<br/>
+<b>var</b>&nbsp;s&nbsp;storage.PendingStorage<br/>
+<b>var</b>&nbsp;r&nbsp;clienthandler.Resolver<br/>
+<br/>
+<b>func</b>&nbsp;setup(clock&nbsp;helpers.Clock)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo,&nbsp;_&nbsp;=&nbsp;client.MakeMemoryRepo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nodeKey,&nbsp;_&nbsp;=&nbsp;rsa.GenerateKey(rand.Reader,&nbsp;2048)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s&nbsp;=&nbsp;storage.NewMemoryPendingStorage()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;=&nbsp;clienthandler.NewResolver(clock,&nbsp;nodeKey,&nbsp;s)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>SIGN_STORED_TX:internal/clienthandler/resolver_test.go
+</p>The resolver obviously needs to pass the private key:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;complete&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;records.CreateStoredTransaction(r.clock,&nbsp;r.nodeKey,&nbsp;curr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>SIGN_STORED_TX:internal/clienthandler/resolver.go
+</p>Which means it needs to track this in the <tt>TxResolver</tt> and be passed one in its constructor:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;TxResolver&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;&nbsp;&nbsp;helpers.Clock<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nodeKey&nbsp;*rsa.PrivateKey<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;store&nbsp;&nbsp;&nbsp;storage.PendingStorage<br/>
+}<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewResolver(clock&nbsp;helpers.Clock,&nbsp;nodeKey&nbsp;*rsa.PrivateKey,&nbsp;store&nbsp;storage.PendingStorage)&nbsp;Resolver&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;TxResolver{clock:&nbsp;clock,&nbsp;nodeKey:&nbsp;nodeKey,&nbsp;store:&nbsp;store}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>SIGN_STORED_TX:internal/clienthandler/resolver.go
+</p>And, finally, we need one in <tt>main()</tt>.  Sadly, this is slightly more complicated, because we need to have a private key there.  At the moment, we are just hacking everything together, but in the fulness of time we expect everything to be repeatable.  So the node's private key needs to be extracted from some kind of node configuration.  What kind we don't exactly know yet, but it seems that at the very least we should have something.  So let's do this in <tt>main()</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("starting&nbsp;chainledger")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config,&nbsp;err&nbsp;:=&nbsp;config.ReadNodeConfig()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;reading&nbsp;config:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pending&nbsp;:=&nbsp;storage.NewMemoryPendingStorage()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver&nbsp;:=&nbsp;clienthandler.NewResolver(&amp;helpers.ClockLive{},&nbsp;config.NodeKey,&nbsp;pending)<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>SIGN_STORED_TX:cmd/chainledger/main.go
+</p>Now we just need an implementation of <tt>ReadNodeConfig</tt>.  We will put this is <tt>internal/config/config.go</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;config<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rand"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rsa"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;NodeConfig&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;NodeKey&nbsp;*rsa.PrivateKey<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ReadNodeConfig()&nbsp;(*NodeConfig,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;err&nbsp;:=&nbsp;rsa.GenerateKey(rand.Reader,&nbsp;2048)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;NodeConfig{NodeKey:&nbsp;pk},&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+So, yes, this is just generating one on the fly.<br/>
+<br/>
+The tests all pass at the moment, but I don't feel the most recent one matches the high expectations I have of it, so I am going to go back and verify that the signature we have is a valid signature based on the public key for the hash we stored in <tt>TxID</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestTheReturnedTxIsSigned(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;:=&nbsp;helpers.ClockDoubleIsoTimes("2024-12-25_03:00:00.121")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;setup(&amp;clock)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx&nbsp;:=&nbsp;maketx("https://test.com/msg1",&nbsp;"hash",&nbsp;"https://user1.com/",&nbsp;true,&nbsp;"https://user2.com/",&nbsp;true)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx,&nbsp;_&nbsp;:=&nbsp;records.CreateStoredTransaction(&amp;clock,&nbsp;nodeKey,&nbsp;tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx.NodeSig&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;transaction&nbsp;was&nbsp;not&nbsp;signed")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;rsa.VerifyPSS(&amp;nodeKey.PublicKey,&nbsp;crypto.SHA512,&nbsp;stx.TxID,&nbsp;*stx.NodeSig,&nbsp;nil)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("signature&nbsp;verification&nbsp;failed")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>VERIFY_TX_SIG:internal/clienthandler/resolver_test.go
+</p>I always dread running "those kind" of tests because I know that, if it fails, I am probably going to be here for hours figuring out what exactly I did wrong.  Fortunately, this one worked first time.  Great.  We now have what we want to store.<br/>
+<h2>Journalling
+</h2>
+The pending transaction logic is the ONLY place in this code where we are going to allow ANYTHING to be updated.  As we will see in a little while, updating objects is fraught with complications, and I don't want complications in my life.  While it would be possible to implement the pending transaction store without updates, everything is a trade-off, and I made the decision I did for the simple reason that once a pending transaction has been fully resolved, it is "promoted" to a <tt>StoredTransaction</tt> and the pending transaction is thrown away.  The fact that it is inherently transient pushed me in the direction I went.  It is left as an exercise to the reader to rewrite the transaction resolution without using in-place updates.  You may then want to compare your experience with the code we will need to write in a while to protect the updates from race conditions.<br/>
+<br/>
+"Back in the day", as we old fogeys like to say, we called something that was recording everything permanently a "logger".  What is now generally called "logging" we called "tracing".  To make it clear what I'm talking about here, I am going to describe what we do from now on as "journaling", which I believe is also a commonly accepted term to describe: "storing something permanently and never changing it or deleting it".  Now, in life, there are never any guarantees, and anything could happen from your hard drive crashing to a nuclear strike on your cloud centre.  But what I mean here is that none of our code is ever going to rewrite history.  I will try to stick with this terminology, but if from time to time I still call it "logging transactions", nod silently and bear with me.<br/>
+<br/>
+If you have a good memory, you may remember that a long time ago, we had this code in the request handler for <tt>/store</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx,&nbsp;err&nbsp;:=&nbsp;r.resolver.ResolveTx(&amp;tx);&nbsp;stx&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;TODO:&nbsp;move&nbsp;the&nbsp;transaction&nbsp;on&nbsp;to&nbsp;the&nbsp;next&nbsp;stage<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("TODO:&nbsp;move&nbsp;it&nbsp;next&nbsp;stage")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>VERIFY_TX_SIG:internal/clienthandler/recordstorage.go
+</p>and this is what we want to now complete.  This code is "untested" by dint of being directly in the request handler, so we'll delegate very quickly so that we can eyeball it an know there is nothing wrong:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx,&nbsp;err&nbsp;:=&nbsp;r.resolver.ResolveTx(&amp;tx);&nbsp;stx&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.journal.RecordTx(stx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTRODUCE_JOURNALLER:internal/clienthandler/recordstorage.go
+</p>Where did <tt>r.journal</tt> come from?  Ah, I was hoping you wouldn't ask.  Like everything else, there is a chain here of getting this where it needs to be.  We need to update the <tt>RecordStorage</tt> type and constructor:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;RecordStorage&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver&nbsp;Resolver<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;journal&nbsp;&nbsp;storage.Journaller<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewRecordStorage(r&nbsp;Resolver,&nbsp;j&nbsp;storage.Journaller)&nbsp;RecordStorage&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;RecordStorage{resolver:&nbsp;r,&nbsp;journal:&nbsp;j}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTRODUCE_JOURNALLER:internal/clienthandler/recordstorage.go
+</p>and then we need to create a <tt>Journaller</tt> in <tt>main</tt> and pass it in:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("starting&nbsp;chainledger")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config,&nbsp;err&nbsp;:=&nbsp;config.ReadNodeConfig()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;reading&nbsp;config:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pending&nbsp;:=&nbsp;storage.NewMemoryPendingStorage()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver&nbsp;:=&nbsp;clienthandler.NewResolver(&amp;helpers.ClockLive{},&nbsp;config.NodeKey,&nbsp;pending)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;journaller&nbsp;:=&nbsp;storage.NewJournaller()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;storeRecord&nbsp;:=&nbsp;clienthandler.NewRecordStorage(resolver,&nbsp;journaller)<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTRODUCE_JOURNALLER:cmd/chainledger/main.go
+</p>which only really leaves us the <tt>Journaller</tt> implementation itself to concern ourselves with:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;storage<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/records"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Journaller&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;RecordTx(tx&nbsp;*records.StoredTransaction)&nbsp;error<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;DummyJournaller&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+//&nbsp;RecordTx&nbsp;implements&nbsp;Journaller.<br/>
+<b>func</b>&nbsp;(d&nbsp;*DummyJournaller)&nbsp;RecordTx(tx&nbsp;*records.StoredTransaction)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("Recording&nbsp;tx&nbsp;with&nbsp;id&nbsp;%v\n",&nbsp;tx.TxID)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewJournaller()&nbsp;Journaller&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;DummyJournaller{}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTRODUCE_JOURNALLER:internal/storage/journal.go
+</p>There are those who will object that this journaller is not really living up to its contract to store <i>anything</i>, let alone "permanently and forever".  But you have to start somewhere, and until somebody actually wants to read what you've written, does it really matter?<br/>
+<h2>Conclusion
+</h2>
+We have now reached the opening square of the puzzle board.  We have managed to build a client and a server, and handled the resolution of "identical" transactions passed in by multiple clients and are on the verge of having that permanently recorded.  There are many ways we could go from here, but my next step will be to try and test at scale.<br/>

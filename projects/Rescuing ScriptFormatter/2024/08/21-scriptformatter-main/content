@@ -1,0 +1,56 @@
+<br/>
+Putting in place all the regression testing I wanted took more time than I would have liked.  There were a number of reasons for this.<br/>
+<ul>
+<li>Actually isolating the intermediate form and writing it to a file took some time;
+<li>Reading this back in and decoding it to text, along with making sure everything was correct took a while;
+<li>Finding all the places where I had used ScriptFormatter, adding them to a regression script and then getting them all to work again (ScriptFormatter has "drifted" over the years, and with no automated testing :-));
+<li>Of particular issue was the "presentation" module, which (understandably, if wrongly) worked completely differently and didn't split into a "front" and "back" end.
+</ul>
+The last one required me to do considerably more surgery than I was comfortable with on a piece of code that I'm trying not to adjust.  But there you go.  The price you pay.<br/>
+<br/>
+But once I had done all that, I had a regression suite I was happy with, and that seemed to work quite well.<br/>
+<h2>Replacing <tt>main()</tt>
+</h2>
+My first goal was to try and pull <tt>main()</tt> into the shape I wanted.  I suspected it would not be too hard, and it wasn't.  It was basically in the right shape already, just with too many bits and pieces distributed in the wrong places for my liking.  While I was about it, I moved "everything else" somewhere else.  The idea of course, is to be able to make all of "everything else" be completely testable, and for <tt>main()</tt> to be the only thing that deals in "real" classes.  It's worth pointing out that I haven't done that yet, but it gives that vague appearance.  I will come back to that, although I haven't quite decided what gets shared here and what doesn't.<br/>
+<br/>
+So, for now, <tt>main()</tt> looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+package&nbsp;com.gmmapowell.script;<br/>
+<br/>
+<br/>
+import&nbsp;com.gmmapowell.geofs.Universe;<br/>
+import&nbsp;com.gmmapowell.geofs.lfs.LocalFileSystem;<br/>
+import&nbsp;com.gmmapowell.geofs.simple.SimpleUniverse;<br/>
+import&nbsp;com.gmmapowell.script.config.Config;<br/>
+import&nbsp;com.gmmapowell.script.config.ConfigArgs;<br/>
+import&nbsp;com.gmmapowell.script.intf.FilesToProcess;<br/>
+<br/>
+<br/>
+public&nbsp;class&nbsp;Main&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;static&nbsp;void&nbsp;main(String[]&nbsp;args)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Universe&nbsp;uv&nbsp;=&nbsp;new&nbsp;SimpleUniverse();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;LocalFileSystem&nbsp;lfs&nbsp;=&nbsp;new&nbsp;LocalFileSystem(uv);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;try&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Config&nbsp;cfg&nbsp;=&nbsp;ConfigArgs.processConfig(lfs,&nbsp;args).read();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;FilesToProcess&nbsp;files&nbsp;=&nbsp;cfg.updateIndex();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cfg.generate(files);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cfg.show();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cfg.upload();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;catch&nbsp;(Throwable&nbsp;t)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ExceptionHandler.handleAllExceptions(t);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+Yes, I've included the whole thing (imports and all) to show that there isn't any trickery going on.  I did keep two other (exception-related) classes in the same package, but that's it.  Yes, the ExceptionHandler class is static, but even so, it can be unit-tested if you are that way inclined (I'm not, at the moment, but the goal here is <i>testability</i>, not test coverage).<br/>
+<br/>
+The eagle-eyed among you will notice that even now this does not <i>quite</i> reflect the outline I presented above.  Partly because the names are wrong, but mainly because the steps themselves are wrong.  But, remember, this is just the first step of a much bigger task: as that task unfolds, I will come back to this and make subtle adjustments.<br/>
+<br/>
+The key thing to note is that everything <i>already</i> goes through a single object - the configuration <tt>cfg</tt> - and this is already an interface.  The static class <tt>ConfigArgs</tt> is responsible for creating an instance of the <tt>ConfigReader</tt> interface and present it to us, at which point we call the exposed <tt>read()</tt> method.  This separation allows us to test the <tt>ReadConfig</tt> class directly without worrying about the pesky details of file systems and the like.<br/>
+<h2>Moving On
+</h2>
+Having got this into shape, I can now tackle the thing I most want to tackle - reading the configuration file and breaking this up into "modules" and then introducing a class to handle modular configuration and dispatch.  I'm hoping that this will turn out to be just what I need when I come to processing the modules within my text files.  Oh, and the thing that started me down the path: when I want to add nested modules within the modules.<br/>
+<br/>
+I think this is the design I had in mind when I started this project, although after four years it's hard to be sure.  But it certainly seems that a lot of the code falls that way.  So let's get started and start refactoring the code that reads the configuration.<br/>

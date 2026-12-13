@@ -1,0 +1,672 @@
+<br/>
+I'm now going to skip to the other end, writing out the XML file, for a number of reasons:<br/>
+<ul>
+  <li>I haven't done it before, so it seems high risk;
+  <li>It connects to our other dependency in this project, so its shape is forced on us;
+  <li>In order to build this out, I will need to define the <tt>struct</tt>s that I want to transform into;
+  <li>The middle piece is the most interesting, so I'm pushing it off until last.
+</ul>
+So, for now, the middle stage of the pipeline is just going to print out the incoming sheet data and then call the final phase with initially no accounts.  As I need them, I will add more test data there.<br/>
+<br/>
+In the first episode, I toyed around with GnuCash, so I have a sample file.  I'm going to try and produce something "similar" to that, although I doubt that I can generate an identical file (for example, the GUIDs will be different).<br/>
+<h2>XML Marshalling
+</h2>
+So the basic thing we want to do is take the incoming <tt>struct</tt>s and marshal them to XML.  There is a package <tt>xml</tt> and a method <tt>MarshalIndent</tt> that does exactly that.  How hard can it be?<br/>
+<br/>
+It's not that hard to do the writing:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;writer<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"encoding/xml"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/gnucash/config"<br/>
+)<br/>
+<br/>
+const&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;header&nbsp;=&nbsp;`&lt;?xml&nbsp;version="1.0"&nbsp;encoding="UTF-8"?&gt;`&nbsp;+&nbsp;"\n"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Writer&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Config&nbsp;*config.Configuration<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(w&nbsp;*Writer)&nbsp;Deliver(accts&nbsp;*Gnucash)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;xml.MarshalIndent(accts,&nbsp;"",&nbsp;"&nbsp;&nbsp;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;withHeader&nbsp;:=&nbsp;header&nbsp;+&nbsp;string(bs)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;os.WriteFile(w.Config.Output,&nbsp;[]byte(withHeader),&nbsp;0666)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;MakeWriter(conf&nbsp;*config.Configuration)&nbsp;*Writer&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;Writer{Config:&nbsp;conf}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_WRITE_XML_1:accounts/internal/gnucash/writer/writer.go
+</p>As much as anything, it's a pain that the <tt>xml</tt> package doesn't allow you to specify the <tt>doctype</tt> header, so there are hoops to jump through for that.<br/>
+<br/>
+All the pain, of course, comes from having to specify the types to be marshalled and getting all the XML tags in place.<br/>
+<br/>
+At the top level, we have the GnuCash definition which represents the whole file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;writer<br/>
+<br/>
+<b>import</b>&nbsp;"encoding/xml"<br/>
+<br/>
+<b>type</b>&nbsp;Gnucash&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLName&nbsp;xml.Name&nbsp;`xml:"gnc-v2"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Namespaces<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Elements<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_WRITE_XML_1:accounts/internal/gnucash/writer/gnucash.go
+</p>The field <tt>XMLName</tt> here is a special field whose value or tag specifies the "tag" associated with the element, in this case <tt>gnc-v2</tt>.  The other two fields represent <tt>struct</tt> values which are <i>anonymous</i>: this means that the marshaller does not output any field name for them.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Namespaces&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;GNC&nbsp;string&nbsp;`xml:"xmlns:gnc,attr"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ACT&nbsp;string&nbsp;`xml:"xmlns:act,attr"`<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_WRITE_XML_1:accounts/internal/gnucash/writer/gnucash.go
+</p>This is where we will put all our namespaces.  Because it is included anonymously inside the <tt>GnuCash</tt> definition, these <tt>attr</tt> items are automatically included as attributes on the <tt>gnc-v2</tt> element.  Their values are defined on initialization to have the appropriate scopes:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;completeNamespaces(gnc&nbsp;*Gnucash)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gnc.GNC&nbsp;=&nbsp;"http://www.gnucash.org/XML/gnc"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gnc.ACT&nbsp;=&nbsp;"http://www.gnucash.org/XML/act"<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_WRITE_XML_1:accounts/internal/gnucash/writer/gnucash.go
+</p>In the same way, we can define the anonymous field of type <tt>Elements</tt> to just be a slice of any, allowing us to include an arbitrary number of nested elements, each self-identifying:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Elements&nbsp;[]any<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_WRITE_XML_1:accounts/internal/gnucash/writer/gnucash.go
+</p>And then we can make a start on all the big elements in a GnuCash file, starting with <tt>CountData</tt> and <tt>Book</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;CountData&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLName&nbsp;xml.Name&nbsp;`xml:"gnc:count-data"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Type&nbsp;&nbsp;&nbsp;&nbsp;string&nbsp;&nbsp;&nbsp;`xml:"cd:type,attr"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Count&nbsp;&nbsp;&nbsp;int&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;`xml:",chardata"`<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;AccountBook&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLName&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;xml.Name&nbsp;`xml:"gnc:book"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;BookVersion&nbsp;string&nbsp;&nbsp;&nbsp;`xml:"version,attr"`<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_WRITE_XML_1:accounts/internal/gnucash/writer/gnucash.go
+</p>And it's fairly easy to create the basic set of these:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewAccounts()&nbsp;*Gnucash&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;Gnucash{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;completeNamespaces(&amp;ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Elements&nbsp;=&nbsp;append(ret.Elements,&nbsp;NewCountData("book",&nbsp;1))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Elements&nbsp;=&nbsp;append(ret.Elements,&nbsp;NewAccountBook())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_WRITE_XML_1:accounts/internal/gnucash/writer/gnucash.go
+</p><blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewCountData(ty&nbsp;string,&nbsp;cnt&nbsp;int)&nbsp;*CountData&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;CountData{Type:&nbsp;ty,&nbsp;Count:&nbsp;cnt}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewAccountBook()&nbsp;*AccountBook&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;AccountBook{BookVersion:&nbsp;"2.0.0"}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_WRITE_XML_1:accounts/internal/gnucash/writer/gnucash.go
+</p>And having done all that, we can see that we get the expected output in our output file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;?xml version="1.0" encoding="UTF-8"?&gt;<br/>
+&lt;gnc-v2 xmlns:gnc="http://www.gnucash.org/XML/gnc" xmlns:act="http://www.gnucash.org/XML/act"&gt;<br/>
+&nbsp;&nbsp;&lt;gnc:count-data cd:type="book"&gt;1&lt;/gnc:count-data&gt;<br/>
+&nbsp;&nbsp;&lt;gnc:book version="2.0.0"&gt;&lt;/gnc:book&gt;<br/>
+&lt;/gnc-v2&gt;<br/>
+</span>
+</blockquote>
+Now, while I have checked this about five times, there's no guarantee that I've done it perfectly, so it may be that we later find out that it isn't valid GnuCash XML.  Anyway, this is really very boring and tedious, so I'm going to go off and finish all the boilerplate stuff and I'll come back here when I want to start dealing with the actual accounts and transactions.<br/>
+<br/>
+You can see the remaining changes in <tt>GNUCASH_WRITE_XML_2</tt>.  Note that while most of this is "complete boilerplate", there are a couple of sections which copy data directly from the configuration file into the output file, which is something of a precursor to what is about to follow.<br/>
+<h2>Defining Accounts
+</h2>
+Ideally, I would like all of the account information to be in just one place and, logically, that would have to be in the spreadsheet.  However, I've tried this before and spreadsheets are really only good at one thing - storing grid data.  Everything else we try and do with them - charts, reports, presentations - just shows up how bad they are at doing anything else, which is why I built my own <tt>Modeller</tt> tool to do those things instead.<br/>
+<br/>
+Also, the information I have in the spreadsheet is not arranged by account but by "verb" and so it's not really clear where this information would go anyway.  I could have a separate tab with account info in, but at the end of the day I'd rather put it in JSON in the configuration file.<br/>
+<br/>
+So let's do that.<br/>
+<br/>
+The account structure is hierarchical, which means that accounts can contain accounts.  In the GnuCash configuration, this is represented by parent pointers, but it is perfectly reasonable to do it using a list member for each account.  So I will have an <tt>Accounts</tt> field which is a list of accounts, and each account can likewise have an <tt>Accounts</tt> field which contains a list of sub-accounts.  If it doesn't, it is a leaf account.<br/>
+<br/>
+GnuCash has a "Root Account" which is a fake account which is the parent of all the others.  So let's generate that first before we try and map the others.<br/>
+<br/>
+As with everything else, we need to start by defining the XML record types we want to write to the GnuCash file.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Account&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLName&nbsp;xml.Name&nbsp;`xml:"gnc:account"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Version&nbsp;string&nbsp;&nbsp;&nbsp;`xml:"version,attr"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Elements<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;AccountItem&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLName&nbsp;xml.Name<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Type&nbsp;&nbsp;&nbsp;&nbsp;string&nbsp;`xml:"type,attr,omitempty"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Value&nbsp;&nbsp;&nbsp;string&nbsp;`xml:",chardata"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Elements<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_MAP_ROOT_ACCOUNT:accounts/internal/gnucash/writer/gnucash.go
+</p>Then in <tt>NewAccountBook</tt>, we can call <tt>mapAccounts</tt>, which will do all the hard work and return a list of accounts, and then use that response to set both the number of accounts and to include all the accounts in the list of Elements in the Account Book.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewAccountBook(conf&nbsp;*config.Configuration)&nbsp;*AccountBook&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;AccountBook{BookVersion:&nbsp;"2.0.0"}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bookId&nbsp;:=&nbsp;BookId{Type:&nbsp;"guid",&nbsp;Guid:&nbsp;"95d515f6a8ef4c6fb50d245c82e125b3"}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Elements&nbsp;=&nbsp;append(ret.Elements,&nbsp;bookId)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;slots&nbsp;:=&nbsp;BookSlots{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;opts&nbsp;:=&nbsp;MakeSlot("options",&nbsp;"frame")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;opts.Value.AnonymousValue&nbsp;=&nbsp;[]any{FillBusiness(conf),&nbsp;FillTax(conf)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;slots.Elements&nbsp;=&nbsp;append(slots.Elements,&nbsp;opts)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Elements&nbsp;=&nbsp;append(ret.Elements,&nbsp;slots)<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;mappedAccounts&nbsp;:=&nbsp;mapAccounts(conf)<br/>
+</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;commodities&nbsp;:=&nbsp;CountData{Type:&nbsp;"commodity",&nbsp;Count:&nbsp;1}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Elements&nbsp;=&nbsp;append(ret.Elements,&nbsp;commodities)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;accounts&nbsp;:=&nbsp;CountData{Type:&nbsp;"account",&nbsp;Count:&nbsp;len(mappedAccounts)}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;ret.Elements&nbsp;=&nbsp;append(ret.Elements,&nbsp;accounts)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;txns&nbsp;:=&nbsp;CountData{Type:&nbsp;"transaction",&nbsp;Count:&nbsp;3}&nbsp;//&nbsp;TODO:&nbsp;figure&nbsp;out&nbsp;this&nbsp;number<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Elements&nbsp;=&nbsp;append(ret.Elements,&nbsp;txns)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gbp&nbsp;:=&nbsp;Commodity{Version:&nbsp;"2.0.0"}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;space&nbsp;:=&nbsp;NewCommodityItem("space",&nbsp;"CURRENCY")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;id&nbsp;:=&nbsp;NewCommodityItem("id",&nbsp;"GBP")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gq&nbsp;:=&nbsp;NewCommodityItem("get_quotes",&nbsp;"")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;qs&nbsp;:=&nbsp;NewCommodityItem("quote_source",&nbsp;"currency")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;qtz&nbsp;:=&nbsp;NewCommodityItem("quote_tz",&nbsp;"")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gbp.Elements&nbsp;=&nbsp;[]any{space,&nbsp;id,&nbsp;gq,&nbsp;qs,&nbsp;qtz}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Elements&nbsp;=&nbsp;append(ret.Elements,&nbsp;gbp)<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Elements&nbsp;=&nbsp;append(ret.Elements,&nbsp;mappedAccounts...)<br/>
+</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_MAP_ROOT_ACCOUNT:accounts/internal/gnucash/writer/gnucash.go
+</p>And we can define <tt>mapAccounts</tt> and its supporting functions which, for now, just define the root account:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;mapAccounts(conf&nbsp;*config.Configuration)&nbsp;[]any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;name&nbsp;:=&nbsp;NewAccountItem("name",&nbsp;"RootAccount")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;id&nbsp;:=&nbsp;NewAccountItem("id",&nbsp;newGuid())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;id.Type&nbsp;=&nbsp;"guid"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ty&nbsp;:=&nbsp;NewAccountItem("type",&nbsp;"ROOT")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;curr&nbsp;:=&nbsp;NewAccountItem("commodity",&nbsp;"")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;space&nbsp;:=&nbsp;NewCommodityItem("space",&nbsp;"CURRENCY")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;currid&nbsp;:=&nbsp;NewCommodityItem("id",&nbsp;"GBP")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;curr.Elements&nbsp;=&nbsp;[]any{space,&nbsp;currid}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;scu&nbsp;:=&nbsp;NewAccountItem("commodity-scu",&nbsp;"100")<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;rootAccount&nbsp;:=&nbsp;Account{Version:&nbsp;"2.0.0",&nbsp;Elements:&nbsp;[]any{name,&nbsp;id,&nbsp;ty,&nbsp;curr,&nbsp;scu}}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;[]any{rootAccount}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewAccountItem(tag,&nbsp;value&nbsp;string)&nbsp;AccountItem&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;name&nbsp;:=&nbsp;xml.Name{Local:&nbsp;"act:"&nbsp;+&nbsp;tag}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;AccountItem{XMLName:&nbsp;name,&nbsp;Value:&nbsp;value}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;newGuid()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;strings.Replace(uuid.New().String(),&nbsp;"-",&nbsp;"",&nbsp;-1)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_MAP_ROOT_ACCOUNT:accounts/internal/gnucash/writer/gnucash.go
+</p>And for all this hard work, we get a Root Account that looks something like this (the Guid changes every time we run it, obviously):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&lt;gnc:account version="2.0.0"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;act:name&gt;RootAccount&lt;/act:name&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;act:id type="guid"&gt;1b69d9969d1640fba38a048c52a12c48&lt;/act:id&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;act:type&gt;ROOT&lt;/act:type&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;act:commodity&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;cmdty:space&gt;CURRENCY&lt;/cmdty:space&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;cmdty:id&gt;GBP&lt;/cmdty:id&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/act:commodity&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;act:commodity-scu&gt;100&lt;/act:commodity-scu&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;/gnc:account&gt;<br/>
+</span>
+</blockquote>
+It's interesting that when I try and open this file from the command line, GnuCash starts but it opens the file I was experimenting with previously.  I'm not sure why, but it's presumably not a very important bug.  From the menu, I'm able to select the generated file and it opens properly and shows no account hierarchy or transactions, but I can see the company info in the <tt>Properties</tt> window.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ open accounts.gnucash<br/>
+</span>
+</blockquote>
+Now that we have a root account, we have somewhere to attach our other accounts as we (recursively) traverse the configuration.  So let's look at the configuration as read from the JSON file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Accounts": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Name": "Assets",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Type": "ASSET",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Placeholder": true,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Accounts": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Name": "Current Assets",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Type": "ASSET",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Placeholder": true,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Accounts": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Name": "Checking Account",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Type": "BANK"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Name": "Income",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Type": "INCOME"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Name": "Expenses",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Type": "EXPENSE",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Accounts": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Name": "Accountancy Fees",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Type": "EXPENSE"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Name": "Equity",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Type": "EQUITY",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Placeholder": true,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Accounts": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Name": "Capital Account - Gareth Powell",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Type": "EQUITY"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Name": "Liabilities",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Type": "LIABILITY",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Placeholder": true,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Accounts": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Name": "Expense Account - Gareth Powell",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Type": "LIABILITY"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Name": "Director Loan Account - Gareth Powell",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Type": "LIABILITY"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+</span>
+</blockquote>
+When it comes down to it, I may end up needing more or less accounts and they may need to be different to these.  But I believe this is basically what I want.<br/>
+<br/>
+I started off by adding the appropriate <tt>struct</tt> to the configuration, which then allows all of this to be read in by our existing code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Configuration&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;APIKey&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;OAuth&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Token&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;RedirectPort&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Spreadsheet&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Output&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Business&nbsp;Business<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;Accounts&nbsp;[]Account<br/>
+</span>}<br/>
+<b>type</b>&nbsp;Account&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Name&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Type&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Placeholder&nbsp;bool<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Accounts&nbsp;&nbsp;&nbsp;&nbsp;[]Account<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_MAP_ACCOUNTS:accounts/internal/gnucash/config/config.go
+</p>Mapping the accounts now becomes recursive, with the base case being mapping the <tt>Root</tt> account with the slice of accounts from the configuration and explicit settings for name and type, and then the recursive case taking its information from an <tt>Account</tt> object.  Most of this is a refactoring from what we already had, but it was also necessary to "fill in" the features (such as <tt>parent</tt>) that were not used in the base case.<br/>
+<br/>
+Most of the work is done by the recursive case <tt>makeAccount</tt>, but the helper function <tt>mapAccount</tt> massages the <tt>conf.Account</tt> structure into the right form.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;mapAccounts(conf&nbsp;*config.Configuration)&nbsp;[]any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;makeAccount([]any{},&nbsp;"RootAccount",&nbsp;"ROOT",&nbsp;"",&nbsp;false,&nbsp;conf.Accounts)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;mapAccount(mapped&nbsp;[]any,&nbsp;acc&nbsp;config.Account,&nbsp;parent&nbsp;string)&nbsp;[]any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;makeAccount(mapped,&nbsp;acc.Name,&nbsp;acc.Type,&nbsp;parent,&nbsp;acc.Placeholder,&nbsp;acc.Accounts)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;makeAccount(mapped&nbsp;[]any,&nbsp;called,&nbsp;ofType,&nbsp;parent&nbsp;string,&nbsp;placeholder&nbsp;bool,&nbsp;accts&nbsp;[]config.Account)&nbsp;[]any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;name&nbsp;:=&nbsp;NewAccountItem("name",&nbsp;called)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;guid&nbsp;:=&nbsp;newGuid()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;id&nbsp;:=&nbsp;NewAccountItem("id",&nbsp;guid)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;id.Type&nbsp;=&nbsp;"guid"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ty&nbsp;:=&nbsp;NewAccountItem("type",&nbsp;ofType)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;curr&nbsp;:=&nbsp;NewAccountItem("commodity",&nbsp;"")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;space&nbsp;:=&nbsp;NewCommodityItem("space",&nbsp;"CURRENCY")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;currid&nbsp;:=&nbsp;NewCommodityItem("id",&nbsp;"GBP")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;curr.Elements&nbsp;=&nbsp;[]any{space,&nbsp;currid}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;scu&nbsp;:=&nbsp;NewAccountItem("commodity-scu",&nbsp;"100")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;acct&nbsp;:=&nbsp;Account{Version:&nbsp;"2.0.0",&nbsp;Elements:&nbsp;[]any{name,&nbsp;id,&nbsp;ty,&nbsp;curr,&nbsp;scu}}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;parent&nbsp;!=&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;desc&nbsp;:=&nbsp;NewAccountItem("description",&nbsp;called)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;acct.Elements&nbsp;=&nbsp;append(acct.Elements,&nbsp;desc)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;placeholder&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;plac&nbsp;:=&nbsp;NewAccountItem("slots",&nbsp;"")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ps&nbsp;:=&nbsp;MakeSlot("placeholder",&nbsp;"string")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ps.Value.StringValue&nbsp;=&nbsp;"true"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;plac.Elements&nbsp;=&nbsp;[]any{ps}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;acct.Elements&nbsp;=&nbsp;append(acct.Elements,&nbsp;plac)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;parent&nbsp;!=&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;parElt&nbsp;:=&nbsp;NewAccountItem("parent",&nbsp;parent)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;parElt.Type&nbsp;=&nbsp;"guid"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;acct.Elements&nbsp;=&nbsp;append(acct.Elements,&nbsp;parElt)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mapped&nbsp;=&nbsp;append(mapped,&nbsp;acct)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;a&nbsp;:=&nbsp;range&nbsp;accts&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mapped&nbsp;=&nbsp;mapAccount(mapped,&nbsp;a,&nbsp;guid)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;mapped<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_MAP_ACCOUNTS:accounts/internal/gnucash/writer/gnucash.go
+</p>And, just like that, all the accounts have been mapped.<br/>
+<h2>Transactions
+</h2>
+The transactions really need to come out of the spreadsheets, but only after being transformed.  Remember that our spreadsheets hold "verb" statements and so need to be interpreted in the context of yet more configuration (to be defined in the next episode), so we need to have the middle layer provide something closer to what GnuCash expects.<br/>
+<br/>
+On the other hand, the GnuCash format itself is horrible (because it is so closely tied to XML).  So we want an intermediate form which is isomorphic to the GnuCash format, but simpler to use.  While I'm making it simpler to use, I'm going to omit (at least for now) some of the more complex features (such as split transactions and the ability to handle multiple currencies) and say that a transaction consists of the date of the transaction, the name of a source account, the name of a destination account and a <tt>Money</tt> item, which is just a type to wrap up some of the complexities of handling money.<br/>
+<br/>
+We can define a couple of sample transactions in the accounting pipeline in lieu of doing the real work of reading and processing a spreadsheet:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;AccountsPipeline(conf&nbsp;*config.Configuration)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;w&nbsp;:=&nbsp;writer.MakeWriter(conf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;TODO:&nbsp;these&nbsp;two&nbsp;lines&nbsp;skip&nbsp;reading&nbsp;the&nbsp;spreadsheet<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;accts&nbsp;:=&nbsp;writer.NewAccounts(conf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;accts.Transact(writer.Date(2021,&nbsp;10,&nbsp;29,&nbsp;1059),&nbsp;"Income",&nbsp;"Checking&nbsp;Account",&nbsp;writer.GBP(1))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;accts.Transact(writer.Date(2020,&nbsp;12,&nbsp;31,&nbsp;1059),&nbsp;"Income",&nbsp;"Checking&nbsp;Account",&nbsp;writer.GBP(8624))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;w.Deliver(accts)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;accts&nbsp;:=&nbsp;accounts.MakeAccounts(conf,&nbsp;writer)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;sheets.ReadSpreadsheet(conf,&nbsp;accts)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_XML_TRANSACTIONS:accounts/internal/gnucash/pipeline/accounts.go
+</p>This uses the <tt>Date</tt> and <tt>GBP</tt> functions from the <tt>writer</tt> package.<br/>
+<br/>
+<tt>Money</tt> is defined in its own file, <tt>money.go</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;writer<br/>
+<br/>
+<b>import</b>&nbsp;"fmt"<br/>
+<br/>
+<b>type</b>&nbsp;Money&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Units,&nbsp;Subunits&nbsp;int<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;GBP(units&nbsp;int)&nbsp;Money&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;units&nbsp;&lt;&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("invalid&nbsp;money")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;Money{Units:&nbsp;units,&nbsp;Subunits:&nbsp;0}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;GBPP(units,&nbsp;subunits&nbsp;int)&nbsp;Money&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;units&nbsp;&lt;&nbsp;0&nbsp;||&nbsp;subunits&nbsp;&lt;&nbsp;0&nbsp;||&nbsp;subunits&nbsp;&gt;&nbsp;100&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("invalid&nbsp;money")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;Money{Units:&nbsp;units,&nbsp;Subunits:&nbsp;subunits}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(m&nbsp;Money)&nbsp;GCCredit()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Sprintf("%d/100",&nbsp;100*m.Units+m.Subunits)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(m&nbsp;Money)&nbsp;GCDebit()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"-"&nbsp;+&nbsp;m.GCCredit()<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_XML_TRANSACTIONS:accounts/internal/gnucash/writer/money.go
+</p>The key functions here are <tt>GBP</tt> and <tt>GBPP</tt> which accept numbers of whole pounds, or pounds and pence and pack them into a structure.  That structure then has the ability to generate "credit" or "debit" lines that we will use to build a transaction in XML.<br/>
+<br/>
+<tt>DateInfo</tt> is defined in the same way in <tt>date.go</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;writer<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"encoding/xml"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;DateInfo&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Year,&nbsp;Month,&nbsp;Day&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;HHMM&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;int<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;DateXML&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLName&nbsp;xml.Name&nbsp;`xml:"ts:date"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Value&nbsp;&nbsp;&nbsp;string&nbsp;&nbsp;&nbsp;`xml:",chardata"`<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;GDateXML&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLName&nbsp;xml.Name&nbsp;`xml:"gdate"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Value&nbsp;&nbsp;&nbsp;string&nbsp;&nbsp;&nbsp;`xml:",chardata"`<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;Date(yyyy,&nbsp;mm,&nbsp;dd,&nbsp;hhmm&nbsp;int)&nbsp;DateInfo&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;DateInfo{Year:&nbsp;yyyy,&nbsp;Month:&nbsp;mm,&nbsp;Day:&nbsp;dd,&nbsp;HHMM:&nbsp;hhmm}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(d&nbsp;DateInfo)&nbsp;AsXML()&nbsp;DateXML&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;DateXML{Value:&nbsp;d.String()}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(d&nbsp;DateInfo)&nbsp;AsGDateXML()&nbsp;GDateXML&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;GDateXML{Value:&nbsp;d.JustDate()}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(d&nbsp;DateInfo)&nbsp;String()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Sprintf("%04d-%02d-%02d&nbsp;%02d:%02d:00&nbsp;+0000",&nbsp;d.Year,&nbsp;d.Month,&nbsp;d.Day,&nbsp;d.HHMM/100,&nbsp;d.HHMM%100)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(d&nbsp;DateInfo)&nbsp;JustDate()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Sprintf("%04d-%02d-%02d",&nbsp;d.Year,&nbsp;d.Month,&nbsp;d.Day)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_XML_TRANSACTIONS:accounts/internal/gnucash/writer/date.go
+</p>This allows users to create dates giving a date in three parts and the time in the 24-hour clock.  It can convert that into two different XML formats used by GnuCash, as well as the two corresponding string formats.<br/>
+<br/>
+In order to add transactions to the XML, we need to define appropriate XML-compliant structs:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Transaction&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLName&nbsp;xml.Name&nbsp;`xml:"gnc:transaction"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Version&nbsp;string&nbsp;&nbsp;&nbsp;`xml:"version,attr"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Elements<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;TransactionItem&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLName&nbsp;xml.Name<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Type&nbsp;&nbsp;&nbsp;&nbsp;string&nbsp;`xml:"type,attr,omitempty"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Value&nbsp;&nbsp;&nbsp;string&nbsp;`xml:",chardata"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Elements<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_XML_TRANSACTIONS:accounts/internal/gnucash/writer/gnucash.go
+</p>Then we can add a method to <tt>GnuCash</tt> to accept simple transaction definitions and map them onto these GnuCash XML transactions:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(g&nbsp;*Gnucash)&nbsp;Transact(date&nbsp;DateInfo,&nbsp;src&nbsp;string,&nbsp;dest&nbsp;string,&nbsp;amount&nbsp;Money)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;srcGuid&nbsp;:=&nbsp;g.accountGuids[src]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;srcGuid&nbsp;==&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("there&nbsp;is&nbsp;no&nbsp;account&nbsp;<b>for</b>&nbsp;"&nbsp;+&nbsp;src)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;destGuid&nbsp;:=&nbsp;g.accountGuids[dest]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;destGuid&nbsp;==&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("there&nbsp;is&nbsp;no&nbsp;account&nbsp;<b>for</b>&nbsp;"&nbsp;+&nbsp;dest)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx&nbsp;:=&nbsp;&amp;Transaction{Version:&nbsp;"2.0.0"}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;guid&nbsp;:=&nbsp;newGuid()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;id&nbsp;:=&nbsp;NewTxItem("id",&nbsp;guid)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;id.Type&nbsp;=&nbsp;"guid"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;curr&nbsp;:=&nbsp;NewTxItem("currency",&nbsp;"")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;space&nbsp;:=&nbsp;NewCommodityItem("space",&nbsp;"CURRENCY")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;currid&nbsp;:=&nbsp;NewCommodityItem("id",&nbsp;"GBP")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;curr.Elements&nbsp;=&nbsp;[]any{space,&nbsp;currid}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;dateXML&nbsp;:=&nbsp;date.AsXML()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;datePosted&nbsp;:=&nbsp;NewTxItem("date-posted",&nbsp;"")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;datePosted.Elements&nbsp;=&nbsp;[]any{dateXML}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;dateEntered&nbsp;:=&nbsp;NewTxItem("date-entered",&nbsp;"")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;dateEntered.Elements&nbsp;=&nbsp;[]any{dateXML}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;desc&nbsp;:=&nbsp;NewTxItem("description",&nbsp;"")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;slots&nbsp;:=&nbsp;NewTxItem("slots",&nbsp;"")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;dp&nbsp;:=&nbsp;MakeSlot("date-posted",&nbsp;"")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;dp.Value.Type&nbsp;=&nbsp;"gdate"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;dp.Value.AnonymousValue&nbsp;=&nbsp;date.AsGDateXML()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;notes&nbsp;:=&nbsp;MakeSlot("notes",&nbsp;"")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;notes.Value.Type&nbsp;=&nbsp;"string"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;slots.Elements&nbsp;=&nbsp;[]any{dp,&nbsp;notes}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;splits&nbsp;:=&nbsp;NewTxItem("splits",&nbsp;"")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;splitFrom&nbsp;:=&nbsp;NewTxItem("split",&nbsp;"")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sfid&nbsp;:=&nbsp;NewSplitItem("id",&nbsp;newGuid())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sfid.Type&nbsp;=&nbsp;"guid"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rec&nbsp;:=&nbsp;NewSplitItem("reconciled-state",&nbsp;"y")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;value&nbsp;:=&nbsp;NewSplitItem("value",&nbsp;amount.GCCredit())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;quant&nbsp;:=&nbsp;NewSplitItem("quantity",&nbsp;amount.GCCredit())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;acct&nbsp;:=&nbsp;NewSplitItem("account",&nbsp;destGuid)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;acct.Type&nbsp;=&nbsp;"guid"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;splitFrom.Elements&nbsp;=&nbsp;[]any{sfid,&nbsp;rec,&nbsp;value,&nbsp;quant,&nbsp;acct}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;splitTo&nbsp;:=&nbsp;NewTxItem("split",&nbsp;"")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;stid&nbsp;:=&nbsp;NewSplitItem("id",&nbsp;newGuid())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;stid.Type&nbsp;=&nbsp;"guid"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rec&nbsp;:=&nbsp;NewSplitItem("reconciled-state",&nbsp;"y")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;value&nbsp;:=&nbsp;NewSplitItem("value",&nbsp;amount.GCDebit())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;quant&nbsp;:=&nbsp;NewSplitItem("quantity",&nbsp;amount.GCDebit())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;acct&nbsp;:=&nbsp;NewSplitItem("account",&nbsp;srcGuid)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;acct.Type&nbsp;=&nbsp;"guid"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;splitTo.Elements&nbsp;=&nbsp;[]any{stid,&nbsp;rec,&nbsp;value,&nbsp;quant,&nbsp;acct}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;splits.Elements&nbsp;=&nbsp;[]any{splitFrom,&nbsp;splitTo}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.Elements&nbsp;=&nbsp;[]any{id,&nbsp;curr,&nbsp;datePosted,&nbsp;dateEntered,&nbsp;desc,&nbsp;slots,&nbsp;splits}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;g.book.Elements&nbsp;=&nbsp;append(g.book.Elements,&nbsp;tx)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_XML_TRANSACTIONS:accounts/internal/gnucash/writer/gnucash.go
+</p>This is all just a lot of malarkey to generate the expected transaction with its splits:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&lt;gnc:transaction version="2.0.0"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;trn:id type="guid"&gt;8fafffa713914d96bed806ecb7c18685&lt;/trn:id&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;trn:currency&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;cmdty:space&gt;CURRENCY&lt;/cmdty:space&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;cmdty:id&gt;GBP&lt;/cmdty:id&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/trn:currency&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;trn:date-posted&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;ts:date&gt;2021-10-29 10:59:00 +0000&lt;/ts:date&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/trn:date-posted&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;trn:date-entered&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;ts:date&gt;2021-10-29 10:59:00 +0000&lt;/ts:date&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/trn:date-entered&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;trn:description&gt;&lt;/trn:description&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;trn:slots&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;slot&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;slot:key&gt;date-posted&lt;/slot:key&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;slot:value type="gdate"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;gdate&gt;2021-10-29&lt;/gdate&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/slot:value&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/slot&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;slot&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;slot:key&gt;notes&lt;/slot:key&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;slot:value type="string"&gt;&lt;/slot:value&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/slot&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/trn:slots&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;trn:splits&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;trn:split&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;split:id type="guid"&gt;948211d71ae841a48452fde946509056&lt;/split:id&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;split:reconciled-state&gt;y&lt;/split:reconciled-state&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;split:value&gt;100/100&lt;/split:value&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;split:quantity&gt;100/100&lt;/split:quantity&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;split:account type="guid"&gt;60ae38766cce4d65b5c843911af9414f&lt;/split:account&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/trn:split&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;trn:split&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;split:id type="guid"&gt;dbe06968e0e2472db535fd47a28d03df&lt;/split:id&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;split:reconciled-state&gt;y&lt;/split:reconciled-state&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;split:value&gt;-100/100&lt;/split:value&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;split:quantity&gt;-100/100&lt;/split:quantity&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;split:account type="guid"&gt;b178172425484d66b57febee0a1fdb7b&lt;/split:account&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/trn:split&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/trn:splits&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;/gnc:transaction&gt;<br/>
+</span>
+</blockquote>
+We are now in a good place to take the final step of processing the verbs.<br/>
+<h2>Conclusion
+</h2>
+That felt like a lot of hard work to me.  I wonder, in retrospect, if it is easier to deal with XML by simply having more generic types and manipulating the <tt>XMLName</tt> values more.  But I do now have an XML file which GnuCash can open and show me what I expect to see.<br/>

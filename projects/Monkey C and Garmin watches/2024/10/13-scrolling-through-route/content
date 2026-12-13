@@ -1,0 +1,211 @@
+<br/>
+So far, none of the route information I've seen has actually required scrolling, but I don't think I can rule it out.  On the other hand, I'm very tempted to ignore it because while I am used to the idea of scrolling being handled by the UI toolkit, it seems that this is very much not the case here.  So if I am going to do it myself, I am left having to hand-roll it.<br/>
+<br/>
+Normally, I would consider all my options (sorting the data so that the trams appear in order would be one way to make sure the most relevant information <i>does</i> appear on the screen), but given the nature of this blog and what seems to be involved, I think I am just going to go for it.<br/>
+<br/>
+Up until now, we have been using the UI toolkit with <tt>Layout</tt> and built-in components (specifically the <tt>TextArea</tt>).  But it would seem it is also possible to draw directly to the device using the <tt>Dc</tt> passed into <tt>onUpdate</tt>.  This is, obviously, going to be much harder than just saying "here, <tt>TextArea</tt>, show this string", but I'm up for the challenge if you are, especially since there are a couple of samples out there on the internet.<br/>
+<br/>
+So let us go back to square one.  I'm going to remove the whole of <tt>onLayout</tt> and comment out the variable <tt>textArea</tt> and all it's usages.  I'm only going to comment these out - rather than remove them - to remind myself of what the logic should be.  When everything is wrapped up, I'll delete anything that's left, but in the meantime I suspect I may just end up slipping in an alternate definition of <tt>textArea</tt>.<br/>
+<br/>
+So, starting with <tt>onUpdate</tt>, we can try showing the "Please Wait..." message without using the <tt>textArea</tt>.  We have a  <a href='https://developer.garmin.com/connect-iq/api-docs/Toybox/Graphics/Dc.html'>drawing context</a>, <tt>dc</tt>, and this has (among other things) a  <a href='https://developer.garmin.com/connect-iq/api-docs/Toybox/Graphics/Dc.html#drawText-instance_function'>drawText</a> method.<br/>
+<br/>
+This conveniently seems to do centering for us, so if we can find the centre of the screen, we can presumably do what we want fairly easily.  Fortuitously, there is an example of doing just that earlier on the page, and the <tt>dc</tt> object has <tt>getWidth</tt> and <tt>getHeight</tt> methods.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;if (showWait) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// textArea.setText("\n\nPlease Wait.\nLoading Data...\n");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;showWait = false;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dc.drawText(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dc.getWidth() / 2,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dc.getHeight() / 2,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Graphics.FONT_SMALL,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Please Wait.",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+Sadly, this doesn't seem to work. It's not immediately clear why.  But thinking through what is happening here, I'm aware that <tt>onUpdate</tt> is called in a context, and the drawing context passed in needs to be established and colors set.  Let's try something simpler.  Let's set the foreground color to be white to be sure, and then let's try and draw a box in the lower-right (3 o'clock to 6 o'clock) portion of the display.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function onUpdate(dc as Dc) as Void {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;dc.fillRectangle(dc.getWidth()/2, dc.getHeight()/2, dc.getWidth()/2, dc.getHeight()/2);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (showWait) {<br/>
+</span>
+</blockquote>
+No, nothing doing.  Reviewing the code and thinking about the logic some more, I realize that there is a not-completely-innocous call to <tt>View.onUpdate()</tt> at the end of <i>my</i> <tt>onUpdate</tt>.  It even has an associated comment that it redraws the screen.  Now, up until now I have wanted that at the <i>end</i> of my function so that any updates I may have made to the <tt>TextArea</tt> are applied <i>before</i> it is redrawn.  But now I am not using the layout but redrawing directly, that is probably clearing off the screen the moment I have drawn to it.  Let's reverse that, and call it <i>first</i>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function onUpdate(dc as Dc) as Void {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// Call the parent onUpdate function to redraw the layout<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;View.onUpdate(dc);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;dc.fillRectangle(dc.getWidth()/2, dc.getHeight()/2, dc.getWidth()/2, dc.getHeight()/2);<br/>
+</span>
+</blockquote>
+Well, at least we get the box.  Reviewing the code again, I notice that there is a <tt>showWait</tt> variable that I've used to make sure that we don't show the "waiting..." message once we have data; but if we come through <tt>onUpdate</tt> more than once, we will clear off the message.  Removing the assignment to <tt>false</tt>, the code magically works.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;dc.fillRectangle(dc.getWidth()/2, dc.getHeight()/2, dc.getWidth()/2, dc.getHeight()/2);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (showWait) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// textArea.setText("\n\nPlease Wait.\nLoading Data...\n");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// showWait = false;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dc.drawText(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dc.getWidth() / 2,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dc.getHeight() / 2,<br/>
+</span>
+</blockquote>
+<h2>Let's Throw All That Away
+</h2>
+I've checked all that in on a branch (the HEAD is tagged $METROLINK_MC_ALWAYS_SHOW), but only so that I can have it there to show on this blog.  I'm going to throw it all away - I went down a blind alley.<br/>
+<br/>
+Admittedly, I did what I did for good reasons - I could not scroll a text area, so I needed to replace it with something else.  It seemed the simplest thing was to draw directly on the screen, but actually that isn't so simple.  To carry on from where I was, I would need to figure out how to persist the message to be displayed so that I could keep <tt>onUpdate</tt> reasonably simple.  And that would ultimately lead to another abstraction.  Without even doing it, I can see that I would end up reimplementing the whole of the layout mechanism.  Why?<br/>
+<br/>
+The motivator, of course, is that I can't use (as far as I can tell) my own components with the XML layout compiler in Monkey C.  But just because I can't use their compiler doesn't mean I can't use my own layout.  The compiler in fact generates very simple code.  This is to be found in $bin/gen/.../source:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+module Rez {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;module Drawables {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;} // Drawables<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;module Layouts {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;function RouteLayout(dc as Graphics.Dc) as Array&lt;WatchUi.Drawable&gt; {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var rez_cmp_local_textarea_routeInfo = new WatchUi.TextArea({:identifier=&gt;"routeInfo", :width=&gt;240, :text=&gt;"", :justification=&gt;Gfx.TEXT_JUSTIFY_CENTER, :height=&gt;240, :font=&gt;[Graphics.FONT_MEDIUM] as Array&lt;Graphics.FontType&gt;});<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return [rez_cmp_local_textarea_routeInfo] as Array&lt;WatchUi.Drawable&gt;;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;} // Layouts<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;module Strings {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;} // Strings<br/>
+} // Rez<br/>
+</span>
+</blockquote>
+And let's face it, that's really quite a simple piece of code.  It's basically just creating and initializing a text area and packaging it up in an array.  I could do that myself.<br/>
+<br/>
+So winding back to where we were, I'm going to extract that code and put the line that creates the <tt>TextArea</tt> in my <tt>intialize</tt> constructor and put the array line in <tt>onLayout</tt> and check that everything still works without the XML file being involved.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function initialize(routes as Array&lt;Route&gt;) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.routes = routes;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.textArea = new WatchUi.TextArea({:identifier=&gt;"routeInfo", :width=&gt;240, :text=&gt;"", :justification=&gt;Graphics.TEXT_JUSTIFY_CENTER, :height=&gt;240, :font=&gt;[Graphics.FONT_MEDIUM] as Array&lt;Graphics.FontType&gt;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;View.initialize();<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;function onLayout(dc as Dc) as Void {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;setLayout([self.textArea] as Array&lt;WatchUi.Drawable&gt;);<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+Unsurprisingly, that now works.  So I want to replace the concept of a <tt>TextArea</tt> with a <tt>ScrollArea</tt> which is a component which knows how to draw itself and works in every way like a <tt>TextArea</tt> except it also has methods to <tt>scrollUp</tt> and <tt>scrollDown</tt> when we swipe up and down.<br/>
+<h2><tt>ScrollArea</tt>
+</h2>
+Looking at the  <a href='https://developer.garmin.com/connect-iq/api-docs/Toybox/WatchUi/TextArea.html'>manual page for TextArea</a>, I can see that it inherits from <tt>WatchUi.Drawable</tt>, so I know that I want to do the same.  So let's create a skeleton class for <tt>ScrollArea</tt> and use that instead of <tt>TextArea</tt> in our view:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+import Toybox.WatchUi;<br/>
+import Toybox.Lang;<br/>
+<br/>
+class ScrollArea extends Drawable {<br/>
+&nbsp;&nbsp;var tx as String?;<br/>
+<br/>
+&nbsp;&nbsp;function initialize(options) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Drawable.initialize(options);<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;function setText(tx as String) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.tx = tx;<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+And that "works" as long as you don't want the text to display.<br/>
+<br/>
+In order to have the text display, it is necessary to add a <tt>draw</tt> method to the <tt>ScrollArea</tt> class, and the simplest implementation of that is just to repeat what we did above directly in the view's <tt>onUpdate</tt> method.  As we learnt before, if you want to be able to read the text, you need to specify a drawing color.<br/>
+<br/>
+Either unsurprisingly, or amazingly (depending on your general optimism level), that's all we need to do to replace <tt>TextArea</tt>: the <tt>drawText</tt> method automatically handles newline processing and centering.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function draw(dc as Dc) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;System.println("in draw with " + tx);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (tx != null) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dc.drawText(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dc.getWidth() / 2,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dc.getHeight() / 2,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Graphics.FONT_SMALL,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+So all we need to do now is enable this to scroll.<br/>
+<br/>
+We already have an <tt>InputDelegate</tt> listening for these events, so we just wire up the <tt>SWIPE_UP</tt> and <tt>SWIPE_DOWN</tt> events, redirecting them to the view.  The view, in turn, handles these events by passing them off to the <tt>ScrollArea</tt> and then requesting the view to be refreshed.  The events are handled in the <tt>ScrollArea</tt> by either incrementing or decrementing a (scroll) <tt>offset</tt>, and then the <tt>y</tt> position in <tt>draw</tt> is determined by subtracting a quarter of the screen height for every unit of <tt>offset</tt>.<br/>
+<br/>
+Everything here is about coordinates and directions:  <tt>SWIPE_UP</tt> and <tt>SWIPE_DOWN</tt> act in the opposite manner to which I would expect, so I translate <tt>SWIPE_UP</tt> to <tt>scrollDown</tt>.  This <i>increments</i> offset, because we want to be further down the scroll, but we achieve that by saying we start drawing the (center of) the scroll further up the screen.  It might be clearer to not use the word "scroll" at all and connect <tt>SWIPE_UP</tt> to <tt>viewUp</tt> which decrements <tt>offset</tt>, which can then be <i>added</i> to the <tt>y</tt> value.  Or not.<br/>
+<br/>
+In the navigation handler, we have:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;case SWIPE_UP: {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;view.scrollDown();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case SWIPE_DOWN: {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;view.scrollUp();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+In the view, we add:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function scrollUp() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;textArea.scrollUp();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;WatchUi.requestUpdate();<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;function scrollDown() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;textArea.scrollDown();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;WatchUi.requestUpdate();<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+We add these methods in the <tt>ScrollArea</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function scrollDown() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;offset ++;<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;function scrollUp() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;offset --;<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+And then wrap it all up in <tt>draw</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function draw(dc as Dc) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dc.drawText(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dc.getWidth() / 2,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dc.getHeight() / 2 - (dc.getHeight() * self.offset)/4,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Graphics.FONT_SMALL,<br/>
+</span>
+</blockquote>
+I feel that more should be done here - specifically, there should be some kind of "bounds" within which the <tt>offset</tt> should be kept, but, to be quite honest, I don't care enough.  If you do, add it.  If I do later, I'll add it.  Frankly, there are a bunch more things I'd like to add - but even so, I'm not going to right now.  For now, I need to get this blog published :-)<br/>
+<br/>
+So I checked that in and tagged it as <tt>METROLINK_MC_SCROLL_AREA</tt>.<br/>

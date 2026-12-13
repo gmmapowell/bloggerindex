@@ -1,0 +1,325 @@
+<br/>
+I'm starting to feel a little bit of deadline pressure.<br/>
+<br/>
+I need to get my accounts submitted by the end of September, and it's now the middle of July.  If that doesn't sound like deadline pressure to you, then you're not me 🙂<br/>
+<br/>
+The sample XML I have been working from up until now has been called <tt>no-attach.xml</tt> because it doesn't have any attachments.  The accounts are an attachment, so we need to look at another example that has that.  If it seems to you that I've suddenly changed my focus from CT600 to attachments, it's because <i>my</i> focus at the moment is on getting <i>something</i> complete that HMRC will accept; I can then come back and make something that reflects my accounts and does the appropriate CT600 computations; while that will require more configuration and coding, I'm confident that I can do that, and I don't think that's very interesting.  On the other hand, I suspect that there is significant risk in trying to attach something to the return.<br/>
+<br/>
+I have checked the HMRC sample with accounts attachments in as <tt>ixbrl-accounts.xml</tt>.  This is basically what it has that the other one doesn't:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>ThisPeriodAccounts</b>&gt;yes&lt;<b>/ThisPeriodAccounts</b>&gt;<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>AttachedFiles</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>XBRLsubmission</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>Accounts</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>Instance</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>InlineXBRLDocument</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>!--</b>&nbsp;&nbsp;Place&nbsp;your&nbsp;iXBRL&nbsp;accounts&nbsp;here&nbsp;--&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/InlineXBRLDocument</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/Instance</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/Accounts</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/XBRLsubmission</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/AttachedFiles</b>&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_SAMPLE_ATTACHMENTS:accounts/ct600/ixbrl-accounts.xml
+</p>This is less enlightening than I had hoped.  An example of the ixbrl would be nice.<br/>
+<h2>iXBRL
+</h2>
+I struggled to find examples out there of iXBRL accounts.  There is  <a href='https://www.xbrl.org/'>an organisation</a> that plugs iXBRL, and it has some resources, such as  <a href='https://www.xbrl.org/specification/inlinexbrl-part1/rec-2013-11-18/inlinexbrl-part1-rec-2013-11-18.html'>the specification</a> but the only useful example I could find was  <a href='https://resources.companieshouse.gov.uk/toolsToHelp/pdf/XBRLsample.pdf'>a sample</a> in PDF on the Companies House website.  I would have preferred an XHTML example, but I have extracted the text from the PDF and checked it in as <tt>ixbrl-sample.xml</tt> (we will use this in a bit as our first cut at a document to include) and we can have a look at it.<br/>
+<br/>
+This is an outline:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;<b>?xml&nbsp;version</b>="1.0"<b>&nbsp;encoding</b>="UTF-8"?&gt;<br/>
+&lt;<b>html&nbsp;xmlns</b>="http://www.w3.org/1999/xhtml"<br/>
+&nbsp;&nbsp;&nbsp;<b>&nbsp;xmlns:ix</b>="http://www.xbrl.org/2008/inlineXBRL"<br/>
+&nbsp;&nbsp;&nbsp;<b>&nbsp;xmlns:link</b>="http://www.xbrl.org/2003/linkbase"&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;<b>&nbsp;xmlns:xlink</b>="http://www.w3.org/1999/xlink"&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;<b>&nbsp;xmlns:xbrldi</b>="http://xbrl.org/2006/xbrldi"&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;<b>&nbsp;xmlns:iso4217</b>="http://www.xbrl.org/2003/iso4217"&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;<b>&nbsp;xmlns:uk-gaap-pt</b>="http://www.xbrl.org/uk/gaap/core/2009-09-01"&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;<b>&nbsp;xmlns:uk-gaap-cd-bus</b>="http://www.xbrl.org/uk/cd/business/2009-09-01"&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;<b>&nbsp;xmlns:uk-gaap-rp-dir</b>="http://www.xbrl.org/uk/reports/direp/2009-09-01"<br/>
+&nbsp;&nbsp;&nbsp;<b>&nbsp;xmlns:ixt</b>="http://www.xbrl.org/2008/inlineXBRL/transformation"&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;<b>&nbsp;xmlns:xsi</b>="http://www.w3.org/2001/XMLSchema-instance"&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;<b>&nbsp;xsi:schemaLocation</b>="http://www.w3.org/1999/xhtml&nbsp;http://www.xbrl.org/2008/inlineXBRL/xhtml-inlinexbrl-1_0.xsd"&gt;<br/>
+&nbsp;&nbsp;&lt;<b>head</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>meta&nbsp;name</b>="generator"<b>&nbsp;content</b>="Companies&nbsp;House&nbsp;WebFiling&nbsp;-&nbsp;AA02&nbsp;Form"/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>meta&nbsp;http-equiv</b>="Content-Type"<b>&nbsp;content</b>="text/html;<b>&nbsp;charset</b>=UTF-8"/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>style&nbsp;type</b>="text/css"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/style</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>title</b>&gt;Dormant Company Accounts - CH Sample Company Ltd&lt;<b>/title</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>/head</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>body</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>div&nbsp;class</b>="hidden"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>ix:header</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>ix:hidden</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/ix:hidden</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>ix:references</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>link:schemaRef&nbsp;xlink:type</b>="simple"<b>&nbsp;xlink:href</b>="http://www.xbrl.org/uk/uk-gaap-main-2009-09-01.xsd"/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/ix:references</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>ix:resources</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/ix:resources</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/ix:header</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/div</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>div&nbsp;class</b>="titlepage&nbsp;accountspage&nbsp;pagebreak&nbsp;title"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>p</b>&gt;Registered Number 12345678&lt;<b>/p</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>p</b>&gt;CH Sample Company Ltd&lt;<b>/p</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>p</b>&gt;Dormant Accounts&lt;<b>/p</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>p</b>&gt;31 December 2011&lt;<b>/p</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>p&nbsp;class</b>="dottedLine"/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/div</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>div&nbsp;class</b>="accountspage"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>div&nbsp;class</b>="accountsheader"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>h2&nbsp;class</b>="print"&gt;CH Sample Company Ltd&lt;<b>span&nbsp;class</b>="right"&gt;Registered Number 12345678&lt;<b>/span</b>&gt;&lt;<b>/h2</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>p&nbsp;class</b>="print&nbsp;spacer"/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/div</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>div&nbsp;id</b>="balancesheet"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/div</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>div&nbsp;id</b>="statements"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/div</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>div&nbsp;id</b>="approval"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/div</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/div</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>/body</b>&gt;<br/>
+&lt;<b>/html</b>&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_SAMPLE_ATTACHMENTS:accounts/ct600/ixbrl-sample.xml
+</p>It starts off reasonably enough. XHTML docs are supposed to have a <tt>DOCTYPE</tt>, but I will accept they chose not to do that because it is for inline use. Note all the schema definitions. I wonder if I have those schemas in my technical packs somewhere or if I can download them somewhere. We will need schemas for anything that we want to run through the validator.<br/>
+<br/>
+To comply with the "inline xbrl" rules, the document must be fully self-contained. Since it isn't allowed to have Javascript anyway, linking in script files is not an issue. On the other hand, all the CSS needs to be included as an inline style. For us, I think it will make sense to copy those in from files provided to us in the configuration when we're ready to do that.<br/>
+<br/>
+I don't know about you, but this <tt>ix:header</tt> block seems weird to me. I was expecting everything to be nested inside the visible elements. Why are there things that are sent electronically but would not be in the paper copy? Especially when you are already embedded in an envelope that handles all the authentication?<br/>
+<br/>
+I was very close to the end of the specification before I realized that there is something weird going on here. Weird, but probably very sensible when you understand it.<br/>
+<br/>
+I am going to suggest that <tt>ixbrl</tt> is akin to  <a href='https://gmmapowell.com/technology/literate-programming'>literate programming</a>, and the <tt>ixbrl</tt> content we submit is the woven version of the program. There is a process by which the "original code" - in this case, a straightforward <tt>xbrl</tt> XML document, can be extracted. This needs more things than the paper copy in order to comply with a schema or something, and it needs those things in a particular order. Thus the <tt>ixbrl</tt> needs to contain instructions on how to do that; we will presumably come back to that when we are generating our accounts. Whatever this process is, it is internal to the HMRC, so I'm not sure whether we can duplicate it, or whether we will just have to deal with any errors when we submit our <tt>ixbrl</tt> attachments.<br/>
+<br/>
+In addition to submitting accounts, there is also the requirement (or opportunity?) to submit "tax computations" as an <tt>ixbrl</tt>.  If you thought there weren't many examples of <tt>ixbrl</tt> accounts out there, you'll be even more disappointed by the tax computations.<br/>
+<br/>
+All I could find was a picture in a  <a href='http://archive.xbrl.org/19th/sites/19thconference.xbrl.org/files/FreestyleInlineXBRL-2009-06-23.ppt'>slide deck</a> and  <a href='https://library.croneri.co.uk/cch_uk/pctm/20-300'>an example</a> from a tax preparer.<br/>
+<br/>
+Fortunately, I also have my previous years' accounts which I believe are in <tt>ixbrl</tt>, so hopefully that will help.  I also found  <a href='https://assets.publishing.service.gov.uk/media/5e4e5144d3bf7f3944f0b305/XBRL_tagging.pdf'>this guide</a> which has quite a lot of useful information in it.<br/>
+<br/>
+If we can generate the <tt>ixbrl</tt> for the tax computations, it's at least clear what to do with it in the submitted XML:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>ThisPeriodComputations</b>&gt;yes&lt;<b>/ThisPeriodComputations</b>&gt;<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>AttachedFiles</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>XBRLsubmission</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>Computation</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>Instance</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>InlineXBRLDocument</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>!--</b>&nbsp;&nbsp;Place&nbsp;your&nbsp;iXBRL&nbsp;comps&nbsp;here&nbsp;--&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/InlineXBRLDocument</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/Instance</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/Computation</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/XBRLsubmission</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/AttachedFiles</b>&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_SAMPLE_ATTACHMENTS:accounts/ct600/ixbrl-computations.xml
+</p><h2>Submitting what We Have
+</h2>
+I am now thoroughly bored of reading what I can find and the fruitless searching for other things.  So I want to return to writing code.<br/>
+<br/>
+At the moment, we just have the "no accounts" message hacked in during accounts:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;accounts()&nbsp;any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ElementWithNesting("Accounts",&nbsp;ElementWithText("NoAccountsReason",&nbsp;"Not&nbsp;within&nbsp;charge&nbsp;to&nbsp;CT"))<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;computations()&nbsp;any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ElementWithNesting("Computations",&nbsp;ElementWithText("NoComputationsReason",&nbsp;"Not&nbsp;within&nbsp;charge&nbsp;to&nbsp;CT"))<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_SAMPLE_ATTACHMENTS:accounts/internal/ct600/govtalk/irenvelope.go
+</p>We need to change this to support variable content.  Starting at the top, we can add new customization to the <tt>IREnvelope</tt> (this is still hardcoded, but it drives the rest of the layers):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;Submit(conf&nbsp;*config.Config)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;utr&nbsp;:=&nbsp;conf.Utr<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;utr&nbsp;==&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;utr&nbsp;=&nbsp;conf.Business.TaxNum<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ctr&nbsp;:=&nbsp;&amp;govtalk.IRenvelope{Business:&nbsp;conf.Business,&nbsp;ReturnType:&nbsp;"new",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Sender:&nbsp;"Company",&nbsp;//&nbsp;the&nbsp;<b>type</b>&nbsp;of&nbsp;business&nbsp;we&nbsp;are,&nbsp;I&nbsp;believe.&nbsp;&nbsp;The&nbsp;schema&nbsp;limits&nbsp;it&nbsp;to&nbsp;a&nbsp;handful&nbsp;of&nbsp;options<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;UTR:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;utr,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PeriodStart:&nbsp;"2021-04-01",&nbsp;PeriodEnd:&nbsp;"2022-03-31",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Turnover:&nbsp;100000.0,&nbsp;TradingProfits:&nbsp;0,&nbsp;LossesBroughtForward:&nbsp;0,&nbsp;TradingNetProfits:&nbsp;0,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CorporationTax:&nbsp;0,<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;AccountsIXBRL:&nbsp;"ct600/ixbrl-sample.xml",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NoComputationsReason:&nbsp;"Not&nbsp;within&nbsp;charge&nbsp;to&nbsp;CT",<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;submitOptions&nbsp;:=&nbsp;&amp;govtalk.EnvelopeOptions{Qualifier:&nbsp;"request",&nbsp;Function:&nbsp;"submit",&nbsp;IncludeSender:&nbsp;true,&nbsp;IncludeKeys:&nbsp;true,&nbsp;IncludeBody:&nbsp;true,&nbsp;IRenvelope:&nbsp;ctr}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_IXBRL_ACCOUNTS:accounts/internal/ct600/submission/submit.go
+</p>This is then analyzed in the <tt>IREnvelope</tt> <tt>AsXML</tt> method:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;IRenvelope&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Business&nbsp;&nbsp;&nbsp;config.Business<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;UTR&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ReturnType&nbsp;string<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;PeriodStart&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;PeriodEnd&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Sender&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Turnover&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;float64<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;TradingProfits&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;float64<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;LossesBroughtForward&nbsp;float64<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;TradingNetProfits&nbsp;&nbsp;&nbsp;&nbsp;float64<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;CorporationTax&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;float64<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;NoAccountsReason&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;AccountsIXBRL&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;NoComputationsReason&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ComputationsIXBRL&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+</span>}<br/>
+<br/>
+<b>func</b>&nbsp;(ire&nbsp;*IRenvelope)&nbsp;AsXML()&nbsp;any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ire.NoAccountsReason&nbsp;==&nbsp;""&nbsp;&amp;&amp;&nbsp;ire.AccountsIXBRL&nbsp;==&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("Must&nbsp;give&nbsp;accounts&nbsp;or&nbsp;a&nbsp;reason&nbsp;not&nbsp;to")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ire.NoAccountsReason&nbsp;!=&nbsp;""&nbsp;&amp;&amp;&nbsp;ire.AccountsIXBRL&nbsp;!=&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("Must&nbsp;EITHER&nbsp;give&nbsp;accounts&nbsp;OR&nbsp;a&nbsp;reason&nbsp;not&nbsp;to")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ire.NoComputationsReason&nbsp;==&nbsp;""&nbsp;&amp;&amp;&nbsp;ire.ComputationsIXBRL&nbsp;==&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("Must&nbsp;give&nbsp;computations&nbsp;or&nbsp;a&nbsp;reason&nbsp;not&nbsp;to")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ire.NoComputationsReason&nbsp;!=&nbsp;""&nbsp;&amp;&amp;&nbsp;ire.ComputationsIXBRL&nbsp;!=&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("Must&nbsp;EITHER&nbsp;give&nbsp;computations&nbsp;OR&nbsp;a&nbsp;reason&nbsp;not&nbsp;to")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_IXBRL_ACCOUNTS:accounts/internal/ct600/govtalk/irenvelope.go
+</p>And used to build the <tt>summary</tt>, and then the attachments are added to the end of the overall return:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;summary&nbsp;:=&nbsp;ElementWithNesting("ReturnInfoSummary",&nbsp;ire.accounts(),&nbsp;ire.computations())<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;turnover&nbsp;:=&nbsp;ElementWithNesting("Turnover",&nbsp;ElementWithText("Total",&nbsp;fmt.Sprintf("%.2f",&nbsp;ire.Turnover)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;calc&nbsp;:=&nbsp;ElementWithNesting("CompanyTaxCalculation",&nbsp;ire.taxCalc())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;too&nbsp;:=&nbsp;ElementWithNesting("CalculationOfTaxOutstandingOrOverpaid",&nbsp;ire.cotoo())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;decl&nbsp;:=&nbsp;ElementWithNesting("Declaration",&nbsp;decl())<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;attachments&nbsp;:=&nbsp;ire.figureAttachments()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;attach&nbsp;any<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;attachments&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;attach&nbsp;=&nbsp;ElementWithNesting("AttachedFiles",&nbsp;ElementWithNesting("XBRLsubmission",&nbsp;attachments))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ctr&nbsp;:=&nbsp;MakeCompanyTaxReturn(ire.ReturnType,&nbsp;ci,&nbsp;summary,&nbsp;turnover,&nbsp;calc,&nbsp;too,&nbsp;decl,&nbsp;attach)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;MakeIRenvelopeMessage(irh,&nbsp;ctr)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_IXBRL_ACCOUNTS:accounts/internal/ct600/govtalk/irenvelope.go
+</p>The excuses are now conditional:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(ire&nbsp;*IRenvelope)&nbsp;accounts()&nbsp;any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ire.NoAccountsReason&nbsp;!=&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ElementWithNesting("Accounts",&nbsp;ElementWithText("NoAccountsReason",&nbsp;ire.NoAccountsReason))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ElementWithNesting("Accounts",&nbsp;ElementWithText("ThisPeriodAccounts",&nbsp;"yes"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(ire&nbsp;*IRenvelope)&nbsp;computations()&nbsp;any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ire.NoComputationsReason&nbsp;!=&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ElementWithNesting("Computations",&nbsp;ElementWithText("NoComputationsReason",&nbsp;ire.NoComputationsReason))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ElementWithNesting("Computations",&nbsp;ElementWithText("ThisPeriodComputations",&nbsp;"yes"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_IXBRL_ACCOUNTS:accounts/internal/ct600/govtalk/irenvelope.go
+</p>And code appears at the end to generate XML elements for the attached accounts and computations:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(ire&nbsp;*IRenvelope)&nbsp;figureAttachments()&nbsp;[]any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;[]any{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ire.AccountsIXBRL&nbsp;!=&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;acxml&nbsp;:=&nbsp;ElementWithNesting("Accounts",&nbsp;ElementWithNesting("Instance",&nbsp;ContentFromFile("InlineXBRLDocument",&nbsp;ire.AccountsIXBRL)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;append(ret,&nbsp;acxml)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_IXBRL_ACCOUNTS:accounts/internal/ct600/govtalk/irenvelope.go
+</p>We need some more tricks from Go's book of tricks for manipulating XML to get this to work by just including a file from the disk (which is probably only temporary as we expect to generate this later, but we will probably end up inlining CSS):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;ContentElement&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLName&nbsp;xml.Name<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;Content&nbsp;[]byte&nbsp;`xml:",innerxml"`<br/>
+</span>}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_IXBRL_ACCOUNTS:accounts/internal/ct600/govtalk/xml.go
+</p>The <tt>innerxml</tt> here says that this is a "string" which contains formatted XML, so don't reformat it.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;ContentFromFile(tag,&nbsp;filename&nbsp;string)&nbsp;*ContentElement&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fp,&nbsp;err&nbsp;:=&nbsp;os.Open(filename)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("Could&nbsp;not&nbsp;read&nbsp;%s:&nbsp;%v",&nbsp;filename,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;fp.Close()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;io.ReadAll(fp)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("Could&nbsp;not&nbsp;read&nbsp;%s:&nbsp;%v",&nbsp;filename,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ContentElement{XMLName:&nbsp;xml.Name{Local:&nbsp;tag},&nbsp;Content:&nbsp;bs}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_IXBRL_ACCOUNTS:accounts/internal/ct600/govtalk/xml.go
+</p>And we can create one of these by reading a file and not doing sensible error handling because I can't be bothered right now (it may appear at some point).<br/>
+<br/>
+We can now run through that submission and get to this point when we check the response:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2 error(s) reported:<br/>
+&nbsp;&nbsp;Code  Raised By            Location   Type       Message                                           <br/>
+&nbsp;&nbsp;3001  Department                      business   The submission of this document has failed due to departmental specific business logic in the Body tag.<br/>
+&nbsp;&nbsp;4999  ChRIS                /hd:GovTalkMessage[1]/hd:Body[1]/ct:IRenvelope[1]/ct:CompanyTaxReturn[1]/ct:AttachedFiles[1]/ct:XBRLsubmission[1]/ct:Accounts[1]/ct:Instance[1]/ct:InlineXBRLDocument[1] schema     Internal schema validation error                 <br/>
+</span>
+</blockquote>
+OK, given that it does appear to validate on my end (before we submit it), we have to figure that the problem here is that the inline document itself fails schema validation.  It would be nice if it gave a crisper error.  It would be nice if there were more throughly worked examples.  Within the realm of reality though, it would be nice if I had more schema definitions to check it against.  I can at least go and look for those.<br/>
+<h2>Conclusion
+</h2>
+It wasn't easy, but it wasn't hard to include the accounts <tt>ixbrl</tt> document in the document we submitted to the government.  But, for some reason, it was rejected there.  I need to look into that.<br/>

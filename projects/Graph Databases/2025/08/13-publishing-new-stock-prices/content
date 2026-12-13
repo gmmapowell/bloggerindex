@@ -1,0 +1,238 @@
+<br/>
+The next step in the process is to enable the sending of updates from the cloud to our webapp.<br/>
+<br/>
+This is essentially very simple, but as with everything else, we need to put in significant effort to wire it up.<br/>
+<br/>
+But there is a very cheap way of sending <b>an</b> update to the browser, which is to use the <tt>apigatewaymanagementapi</tt>  <a href='https://docs.aws.amazon.com/code-library/latest/ug/apigatewaymanagementapi_example_apigatewaymanagementapi_PostToConnection_section.html'>subcommand</a> of the <tt>aws</tt> command line tool.  This is always a little weird to me because the mental model I have of a websocket is analogous to a socket, and there is a <i>lambda</i> on the far end.  This is not true, of course.<br/>
+<br/>
+The websocket is owned by APIGateway, and so anybody that wants to send anything down the socket needs to contact APIGateway and send a request.  As we saw last time, for this to work they need two things:<br/>
+<ul>
+  <li>connectivity to the APIGateway;
+  <li>the "<tt>execute-api:ManageConnections</tt>" permission on the appropriate resource.
+</ul>
+Fortunately, the gateway is out on the open internet and my "admin" user has the permission.  So I can just run this command:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+AWS_PROFILE=ziniki-admin aws apigatewaymanagementapi post-to-connection --data '"Hello from API Gateway!"' --endpoint-url https://n2n2psybtd.execute-api.us-east-1.amazonaws.com/development --connection-id "O_nmJfJWoAMCE9w="<br/>
+</span>
+</blockquote>
+And if I look in the console of my browser, I see a message like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+MessageEvent {isTrusted: true, data: '"Hello from API Gateway!"', origin: 'wss://n2n2psybtd.execute-api.us-east-1.amazonaws.com', lastEventId: '', source: null, …}<br/>
+</span>
+</blockquote>
+I know what you're thinking: how did that work and where did that <tt>connection-id</tt> come from?  (Actually, you're probably only wondering one of those).<br/>
+<br/>
+The <tt>connection-id</tt> is a key which tells APIGateway <b>which</b> of the many websockets it's currently holding onto to send the message to.  Each websocket is automatically given this identifier with every incoming request.  You can use it to respond as we did in the last episode, or you can store it to send asynchronous messages (as we'll do in the next episode).  For simplicity, I sent it over with the data in the response from the lambda, and just pulled it out of there to put it in the command line now.<br/>
+<h2>Doing this Programmatically
+</h2>
+I just sent a trivial message here, which was displayed, but did not have the appropriate action.  With a little bit of thought better could be done from the command line.  But we are going to skip that step and move straight onto doing it with another API Gateway and another lambda.  The idea here is that we can send new prices for one or more stocks from the command line (using <tt>curl</tt>) and then they will be automatically updated and the connections notified.  For now, we are going to provide the connection ids; the final step (next time) will be to use neptune and dynamo to coordinate all this.<br/>
+<br/>
+For some reason, when using APIGateway, you have to configure <i>either</i> a websocket gateway or an http gateway, so we can't reuse our existing gateway but need to declare a new one.  We <i>could</i> reuse the same lambda, but that doesn't seem like a good choice to me right now, so we are going to declare another one of those as well.  Obviously (since it will need access to Neptune) it needs to be in the same VPC.  And since it will want to send messages to the websockets, we need the IPv6 "dualstack" property.  Even though the new API Gateway won't be handling websockets, it seems to make sense to make that IPv6 compatible as well.<br/>
+<br/>
+So we add this to our <tt>infrastructure.dply</tt> file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+Now&nbsp;we&nbsp;"duplicate"&nbsp;everything&nbsp;<b>for</b>&nbsp;the&nbsp;flow&nbsp;to&nbsp;publish&nbsp;new&nbsp;prices.&nbsp;&nbsp;Things&nbsp;are<br/>
+not&nbsp;quite&nbsp;the&nbsp;same,&nbsp;but&nbsp;close.<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;lambda.function&nbsp;"publish-lambda"&nbsp;=&gt;&nbsp;publish_lambda<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@teardown&nbsp;delete<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Runtime&nbsp;&lt;-&nbsp;"go"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Code&nbsp;&lt;=&nbsp;aws.S3.Location<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Bucket&nbsp;&lt;-&nbsp;"ignorance-bucket.blogger.com"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Key&nbsp;&lt;-&nbsp;"lambda-publish.zip"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Role&nbsp;&lt;=&nbsp;aws.IAM.WithRole&nbsp;"ignorance-lambda-role"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;assume<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;"sts:AssumeRole"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;principal&nbsp;"Service"&nbsp;"lambda.amazonaws.com"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;policy<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;aws.action.ec2.CreateNetworkInterface&nbsp;"*"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;aws.action.ec2.DescribeNetworkInterfaces&nbsp;"*"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;aws.action.ec2.DeleteNetworkInterface&nbsp;"*"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;"logs:CreateLogGroup"&nbsp;"*"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;"logs:CreateLogStream"&nbsp;"*"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;"logs:PutLogEvents"&nbsp;"*"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;"execute-api:ManageConnections"&nbsp;"arn:aws:execute-api:*:*:*/development/*/@connections/*"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PublishVersion&nbsp;&lt;-&nbsp;true<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Alias&nbsp;&lt;-&nbsp;"next"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;VpcConfig&nbsp;&lt;=&nbsp;aws.VPC.Config<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;DualStack&nbsp;&lt;-&nbsp;true<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Subnets&nbsp;&lt;-&nbsp;vpc-&gt;subnets<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;SecurityGroups&nbsp;&lt;-&nbsp;vpc-&gt;securityGroups<br/>
+<br/>
+We&nbsp;want&nbsp;to&nbsp;work&nbsp;through&nbsp;the&nbsp;alias,&nbsp;which&nbsp;was&nbsp;just&nbsp;created,&nbsp;so&nbsp;find&nbsp;that&nbsp;specifically<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;find&nbsp;aws.Lambda.Alias&nbsp;"next"&nbsp;=&gt;&nbsp;publishAlias<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;FunctionName&nbsp;&lt;-&nbsp;"publish-lambda"<br/>
+<br/>
+Now&nbsp;we&nbsp;need&nbsp;to&nbsp;define&nbsp;a&nbsp;websocket&nbsp;API&nbsp;Gateway&nbsp;to&nbsp;access&nbsp;this&nbsp;lambda:<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;api.gatewayV2&nbsp;"stock-publish"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@teardown&nbsp;delete<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Protocol&nbsp;&lt;-&nbsp;"http"<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;IpAddressType&nbsp;&lt;-&nbsp;"dualstack"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;integration&nbsp;"lambda"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Type&nbsp;&lt;-&nbsp;"AWS_PROXY"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Uri&nbsp;&lt;-&nbsp;publishAlias-&gt;arn<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PayloadFormatVersion&nbsp;&lt;-&nbsp;"2.0"<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;route&nbsp;"$default"&nbsp;"lambda"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;stage&nbsp;"development"<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_PUBLISH:neptune/dply/infrastructure.dply
+</p>This is basically the same as for the watch lambda except we are configuring an HTTP gateway rather than a websocket one.<br/>
+<br/>
+So we just need to implement a lambda which does the publication for us.  This is similar in a lot of ways to the watch lambda, but it has a different prototype for the handle function because it's an HTTP handler, not a websocket handler.<br/>
+<br/>
+Here's the prologue ceremony:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"context"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"encoding/base64"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/url"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"strconv"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"strings"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-lambda-go/events"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-lambda-go/lambda"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/neptune/internal/client"<br/>
+)<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_PUBLISH:neptune/lambda/publish/main.go
+</p>Starting at the end, <tt>main()</tt> identifies the actual handler function:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;lambda.Start(handleRequest)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_PUBLISH:neptune/lambda/publish/main.go
+</p>So now we can move on to actually writing the handler:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;sender&nbsp;*client.Sender<br/>
+<br/>
+<b>func</b>&nbsp;handleRequest(ctx&nbsp;context.Context,&nbsp;event&nbsp;events.APIGatewayV2HTTPRequest)&nbsp;(events.APIGatewayV2HTTPResponse,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;sender&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sender&nbsp;=&nbsp;client.NewSender("n2n2psybtd.execute-api.us-east-1.amazonaws.com",&nbsp;"development")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;formData,&nbsp;r,&nbsp;err&nbsp;:=&nbsp;readForm(&amp;event)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;r&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;*r,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;quotes,&nbsp;r,&nbsp;err&nbsp;:=&nbsp;buildQuotes(formData)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;r&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;*r,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;a&nbsp;hack&nbsp;right&nbsp;now;&nbsp;will&nbsp;be&nbsp;replaced&nbsp;with&nbsp;neptune<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;connIds&nbsp;:=&nbsp;formData["connId"]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;connId&nbsp;:=&nbsp;range&nbsp;connIds&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;quotes&nbsp;%v;&nbsp;sending&nbsp;to&nbsp;%s\n",&nbsp;quotes,&nbsp;connId)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sender.SendTo(connId,&nbsp;quotes)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resp&nbsp;:=&nbsp;events.APIGatewayV2HTTPResponse{StatusCode:&nbsp;200,&nbsp;Body:&nbsp;""}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;resp,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_PUBLISH:neptune/lambda/publish/main.go
+</p>Note that to make this work, I have refactored the watch lambda to extract all the relevant methods to the <tt>internal</tt> packages.  In reality, files in <tt>lambda</tt> packages should be treated exactly the same as those in <tt>main</tt> packages: the minimum amount of code should go there.  I broke this rule with the watcher because I wanted to get something to work.  But even so, I feel more of both of these lambda main functions should be extracted into <tt>internal</tt>.<br/>
+<br/>
+The <tt>sender</tt> is an instance variable which is the client responsible for communicating with the websocket(s).  The <tt>Sender</tt> is the name of the abstraction we created when refactoring. Note that we are not using the name of <b>this</b> api gateway but the one that serves the websockets.  Blind copying of the <tt>watcher</tt> code would lead to us passing in the current domain name.  Obviously, in the "real" world, this would not be hardcoded; probably it would be an environment variable attached to the lambda definition in the deployer file, but this is just a demo, so let's press on.<br/>
+<br/>
+There are obviously decisions to be made about how we indicate the variables to be passed in the HTTP request; I have decided to use form data; this would be a good fit for an old-style web form, but is also compatible with AJAX requests and, most importantly for us, is easy to use with <tt>curl</tt>.<br/>
+<br/>
+Once we have the form data, we can build this into a list of <tt>Quote</tt> objects, which are the same objects we already used with the watcher, which have already been set up to encode into JSON.<br/>
+<br/>
+We then retrieve the list of connection ids from the form data, and then for each connection id we post the quotes to the management gateway with that id.<br/>
+<br/>
+Finally, we return a status code of <tt>200</tt> to indicate success with no message (yes, we possibly should use <tt>204</tt>).<br/>
+<br/>
+This code obviously depends on supporting functions which are dull processing, but for completeness here they are:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;readForm(event&nbsp;*events.APIGatewayV2HTTPRequest)&nbsp;(url.Values,&nbsp;*events.APIGatewayV2HTTPResponse,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;method&nbsp;:=&nbsp;event.RequestContext.HTTP.Method<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;method&nbsp;!=&nbsp;"POST"&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("request&nbsp;was&nbsp;not&nbsp;POST&nbsp;but&nbsp;%s\n",&nbsp;method)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;&amp;events.APIGatewayV2HTTPResponse{StatusCode:&nbsp;400,&nbsp;Body:&nbsp;"must&nbsp;use&nbsp;POST"},&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;contentType&nbsp;:=&nbsp;event.Headers["content-type"]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!strings.Contains(contentType,&nbsp;"application/x-www-form-urlencoded")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("content&nbsp;<b>type</b>&nbsp;did&nbsp;not&nbsp;say&nbsp;it&nbsp;was&nbsp;a&nbsp;form&nbsp;but&nbsp;%s\n",&nbsp;contentType)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;&amp;events.APIGatewayV2HTTPResponse{StatusCode:&nbsp;400,&nbsp;Body:&nbsp;"must&nbsp;use&nbsp;content&nbsp;<b>type</b>&nbsp;application/x-www-form-urlencoded"},&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;body&nbsp;:=&nbsp;event.Body<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;event.IsBase64Encoded&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;decodedBody,&nbsp;err&nbsp;:=&nbsp;base64.StdEncoding.DecodeString(body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("error&nbsp;decoding&nbsp;base64:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;&amp;events.APIGatewayV2HTTPResponse{StatusCode:&nbsp;500,&nbsp;Body:&nbsp;"decoding&nbsp;base64&nbsp;failed"},&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;body&nbsp;=&nbsp;string(decodedBody)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Parse&nbsp;the&nbsp;form&nbsp;data<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;formData,&nbsp;err&nbsp;:=&nbsp;url.ParseQuery(body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("error&nbsp;parsing&nbsp;body&nbsp;as&nbsp;query:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;&amp;events.APIGatewayV2HTTPResponse{StatusCode:&nbsp;500,&nbsp;Body:&nbsp;"parsing&nbsp;failed"},&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;formData,&nbsp;nil,&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;buildQuotes(formData&nbsp;url.Values)&nbsp;([]client.Quote,&nbsp;*events.APIGatewayV2HTTPResponse,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tickers&nbsp;:=&nbsp;formData["ticker"]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;prices&nbsp;:=&nbsp;formData["price"]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(tickers)&nbsp;!=&nbsp;len(prices)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("mismatched&nbsp;tickers&nbsp;and&nbsp;prices:&nbsp;%d&nbsp;%d\n",&nbsp;len(tickers),&nbsp;len(prices))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;&amp;events.APIGatewayV2HTTPResponse{StatusCode:&nbsp;400,&nbsp;Body:&nbsp;"mismatched&nbsp;tickers&nbsp;and&nbsp;prices"},&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;quotes&nbsp;[]client.Quote<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;t&nbsp;:=&nbsp;range&nbsp;tickers&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ps&nbsp;:=&nbsp;prices[i]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;p,&nbsp;err&nbsp;:=&nbsp;strconv.Atoi(ps)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;parse&nbsp;%s&nbsp;as&nbsp;a&nbsp;number\n",&nbsp;ps)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;&amp;events.APIGatewayV2HTTPResponse{StatusCode:&nbsp;400,&nbsp;Body:&nbsp;fmt.Sprintf("not&nbsp;a&nbsp;number:&nbsp;%s",&nbsp;ps)},&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;quotes&nbsp;=&nbsp;append(quotes,&nbsp;client.Quote{Ticker:&nbsp;t,&nbsp;Price:&nbsp;p})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;quotes,&nbsp;nil,&nbsp;nil<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_PUBLISH:neptune/lambda/publish/main.go
+</p>We can now send through an update message like so:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+curl -vk -HContent-Type:application/x-www-form-urlencoded -d ticker=AAPL -d price=2400 -d ticker=GOOG -d price=31300 -d connId=PCjUkcrRIAMCI-w= https://uxfcmjy8e7.execute-api.us-east-1.amazonaws.com/development<br/>
+</span>
+</blockquote>
+This appears in our browser window.<br/>
+<h2>Conclusion
+</h2>
+We have been able to configure everything to publish updated stock prices using an APIGateway and a Lambda.  Now we just need to couple everything up to Neptune.<br/>

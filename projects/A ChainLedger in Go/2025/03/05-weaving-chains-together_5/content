@@ -1,0 +1,337 @@
+The final step of the process by which we build the blockchain (before we turn our attention to testing and implementing on AWS) is to weave all these individual chains together.<br/>
+<br/>
+At the moment, each node has generated its own transactions and its own blocks, and chained those blocks together.  Each node has distributed its transactions and blocks to all the other nodes, and all of them have been stored in journals <i>specific to the originating node</i>: we have created multiple copies of all the transactions and blocks, and that "should" be enough, but there is one more step I want to go through.<br/>
+<br/>
+At any given moment in time <tt>T</tt>, each node has produced a "latest" block and that should have been sent to all the other nodes.  At a point of eventual consistency, all the nodes will have the same set of blocks which were the latest at time <tt>T</tt>.  We can thus define a <tt>Weave</tt> as a structure that contains:<br/>
+<ul>
+  <li>The unique timestamp associated with the <tt>Weave</tt> (i.e. the time <tt>T</tt>);
+  <li>The previous <tt>Weave.ID</tt>, if any;
+  <li>A list of all the nodes, together with the ID of the <i>last</i> Block they published before <i>or at</i> time <tt>T</tt>.
+</ul>
+Note that for consistency, the list of block ids will be in alphabetical order by node name (i.e. the ASCII collation order of the URL strings of each node).<br/>
+<br/>
+We can then <i>hash</i> this value and come up with a unique hash for "the overall weave at time <tt>T</tt>".<br/>
+<br/>
+Separately (and not today), we will require all the nodes to provide a signature for that hash: why this is separate will become clear when we get there.<br/>
+<h2>Defining the Weave
+</h2>
+First things first: we need to define a type to hold the <tt>Weave</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;records<br/>
+<br/>
+<b>import</b>&nbsp;"github.com/gmmapowell/ChainLedger/internal/types"<br/>
+<br/>
+<b>type</b>&nbsp;Weave&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ID&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;types.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ConsistentAt&nbsp;types.Timestamp<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;PrevID&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;types.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;LatestBlocks&nbsp;[]NodeBlock<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_OUTLINE:internal/records/weave.go
+</p>This depends on the idea of a <tt>NodeBlock</tt> which is a pair of the node name and its latest block ID:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;records<br/>
+<br/>
+<b>import</b>&nbsp;"github.com/gmmapowell/ChainLedger/internal/types"<br/>
+<br/>
+<b>type</b>&nbsp;NodeBlock&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;NodeName&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;LatestBlockID&nbsp;types.Hash<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_OUTLINE:internal/records/nodeblock.go
+</p>And then we need a class that can create the <tt>Weave</tt>.  For hopefully obvious reasons, I've called this a <tt>Loom</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;loom<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/records"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/types"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Loom&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(loom&nbsp;*Loom)&nbsp;WeaveAt(when&nbsp;types.Timestamp)&nbsp;*records.Weave&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;records.Weave{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_OUTLINE:internal/loom/loom.go
+</p>Copying the process we followed for building blocks, we also have a thread that will build the <tt>Weave</tt>s on a time basis:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;loom<br/>
+<br/>
+<b>import</b>&nbsp;"github.com/gmmapowell/ChainLedger/internal/helpers"<br/>
+<br/>
+<b>type</b>&nbsp;LoomThread&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Start()<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;IntervalLoomThread&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;helpers.Clock<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;loom&nbsp;&nbsp;*Loom<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(t&nbsp;*IntervalLoomThread)&nbsp;Start()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;t.Run()<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(t&nbsp;*IntervalLoomThread)&nbsp;Run()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;t.loom.WeaveAt(t.clock.Time())<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_OUTLINE:internal/loom/loom_thread.go
+</p>(I have put a minimal skeleton in each of these, mainly to stop Go complaining about things not being used; none of this is actually used, because I haven't wired it in.)<br/>
+<h2>Getting it Started
+</h2>
+Following along with the model from the <tt>Blocker</tt>, we will call  <tt>Start</tt> on this thread when we start up the node<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;loom<br/>
+<br/>
+<b>import</b>&nbsp;"github.com/gmmapowell/ChainLedger/internal/helpers"<br/>
+<br/>
+<b>type</b>&nbsp;LoomThread&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Start()<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;IntervalLoomThread&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;helpers.Clock<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;loom&nbsp;&nbsp;*Loom<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(t&nbsp;*IntervalLoomThread)&nbsp;Start()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;t.Run()<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(t&nbsp;*IntervalLoomThread)&nbsp;Run()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;t.loom.WeaveAt(t.clock.Time())<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewLoom(clock&nbsp;helpers.Clock)&nbsp;LoomThread&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;loom&nbsp;:=&nbsp;&amp;Loom{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;IntervalLoomThread{clock:&nbsp;clock,&nbsp;loom:&nbsp;loom}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_START_THREAD:internal/loom/loom_thread.go
+</p>Now we need to make the thread call the <tt>Loom</tt> on a repeating basis.  But when?<br/>
+<h2>When Do We Weave?
+</h2>
+It's vitally important that each Weave is generated on all the nodes using the same set of blocks, which means they all have to generate a block based on a specific moment in (Unix) time.  To be clear, they don't need to actually <i>weave</i> at the same time, but they need to weave based on the data that was present at a single moment in time.  And their clocks do not need to be in sync (although it helps if they are close) - they are working on the times at which each of the nodes <i>said</i> it did the work.<br/>
+<br/>
+But how do they pick a time that they can all agree on?<br/>
+<br/>
+This is one of the big problems in distributed software: agreeing on anything.  Generally, you either need to designate one node the "leader", in which case you have a single point of failure (if that node goes down, who leads?) or you have to have some kind of system for deciding how to resolve different opinions.<br/>
+<br/>
+On the other hand, if you can decide on a "rule" that you can build into the software, you can avoid all of these issues.  In this case, there is an obvious rule to follow which will generate the same results on all the nodes.  It is this:<br/>
+<br/>
+<b>Generate a weave at a regular heartbeat of Nms, and do it when the unix time on your local clock modulo N is zero.</b><br/>
+<br/>
+That is, have a recurring heartbeat, which fires at least every <tt>N</tt>ms or so; when it does, take the current time and "clear out" the bottom <tt>N</tt>ms, so that the result is an exact multiple of <tt>N</tt>.  If that weave hasn't been built yet, then build it now.<br/>
+<br/>
+I'm going to take advantage of that check on previous work and have my clock go three times as fast as I want to weave: this reduces the possibility that I simply "miss" an interval and means that it will generally produce a weave within about <tt>N</tt>/6ms of the registered time.<br/>
+<br/>
+For now, I am going to specify a value of 1000ms (or 1s) for <tt>N</tt>.  This is very frequent and I don't think such a value would be appropriate for a production system; I would probably choose 60,000ms (or 1 minute).  On the other hand, remember that until the final <tt>Weave</tt> is generated, you do not have guaranteed transactional integrity and non-repudiability, so a granularity of many minutes or hours would delay the time when anyone could declare the transaction "complete".<br/>
+<h2>How Do We Specify This?
+</h2>
+It's quite simple: this is a system-wide configuration parameter.  The obvious thing to do is to put it right in the code, but since we have a configuration file, I'm going to put it there.  Note that it's really important that you specify the same value on all nodes, and it would probably a good idea on startup for the nodes to agree on this value.  An alternative would be to have this configuration - along with the names and public keys of all the nodes - in a central place.  For now, I'm just going to put it at the top level of the harness configuration and make that work its way through all the nodes, although it's so dull I'm going to do it off camera.<br/>
+<h2>The Loom Loop
+</h2>
+With all that in place, we can now update the <tt>LoomThread</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(t&nbsp;*IntervalLoomThread)&nbsp;Run()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;delay&nbsp;:=&nbsp;time.Duration(t.interval/3)&nbsp;*&nbsp;time.Millisecond<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;:=&nbsp;t.clock.After(delay)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;select&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;weaveBefore&nbsp;:=&nbsp;&lt;-timer:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;weaveBefore&nbsp;=&nbsp;weaveBefore.RoundTime(t.interval)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!t.myjournal.HasWeaveAt(weaveBefore)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;weave&nbsp;:=&nbsp;t.loom.WeaveAt(weaveBefore)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.myjournal.StoreWeave(weave)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;=&nbsp;t.clock.After(delay)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_REGULAR_BUILD:internal/loom/loom_thread.go
+</p><tt>RoundTime</tt> is a new method we have defined on <tt>types.Timestamp</tt> which returns a timestamp which is an exact multiple of the argument <tt>granularity</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(ts&nbsp;Timestamp)&nbsp;RoundTime(granularity&nbsp;int)&nbsp;Timestamp&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;i64&nbsp;:=&nbsp;int64(ts)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;i64&nbsp;/=&nbsp;int64(granularity)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;i64&nbsp;*=&nbsp;int64(granularity)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;Timestamp(i64)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_REGULAR_BUILD:internal/types/timestamp.go
+</p>The <tt>Journaller</tt> is given the job of recording the weaves.  We have two operations we are using here: <tt>HasWeaveAt</tt> and <tt>StoreWeave</tt>.  Putting all of the plumbing to one side, the core of the code is handled here:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;LaunchJournalThread(name&nbsp;string,&nbsp;finj&nbsp;helpers.FaultInjection)&nbsp;chan&lt;-&nbsp;JournalCommand&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;txs&nbsp;[]*records.StoredTransaction<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;blocks&nbsp;[]*records.Block<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;weaves&nbsp;:=&nbsp;make(map[types.Timestamp]*records.Weave)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make(chan&nbsp;JournalCommand,&nbsp;20)<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalHasWeaveAtCommand:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;v.ResultChan&nbsp;&lt;-&nbsp;weaves[v.When]&nbsp;!=&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalStoreWeaveCommand:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;weaves[v.Weave.ConsistentAt]&nbsp;=&nbsp;v.Weave<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_REGULAR_BUILD:internal/storage/journal_thread.go
+</p>We are storing the <tt>Weave</tt>s in a map based on their timestamp because this makes it very easy to find if there is one already defined for a given timestamp.  This is the only case we have right now, and I'm thinking that any other cases we have will probably also want to access them based on timestamp, so I think it's a good fit, but if something comes up, we can always revisit that decision.<br/>
+<br/>
+And when we run it we see that we are trying to weave together the blocks on a regular basis but not duplicating them:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/03/04 14:44:43 http://localhost:5001 weaving at 1741099483000<br/>
+2025/03/04 14:44:43 http://localhost:5002 weaving at 1741099483000<br/>
+2025/03/04 14:44:44 http://localhost:5001 weaving at 1741099484000<br/>
+2025/03/04 14:44:44 http://localhost:5002 weaving at 1741099484000<br/>
+2025/03/04 14:44:45 http://localhost:5001 weaving at 1741099485000<br/>
+2025/03/04 14:44:45 http://localhost:5002 weaving at 1741099485000<br/>
+</span>
+</blockquote>
+(Note that each timestamp is an exact multiple of 1000.)<br/>
+<h2>Actually Weaving the Blocks
+</h2>
+We have built the loop and, to make it work, we have built something approximating a <tt>Weave</tt>, but we certainly haven't met the contract we set for ourselves.  That is going to require quite a bit more work, most of which is more plumbing.  I'll just quietly get on with that and just point to the highlights.<br/>
+<br/>
+The <tt>Weave</tt> <tt>ID</tt> is the first thing in the <tt>struct</tt>, but it's the hardest thing to calculate, because it is a hash of all the other fields, so we need to assemble those first.<br/>
+<br/>
+<tt>ConsistentAt</tt> is the timestamp we have been passed in.<br/>
+<br/>
+<tt>PrevID</tt> seems fairly easy; we just need to keep track of each time we generate a <tt>Weave</tt> and record that.  The first one will be <tt>nil</tt> or blank or something.<br/>
+<br/>
+The block ids are, understandably, the most complicated piece.  But let's take it slowly and it will all become clear.<br/>
+<br/>
+We know we want a slice of <tt>NodeBlock</tt>, so we can create that:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(loom&nbsp;*Loom)&nbsp;WeaveAt(when&nbsp;types.Timestamp,&nbsp;prev&nbsp;*records.Weave)&nbsp;*records.Weave&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;prevID&nbsp;types.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;prev&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;prevID&nbsp;=&nbsp;prev.ID<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;nbs&nbsp;:=&nbsp;make([]records.NodeBlock,&nbsp;len(loom.allJournals))<br/>
+</span>
+</blockquote>
+</span><p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_LOOM_COMPLETE:internal/loom/loom.go
+</p>We then want a big loop which can figure out, for each of the nodes in the system that "this node" knows about, what the node name and ID of the most recent block recorded by that node are.  We'll delegate figuring that out to the journal, and just assemble the pieces here:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;k&nbsp;:=&nbsp;0<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;n,&nbsp;j&nbsp;:=&nbsp;range&nbsp;loom.allJournals&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;blk&nbsp;:=&nbsp;j.LatestBlockBy(when)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(blk)&nbsp;==&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil&nbsp;//&nbsp;it&nbsp;is&nbsp;not&nbsp;possible&nbsp;to&nbsp;weave&nbsp;<b>if</b>&nbsp;we&nbsp;don't&nbsp;have&nbsp;at&nbsp;least&nbsp;one&nbsp;block&nbsp;<b>for</b>&nbsp;every&nbsp;node<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nbs[k]&nbsp;=&nbsp;records.NodeBlock{NodeName:&nbsp;n,&nbsp;LatestBlockID:&nbsp;blk}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;k++<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_LOOM_COMPLETE:internal/loom/loom.go
+</p>If there is no latest block for a given node (this won't be true locally, but we might not have received the initial block from a remote node yet), then we <i>simply can't calculate a valid <tt>Weave</tt></i>, and so we give up at that point and return <tt>nil</tt>.<br/>
+<br/>
+A very important point comes next: in order for <i>all</i> the nodes to hash consistently, they must hash <i>exactly</i> the same set of bytes <i>in the same order</i>.  Hash functions are (intentionally) very sensitive to even the smallest change in input.  To make sure that all the nodes do the same thing, we sort the weave by node name (the sort function is shown below).<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;sort.Slice(nbs,&nbsp;sortByName(nbs))<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_LOOM_COMPLETE:internal/loom/loom.go
+</p>Finally, we can assemble the <tt>Weave</tt>, calculate it's <tt>ID</tt> by hashing it (I have learnt from previous experience and just implemented <tt>HashMe</tt> as a function to begin with), and return it:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;sort.Slice(nbs,&nbsp;sortByName(nbs))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;records.Weave{ConsistentAt:&nbsp;when,&nbsp;PrevID:&nbsp;prevID,&nbsp;LatestBlocks:&nbsp;nbs}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.ID&nbsp;=&nbsp;ret.HashMe(loom.hf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_LOOM_COMPLETE:internal/loom/loom.go
+</p>How does that sort work?  Well, the second argument to <tt>sort.Slice</tt> is a function which takes two parameters and asks "which of these two elements should come first?"  Sadly, it does not also hand back the slice; it expects you to "capture" it, which is the normal case if you put the function inline.  I didn't want to do that, so I needed to provide a function that returns a function.  If you are used to functional programming (or even JavaScript) this might not seem an outrageous idea.  For everybody else...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;sortByName(nbs&nbsp;[]records.NodeBlock)&nbsp;func(i,&nbsp;j&nbsp;int)&nbsp;bool&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;func(i,&nbsp;j&nbsp;int)&nbsp;bool&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nbs[i].NodeName&nbsp;&lt;&nbsp;nbs[j].NodeName<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_LOOM_COMPLETE:internal/loom/loom.go
+</p>So, <tt>sortByName</tt> is a function which takes a slice of <tt>NodeBlock</tt> records.  It then returns a <tt>func</tt>.  This is really just a way of passing an extra argument (<tt>nbs</tt>) to the inner function by "capturing" <tt>nbs</tt> in the outer scope.<br/>
+<br/>
+The only other code I think that's worth talking about is the new journal method to find the latest block, although it's simple "Data Structures and Algorithms" stuff:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalLatestBlockByCommand:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;last&nbsp;types.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lastWhen&nbsp;types.Timestamp<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;b&nbsp;:=&nbsp;range&nbsp;blocks&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;b.UpUntil&nbsp;&lt;=&nbsp;v.Before&nbsp;&amp;&amp;&nbsp;(last&nbsp;==&nbsp;nil&nbsp;||&nbsp;b.UpUntil&nbsp;&gt;&nbsp;lastWhen)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;last&nbsp;=&nbsp;b.ID<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;lastWhen&nbsp;=&nbsp;b.UpUntil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;v.ResultChan&nbsp;&lt;-&nbsp;last<br/>
+</span>
+</blockquote>
+It scans through the list of blocks (if any) looking for one that is before the specified time, and is either the first such one it has seen, or is newer that any of the others it has seen.  If it doesn't find any (either because there are no blocks, or because none of them qualify), it will return an empty (length 0) hash.<br/>
+<br/>
+When we now run the harness, the last few lines are showing both nodes weaving away and generating the same <tt>Weave</tt> <tt>ID</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/03/05 10:23:02 http://localhost:5002 wove at 1741170182000: f3dc727521554a5e6a5cebcce2883b6be33a56f305eb00a84d199f91a9be096a03ec49b7e99146a7fc920655e24bd715b52d8e60f113f8d71e0bdd8e948c0072<br/>
+2025/03/05 10:23:02 http://localhost:5001 wove at 1741170182000: f3dc727521554a5e6a5cebcce2883b6be33a56f305eb00a84d199f91a9be096a03ec49b7e99146a7fc920655e24bd715b52d8e60f113f8d71e0bdd8e948c0072<br/>
+2025/03/05 10:23:03 http://localhost:5001 wove at 1741170183000: c8b135f5dae19ddade15c7debbf1a66e9eae90b7c6642df17b2b935586fa0c2937e7e5d30e20ab5fa021ab7af9fc33435cea3dff6fdf5b21372a5599cb17144a<br/>
+2025/03/05 10:23:03 http://localhost:5002 wove at 1741170183000: c8b135f5dae19ddade15c7debbf1a66e9eae90b7c6642df17b2b935586fa0c2937e7e5d30e20ab5fa021ab7af9fc33435cea3dff6fdf5b21372a5599cb17144a<br/>
+</span>
+</blockquote>
+It might be objected that the <tt>ID</tt>s, while consistent across the nodes, seem to be changing every second, even though no messages have been published.  This is, in fact, a bogus objection: there are no new messages or blocks, <i>but the time the <tt>Weave</tt> was valid</i> has changed.  The <tt>ConsistentAt</tt> member of the <tt>Weave</tt> has bumped by 1000 and yes, that does make that much difference to a hash.  The key thing is that the two nodes are generating the same <tt>Weave</tt> based on the same data.<br/>
+<h2>Conclusion
+</h2>
+And so we have successfully woven together all the blocks from all the nodes on all the nodes.  But what we haven't done is signed off on them.  As I've said a couple of times, if we want everything in the blockchain to be non-repudiatable, all the nodes need to:<br/>
+<ul>
+  <li>Agree on the set of messages that have been published and that an approved node has signed them;
+  <li>Incorporate all such messages must be incorporated into a valid, signed block;
+  <li>Chain together all the blocks for the node;
+  <li>Distribute all the messages and blocks to all the other nodes;
+  <li>Weave together some of those blocks from all of the nodes at a consistent interval;
+  <li>Sign off on the finished work.
+</ul>
+It's that last step that we will tackle next time in order to declare that we are "code complete": on the happy path at least.<br/>

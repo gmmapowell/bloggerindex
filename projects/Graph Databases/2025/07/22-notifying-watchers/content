@@ -1,0 +1,488 @@
+<br/>
+I think I've reached the point where I've actually done all the Neptune experiments that I really need to do.<br/>
+<br/>
+Now I'm going to start moving on to building a dummy app that tests that I can do this for real.  I'm not going to present all this code because there will be a lot of it and a lot of it is orthogonal to what I really want to do.  But it feels that there is one thing that is still relevant to this discussion and that is being aware of connected users.<br/>
+<br/>
+Before I go any further, I just want to make a few observations that I have noticed in getting to this point.<br/>
+<br/>
+First off, I'm disappointed that when you choose "serverless" mode for your database, the only way of actually <i>not</i> having a server running is to shut down the database instance.  It apparently knows when it is "idle", but still charges you.  We're not talking vast sums of money here, but that is different to how (say) Dynamo works.<br/>
+<br/>
+Secondly, in the introduction I said that I like the way relational databases model relationships but that "they don't scale".  It would seem that Neptune is, in fact, built on top of a relational database, not from the ground up.  I'm not sure, therefore, what does happen if you try and build a Neptune Cluster across regions or availability zones.  I should at least research that if not experiment with that.<br/>
+<br/>
+Thirdly, my reading of the documentation had led me to believe that I needed two engines: a "writer" and a "reader".  That's a fallacy.  You need a "primary" (which is both a writer and a reader) and then you can scale by adding more <i>reader</i>s.  You cannot add multiple writers.  So I have shut down one of my two engines.<br/>
+<h2>Tracking Connections
+</h2>
+I'm planning on deploying my application to AWS using APIGateway and Lambda.  APIGateway (v2) allows websocket connections and, when a websocket connects, provides you with a unique handle that you can later recover to send "unsolicited" messages on (as opposed to replies).  I want to store that handle in the neptune graph.  Each user can have multiple of these (they could be logged on from a computer and a phone, for instance).  From my previous experience, this is just a string, but we will have a node type of <tt>Endpoint</tt> which could have multiple properties but for now we are just going to model a <tt>connectionId</tt>.<br/>
+<br/>
+So I want to do three things:<br/>
+<ul>
+  <li>Add a method to "connect" a user by adding a new <tt>Endpoint</tt> node with a given <tt>connectionId</tt> in Neptune.
+  <li>Add a mehtod to "disconnect" a user by removing an existing <tt>Endpoint</tt> with a given <tt>connectionId</tt> from Neptune.
+  <li>Update the <tt>FindWatchers</tt> logic to return a list of pairs (<tt>username</tt>, <tt>connectionId</tt>).
+</ul>
+In the fulness of time, these will just come from the lambda code, but for now I'm going to add a new <tt>main()</tt> program <tt>endpoint</tt> which takes three arguments:<br/>
+<ul>
+  <li><tt>c</tt> to connect or <tt>d</tt> to disconnect;
+  <li>a <tt>userid</tt>;
+  <li>a <tt>connectionid</tt>.
+</ul>
+Remember that this code is not expected to generate a unique id; in the case we are considering, that is given to us by APIGateway when the user connects.<br/>
+<br/>
+Going back to curl, I came up with this to implement connecting:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ curl https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182/openCypher -d 'query=<br/>
+&nbsp;&nbsp;MATCH (u:User {username:$username})<br/>
+&nbsp;&nbsp;CREATE (e:Endpoint {connId:$connId})<br/>
+&nbsp;&nbsp;CREATE (u)-[r:endpoint]-&gt;(e) RETURN e, r'<br/>
+-d 'parameters={"username": "user003", "connId": "xx-cc-3"}'<br/>
+{<br/>
+&nbsp;&nbsp;"results": [{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"e": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~id": "83617f37-c299-4c43-9d56-58e7d97c6b12",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~entityType": "node",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~labels": ["Endpoint"],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~properties": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"connId": "xx-cc-3"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"r": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~id": "5e23d753-f4c2-4ca4-91be-0f366374ad0f",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~entityType": "relationship",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~start": "492f8845-e1e3-4592-8fb8-27fdeb9351e1",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~end": "83617f37-c299-4c43-9d56-58e7d97c6b12",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~type": "endpoint",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~properties": {}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}]<br/>
+}<br/>
+</span>
+</blockquote>
+It took me a while to figure this out.  I was trying to understand how I could "create" a node and a relationship at the same time; eventually I realized that this is a "program" and so I can do multiple steps: first, find the user node; then create the new endpoint node with its associated connection id; and then create a relationship between them.  I opted to return the answers so that I can see that it worked; it's my expectation that if no user can be found, no new node will be created.  I checked and this is correct:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ curl https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182/openCypher -d 'query=<br/>
+&nbsp;&nbsp;MATCH (u:User {username:$username})<br/>
+&nbsp;&nbsp;CREATE (e:Endpoint {connId:$connId})<br/>
+&nbsp;&nbsp;CREATE (u)-[r:endpoint]-&gt;(e) RETURN e, r'<br/>
+-d 'parameters={"username": "userNOTFOUND", "connId": "xx-cc-3"}'<br/>
+{"results":[]}<br/>
+</span>
+</blockquote>
+So in my code I can report if the user matched or not.<br/>
+<h2>Showing Endpoints
+</h2>
+Given we have forced an endpoint in there "by hand", I can now make the fairly simple updates to <tt>watchers</tt> to return the endpoint along with the user:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<span style='background-color: aquamarine'>
+<b>func</b>&nbsp;FindStockWatchers(db&nbsp;string,&nbsp;stock&nbsp;string)&nbsp;([]*Connection,&nbsp;error)&nbsp;{<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;svc,&nbsp;err&nbsp;:=&nbsp;openNeptune(db)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;query&nbsp;:=&nbsp;`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;MATCH&nbsp;(u:User)-[r]-&gt;(s:Stock&nbsp;{symbol:$symbol})<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;MATCH&nbsp;(u)-[]-&gt;(e:Endpoint)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;RETURN&nbsp;u.username,&nbsp;s.symbol,&nbsp;e.connId<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;params&nbsp;:=&nbsp;fmt.Sprintf(`{"symbol":&nbsp;"%s"}`,&nbsp;stock)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;linkQuery&nbsp;:=&nbsp;neptunedata.ExecuteOpenCypherQueryInput{OpenCypherQuery:&nbsp;aws.String(query),&nbsp;Parameters:&nbsp;aws.String(params)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;svc.ExecuteOpenCypherQuery(context.TODO(),&nbsp;&amp;linkQuery)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;results,&nbsp;err&nbsp;:=&nbsp;unpack(out.Results)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ret&nbsp;[]*Connection<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;m&nbsp;:=&nbsp;range&nbsp;results&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;append(ret,&nbsp;&amp;Connection{User:&nbsp;m["u.username"].(string),&nbsp;ConnectionId:&nbsp;m["e.connId"].(string)})<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_SHOW_ENDPOINTS:neptune/internal/neptune/findWatchers.go
+</p>I have highlighted the changes.  It may be that it is possible to do all of the matching in one <tt>MATCH</tt> expression, but certainly <b>my</b> <i>openCypher fu</i> is not up to the task.  Instead, it's possible to find all the users that have a stock, and then all the endpoints for "that" user.  This should return all the endpoints for all users watching the stock (along with the user id).  Because we are now returning a pair, we need to declare a struct for that:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;neptune<br/>
+<br/>
+<b>import</b>&nbsp;"strings"<br/>
+<br/>
+<b>type</b>&nbsp;Connection&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;User&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ConnectionId&nbsp;string<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_SHOW_ENDPOINTS:neptune/internal/neptune/connection.go
+</p>In the main function for watchers, we need to receive this list of connections and display them appropriately:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(os.Args)&nbsp;&lt;&nbsp;2&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Usage:&nbsp;watchers&nbsp;&lt;stock&gt;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stock&nbsp;:=&nbsp;os.Args[1]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;watchers,&nbsp;err&nbsp;:=&nbsp;neptune.FindStockWatchers("user-stocks",&nbsp;stock)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(watchers)&nbsp;==&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("no&nbsp;watchers&nbsp;found\n")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;slices.SortFunc(watchers,&nbsp;neptune.OrderConnection)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;curr&nbsp;:=&nbsp;""<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("Stock&nbsp;%s&nbsp;watched&nbsp;by:\n",&nbsp;stock)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;w&nbsp;:=&nbsp;range&nbsp;watchers&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;w.User&nbsp;!=&nbsp;curr&nbsp;{<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("&nbsp;&nbsp;%s\n",&nbsp;w.User)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;curr&nbsp;=&nbsp;w.User<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("&nbsp;&nbsp;&nbsp;&nbsp;connected&nbsp;at&nbsp;%s\n",&nbsp;w.ConnectionId)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_SHOW_ENDPOINTS:neptune/cmd/watchers/main.go
+</p>In order to sort the <tt>Connection</tt>s, we need to provide a comparison function, which I've put in the same file as the <tt>Connection</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;OrderConnection(left,&nbsp;right&nbsp;*Connection)&nbsp;int&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;strings.Compare(left.User,&nbsp;right.User)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ret&nbsp;!=&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;strings.Compare(left.ConnectionId,&nbsp;right.ConnectionId)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_SHOW_ENDPOINTS:neptune/internal/neptune/connection.go
+</p>And when we run it, we see this output:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+Stock UPM6 watched by:<br/>
+&nbsp;&nbsp;user003<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;connected at xx-cc-3<br/>
+</span>
+</blockquote>
+<h2>Deleting Endpoints
+</h2>
+When the user disconnects, we will want to delete the associated endpoint. We should be able to find it by matching on <tt>connId</tt> and then "calling" $DELETE":<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ curl https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182/openCypher -d 'query=<br/>
+&nbsp;&nbsp;MATCH (e:Endpoint {connId:$connId})<br/>
+&nbsp;&nbsp;DELETE (e)<br/>
+&nbsp;&nbsp;RETURN e'<br/>
+-d 'parameters={"connId": "xx-cc-3"}'<br/>
+{<br/>
+&nbsp;&nbsp;"code": "BadRequestException",<br/>
+&nbsp;&nbsp;"requestId": "4cf7d73a-332c-4cbf-be7c-88e1df36e933",<br/>
+&nbsp;&nbsp;"detailedMessage": "Cannot delete node, because it still has relationships. To delete this node, you must first delete its relationships.",<br/>
+&nbsp;&nbsp;"message": "Cannot delete node, because it still has relationships. To delete this node, you must first delete its relationships."<br/>
+}<br/>
+</span>
+</blockquote>
+Unsurprisingly, we are not allowed to delete a node which still has relationships, and this is linked to the user node.  However, according to  <a href='https://neo4j.com/docs/cypher-cheat-sheet/5/all/#_delete'>the cheat sheet</a> openCypher has a keyword <tt>DETACH</tt> to deal with this exact situation.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ curl https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182/openCypher -d 'query=<br/>
+&nbsp;&nbsp;MATCH (e:Endpoint {connId:$connId})<br/>
+&nbsp;&nbsp;DETACH DELETE (e)<br/>
+&nbsp;&nbsp;RETURN e'<br/>
+-d 'parameters={"connId": "xx-cc-3"}'<br/>
+{<br/>
+&nbsp;&nbsp;"results": [{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"e": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~id": "83617f37-c299-4c43-9d56-58e7d97c6b12",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~entityType": "node",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~labels": [],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~properties": {}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}]<br/>
+}<br/>
+</span>
+</blockquote>
+It's interesting to me that this node shows up with the <tt>--id</tt> that it had when we created it, but its label and properties have been removed before returning it.<br/>
+<h2>Fixing Watchers with no Endpoints
+</h2>
+When we run the <tt>watchers</tt> program again, we see:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+no watchers found<br/>
+</span>
+</blockquote>
+Now, I realize at this point that I have significantly changed the semantics of <tt>watchers</tt> here.  When updating <tt>FindWatchers</tt> above, I was focused on getting the connection back, and that worked for the user with a connection, but now I notice that I am not seeing the watchers on here who are <i>not</i> connected.  While that is fine if <i>all</i> I am interested in is notifying connected users, it's not what I intended to happen.  (Yes, yes, regression tests, I know.)<br/>
+<br/>
+The problem, of course, if that I have what in relational terms would be called an "inner" join, but I want a "left" join.  Can I do that in openCypher?  You betcha.  Going back to the cheat sheet, there is  <a href='https://neo4j.com/docs/cypher-cheat-sheet/5/all/#_optional_match'>a special section</a> on <tt>OPTIONAL MATCH</tt> which is exactly what we want.  If it's there, it's included.  If it's not, <tt>null</tt> comes back in its place.  Let's add that.<br/>
+<br/>
+First, in the query portion:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;FindStockWatchers(db&nbsp;string,&nbsp;stock&nbsp;string)&nbsp;([]*Connection,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;svc,&nbsp;err&nbsp;:=&nbsp;openNeptune(db)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;query&nbsp;:=&nbsp;`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;MATCH&nbsp;(u:User)-[r]-&gt;(s:Stock&nbsp;{symbol:$symbol})<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;OPTIONAL&nbsp;MATCH&nbsp;(u)-[]-&gt;(e:Endpoint)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;RETURN&nbsp;u.username,&nbsp;s.symbol,&nbsp;e.connId<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;params&nbsp;:=&nbsp;fmt.Sprintf(`{"symbol":&nbsp;"%s"}`,&nbsp;stock)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;linkQuery&nbsp;:=&nbsp;neptunedata.ExecuteOpenCypherQueryInput{OpenCypherQuery:&nbsp;aws.String(query),&nbsp;Parameters:&nbsp;aws.String(params)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;svc.ExecuteOpenCypherQuery(context.TODO(),&nbsp;&amp;linkQuery)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;results,&nbsp;err&nbsp;:=&nbsp;unpack(out.Results)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ret&nbsp;[]*Connection<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;m&nbsp;:=&nbsp;range&nbsp;results&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;connId&nbsp;:=&nbsp;""<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cid&nbsp;:=&nbsp;m["e.connId"]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;cid&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;connId&nbsp;=&nbsp;cid.(string)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;append(ret,&nbsp;&amp;Connection{User:&nbsp;m["u.username"].(string),&nbsp;ConnectionId:&nbsp;connId})<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_OPTIONAL_ENDPOINT:neptune/internal/neptune/findWatchers.go
+</p>My feeling is that this code is complicated by the way Go handles casting and empty strings, but it is just a question of adding steps and lines rather than explicit complexity.  Anyway, the key thing is that when there is no endpoint, the map exists and contains <tt>u.username</tt> but there is no entry for <tt>e.connId</tt>, so it is impossible to cast it to <tt>string</tt>.<br/>
+<br/>
+Much the same happens in the <tt>main</tt> routine:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(os.Args)&nbsp;&lt;&nbsp;2&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Usage:&nbsp;watchers&nbsp;&lt;stock&gt;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stock&nbsp;:=&nbsp;os.Args[1]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;watchers,&nbsp;err&nbsp;:=&nbsp;neptune.FindStockWatchers("user-stocks",&nbsp;stock)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(watchers)&nbsp;==&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("no&nbsp;watchers&nbsp;found\n")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;slices.SortFunc(watchers,&nbsp;neptune.OrderConnection)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;curr&nbsp;:=&nbsp;""<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("Stock&nbsp;%s&nbsp;watched&nbsp;by:\n",&nbsp;stock)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;w&nbsp;:=&nbsp;range&nbsp;watchers&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;w.User&nbsp;!=&nbsp;curr&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("&nbsp;&nbsp;%s\n",&nbsp;w.User)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;curr&nbsp;=&nbsp;w.User<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;w.ConnectionId&nbsp;!=&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("&nbsp;&nbsp;&nbsp;&nbsp;connected&nbsp;at&nbsp;%s\n",&nbsp;w.ConnectionId)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_OPTIONAL_ENDPOINT:neptune/cmd/watchers/main.go
+</p>Here, we may get multiple rows back for any given user, but we will get at least one for each user watching the stock.  But we are <i>not</i> guaranteed that there will be a valid <tt>ConnectionId</tt>; but Go guarantees that in that case there will be an empty string there.  So we need to look for that and guard against printing an invalid endpoint.<br/>
+<br/>
+And, finally, we are back to:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+Stock UPM6 watched by:<br/>
+&nbsp;&nbsp;user003<br/>
+&nbsp;&nbsp;user015<br/>
+</span>
+</blockquote>
+When we have our connection code working, we can check all the other cases also work.<br/>
+<h2>Encoding Connection Updates
+</h2>
+We may be further along than it appears, but what we don't have yet is any code to add and delete connections.  Let's fix that, starting with the new <tt>main()</tt> program <tt>endpoint</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/neptune/internal/neptune"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(os.Args)&nbsp;&lt;&nbsp;3&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Usage:&nbsp;endpoint&nbsp;c&nbsp;&lt;user&gt;&nbsp;&lt;connId&gt;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("&nbsp;or&nbsp;&nbsp;&nbsp;&nbsp;endpoint&nbsp;d&nbsp;&lt;connId&gt;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;command&nbsp;:=&nbsp;os.Args[1]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;err&nbsp;error<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;command&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"c":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(os.Args)&nbsp;!=&nbsp;4&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Usage:&nbsp;endpoint&nbsp;c&nbsp;&lt;user&gt;&nbsp;&lt;connId&gt;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;watcher&nbsp;:=&nbsp;os.Args[2]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;connId&nbsp;:=&nbsp;os.Args[3]<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;neptune.ConnectEndpoint("user-stocks",&nbsp;watcher,&nbsp;connId)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"d":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;connId&nbsp;:=&nbsp;os.Args[2]<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;neptune.DisconnectEndpoint("user-stocks",&nbsp;connId)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;default:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Usage:&nbsp;the&nbsp;command&nbsp;must&nbsp;be&nbsp;'c'&nbsp;or&nbsp;'d'")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_ENDPOINT_CONNECTOR:neptune/cmd/endpoint/main.go
+</p>This is basically just a lot of arguments processing, but it comes down to calling one of two methods <tt>ConnectEndpoint</tt> and <tt>DisconnectEndpoint</tt>, which I have put in the same file.<br/>
+<br/>
+Here is <tt>ConnectEndpoint</tt>, which should be fairly familiar:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;neptune<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"context"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/aws"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/service/neptunedata"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;ConnectEndpoint(db&nbsp;string,&nbsp;watcher&nbsp;string,&nbsp;connId&nbsp;string)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;svc,&nbsp;err&nbsp;:=&nbsp;openNeptune(db)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;program&nbsp;:=&nbsp;`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;MATCH&nbsp;(u:User&nbsp;{username:$username})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CREATE&nbsp;(e:Endpoint&nbsp;{connId:$connId})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CREATE&nbsp;(u)-[r:endpoint]-&gt;(e)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;RETURN&nbsp;e,&nbsp;r<br/>
+`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;params&nbsp;:=&nbsp;fmt.Sprintf(`{"username":&nbsp;"%s",&nbsp;"connId":"%s"}`,&nbsp;watcher,&nbsp;connId)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;linkQuery&nbsp;:=&nbsp;neptunedata.ExecuteOpenCypherQueryInput{OpenCypherQuery:&nbsp;aws.String(program),&nbsp;Parameters:&nbsp;aws.String(params)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;svc.ExecuteOpenCypherQuery(context.TODO(),&nbsp;&amp;linkQuery)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret,&nbsp;err&nbsp;:=&nbsp;unpack(out.Results)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(ret)&nbsp;==&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("no&nbsp;user&nbsp;found&nbsp;to&nbsp;connect:&nbsp;%s",&nbsp;watcher)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_ENDPOINT_CONNECTOR:neptune/internal/neptune/endpoints.go
+</p>This is just our usual query infrastructure with the <tt>CREATE</tt> query we figured out in <tt>curl</tt> above, and processing to make sure that at least one row of results is returned, otherwise it generates an error that it (presumably) couldn't find the user.<br/>
+<br/>
+And <tt>DisconnectEndpoint</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;DisconnectEndpoint(db&nbsp;string,&nbsp;connId&nbsp;string)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;svc,&nbsp;err&nbsp;:=&nbsp;openNeptune(db)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;program&nbsp;:=&nbsp;`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;MATCH&nbsp;(e:Endpoint&nbsp;{connId:$connId})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;DETACH&nbsp;DELETE&nbsp;(e)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;RETURN&nbsp;e<br/>
+`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;params&nbsp;:=&nbsp;fmt.Sprintf(`{"connId":"%s"}`,&nbsp;connId)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;linkQuery&nbsp;:=&nbsp;neptunedata.ExecuteOpenCypherQueryInput{OpenCypherQuery:&nbsp;aws.String(program),&nbsp;Parameters:&nbsp;aws.String(params)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;svc.ExecuteOpenCypherQuery(context.TODO(),&nbsp;&amp;linkQuery)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret,&nbsp;err&nbsp;:=&nbsp;unpack(out.Results)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(ret)&nbsp;==&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("no&nbsp;connectionId&nbsp;found&nbsp;to&nbsp;disconnect:&nbsp;%s",&nbsp;connId)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_ENDPOINT_CONNECTOR:neptune/internal/neptune/endpoints.go
+</p>This is the same thing again but with our other (<tt>DETACH DELETE</tt>) query.<br/>
+<br/>
+Using this to create an endpoint, we see no feedback because it is written to only provide error feedback:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ cmd/endpoint/endpoint c user003 xx-cc-3<br/>
+</span>
+</blockquote>
+But we can check that it connected successfully by running our <tt>watchers</tt> program:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+Stock UPM6 watched by:<br/>
+&nbsp;&nbsp;user003<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;connected at xx-cc-3<br/>
+&nbsp;&nbsp;user015<br/>
+</span>
+</blockquote>
+Which also confirms that that handles both the connected and unconnected cases.<br/>
+<br/>
+And we can likewise run the disconnect version of endpoint and see it return to no endpoints:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ cmd/endpoint/endpoint d xx-cc-3<br/>
+$ cmd/watchers/watchers UPM6<br/>
+Stock UPM6 watched by:<br/>
+&nbsp;&nbsp;user003<br/>
+&nbsp;&nbsp;user015<br/>
+</span>
+</blockquote>
+<h2>Conclusion
+</h2>
+We have successfully managed to navigate the processes associated with having endpoint relationships: creating and deleting them, along with finding the endpoints associated with the users watching a stock.  This is basically all the (database) code we need in order to implement a stock watching webapp.<br/>
+<br/>
+Building such a webapp obviously requires a bunch of other code, mainly around wrapping in a lambda and building out a JavaScript client; and then requires more infrastructure in my deployer.  I want to do this, but I'm not sure I've got the energy.  On the other hand, I do need to implement a lot of that code in my deployer, so it's as good a testbed as anything.<br/>

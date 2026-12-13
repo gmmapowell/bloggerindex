@@ -1,0 +1,144 @@
+<br/>
+So now we have two accounts documents: one reliably succeeds; the other reliably fails.  So, what (apart from the obvious) is the difference between them?<br/>
+<br/>
+One of the things that I like about having two files, one of which works, is that you can keep modifying the file that works until it stops working.  And that tells you exactly what the problem is.  It's much more reliable than having something that doesn't work.<br/>
+<br/>
+You may ask: does it matter?  And part of the answer is "no, it doesn't".  With a working file, that's all we need to generate something that looks like that.  But I'm still in the dark with regard to a lot of this XBRL stuff, and we still don't have a working computations file, so I want to try and understand it.<br/>
+<h2>A few minutes later ...
+</h2>
+On second thoughts, maybe it doesn't matter.  It would seem that the accounts generator the government has been using spits out accounts that are simply incompatible with the schema (maybe this is why they're getting rid of it?).  But at least we have the microaccounts to work from, so let's see what we can do with the computations.<br/>
+<h2>Computations
+</h2>
+I have struggled to find a valid computations file, but I recently came across the government document <a href='https://assets.publishing.service.gov.uk/media/5d84bef7e5274a27c2c6d5aa/CT_Online_XBRL_Technical_Pack_2.0.pdf'>CT_Online_XBRL_Technical_Pack_2.0.pdf</a>, which includes a set of links at the end.  Included amongst these is: <a href='http://www.hmrc.gov.uk/softwaredevelopers/ct/ctv3-2015v1.zip'>CT 2015v1.0 – example iXBRL   Simple test case showing mandatory items for v2.1 (=CT600v3)</a>.  And this expands to <tt>CTv3-2015v1.xml</tt>, which claims to be a valid computations file.  Let's put that to the test shall we?<br/>
+<br/>
+The first time I run it through, I get the following errors:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2 error(s) reported:<br/>
+&nbsp;&nbsp;Code  Raised By            Location   Type       Message                                           <br/>
+&nbsp;&nbsp;3001  Department                      business   The submission of this document has failed due to departmental specific business logic in the Body tag.<br/>
+&nbsp;&nbsp;1607  ChRIS                Computations Business   The UTR on the Computation must match the UTR on the CT600 AND the 'date for the end of the period' in the Computation must match the 'Period covered to' date in the CT600<br/>
+submission failed: 2 error(s) reported<br/>
+</span>
+</blockquote>
+Yeah, fair enough.  I need to modify those details.<br/>
+<br/>
+Sadly, when I do that, the number of errors increases:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+3 error(s) reported:<br/>
+&nbsp;&nbsp;Code  Raised By            Location   Type       Message                                           <br/>
+&nbsp;&nbsp;3001  Department                      business   The submission of this document has failed due to departmental specific business logic in the Body tag.<br/>
+&nbsp;&nbsp;3320  ChRIS                Computations business   The period to which this Return's Computation applies does not coincide with the effective from/to dates of the referenced Computation Taxonomy. Please correct and re-submit.<br/>
+&nbsp;&nbsp;1607  ChRIS                Computations Business   The UTR on the Computation must match the UTR on the CT600 AND the 'date for the end of the period' in the Computation must match the 'Period covered to' date in the CT600<br/>
+submission failed: 3 error(s) reported<br/>
+</span>
+</blockquote>
+OK, so probably the most important error here is <tt>3320</tt>: I am using an out of date taxonomy.  That isn't going to fly, given that I want to submit future accounts. Let's see if we can track down another example somewhere with the correct taxonomy.<br/>
+<br/>
+Google was able to find this: <a href='https://www.gov.uk/government/publications/taxonomies-accepted-by-hm-revenue-and-customs/taxonomies-accepted-by-hmrc'>taxonomies accepted by HMRC</a>, which contains a link to <a href='http://www.hmrc.gov.uk/softwaredevelopers/ct/CT2024-v1.0.0.zip'>CT2024-v1.0.0.zip</a>, which contains another sample file <tt>iXBRL-sample-ct-comp-2024.xhtml</tt>.  So let's try that.<br/>
+<br/>
+Not surprisingly, we get the same errors back:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2 error(s) reported:<br/>
+&nbsp;&nbsp;Code  Raised By            Location   Type       Message                                           <br/>
+&nbsp;&nbsp;3001  Department                      business   The submission of this document has failed due to departmental specific business logic in the Body tag.<br/>
+&nbsp;&nbsp;1607  ChRIS                Computations Business   The UTR on the Computation must match the UTR on the CT600 AND the 'date for the end of the period' in the Computation must match the 'Period covered to' date in the CT600<br/>
+submission failed: 2 error(s) reported<br/>
+</span>
+</blockquote>
+Let's try and fix that.  This took a little longer than I was expecting, given that it had a number of dates in it that were "clearly" wrong, for periods such as <tt>2024-01-03</tt> to <tt>2024-01-04</tt>.  Presumably this was filled in from a spreadsheet that was automatically generated with monotonically increasing dates.<br/>
+<br/>
+Anyway, I was able to fix all of that and <i>voilà</i>: I was able to submit a tax return with accounts and computations:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2026/01/29 08:44:23 &lt;GovTalkMessage xmlns="http://www.govtalk.gov.uk/CM/envelope"&gt;<br/>
+&nbsp;&nbsp;&lt;EnvelopeVersion&gt;2.0&lt;/EnvelopeVersion&gt;<br/>
+&nbsp;&nbsp;&lt;Header&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;MessageDetails&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Class&gt;HMRC-CT-CT600&lt;/Class&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Qualifier&gt;response&lt;/Qualifier&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Function&gt;submit&lt;/Function&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;TransactionID/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;CorrelationID&gt;189B1F57FAAE4E57A54A5D1F3D14C690&lt;/CorrelationID&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;ResponseEndPoint PollInterval="10"&gt;https://test-transaction-engine.tax.service.gov.uk/submission&lt;/ResponseEndPoint&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Transformation&gt;XML&lt;/Transformation&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;GatewayTimestamp&gt;2026-01-29T08:44:23.599&lt;/GatewayTimestamp&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;/MessageDetails&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;SenderDetails/&gt;<br/>
+&nbsp;&nbsp;&lt;/Header&gt;<br/>
+&nbsp;&nbsp;&lt;GovTalkDetails&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;Keys/&gt;<br/>
+&nbsp;&nbsp;&lt;/GovTalkDetails&gt;<br/>
+&nbsp;&nbsp;&lt;Body&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;SuccessResponse xmlns="http://www.inlandrevenue.gov.uk/SuccessResponse"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;IRmarkReceipt&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dsig:Signature xmlns:dsig="http://www.w3.org/2000/09/xmldsig#"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dsig:SignedInfo&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dsig:CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dsig:SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dsig:Reference&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dsig:Transforms&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dsig:Transform Algorithm="http://www.w3.org/TR/1999/REC-xpath-19991116"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dsig:XPath&gt;(count(ancestor-or-self::node()|/gti:GovTalkMessage/gti:Body)=count(ancestor-or-self::node())) and (count(ancestor-or-self::node()|/gti:GovTalkMessage/gti:Body/<b>[name()=&amp;apos;IRenvelope&amp;apos;]/</b>[name()=&amp;apos;IRheader&amp;apos;]/*[name()=&amp;apos;IRmark&amp;apos;])!=count(ancestor-or-self::node()))&lt;/dsig:XPath&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/dsig:Transform&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dsig:Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315#WithComments"/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/dsig:Transforms&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dsig:DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dsig:DigestValue&gt;AIxIEmcusqrDPubQ3uJwrIs98zw=&lt;/dsig:DigestValue&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/dsig:Reference&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/dsig:SignedInfo&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dsig:SignatureValue&gt;w8RMS+vhauwMoZNxNpeQCBIGmBX4ZrNLswRCH+5tNooB1zjB+gdon7xFgzNo6NYRqZhKBjcBQ3fD<br/>
+8nvOM/gMlsnTzgwsAvxroF2F2ea4nNQdS7xH4ONQzX3YI2FNo6lsB9+Dg55LYrm5vPyVF4STIrKS<br/>
+MbdN8aJRmbPonNCihVR52/eJ9G6GV9DAYPlKX+qcX3i2L6O6mmLCyfEw+i0+OHRpYZLaNg/23bva<br/>
+ui4GuhU9LKv4m78lEGOyC6RIUEGpZk1HFSlPfhU98hkHJuPuHLVl/j7DJxhOtXbyTNMGLMQKtws7<br/>
+zYWTRwRVdkHtLabysDGo++a3P6L1i5dc5d83/g==&lt;/dsig:SignatureValue&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dsig:KeyInfo&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dsig:X509Data&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;dsig:X509Certificate&gt;MIIG1DCCBbygAwIBAgIQAXlGdOaNS07zg7WUCv1YHDANBgkqhkiG9w0BAQsFADBZMQswCQYDVQQG<br/>
+EwJVUzEVMBMGA1UEChMMRGlnaUNlcnQgSW5jMTMwMQYDVQQDEypEaWdpQ2VydCBHbG9iYWwgRzIg<br/>
+VExTIFJTQSBTSEEyNTYgMjAyMCBDQTEwHhcNMjUwNzI1MDAwMDAwWhcNMjYwODI1MjM1OTU5WjBe<br/>
+MQswCQYDVQQGEwJHQjEPMA0GA1UEBxMGTG9uZG9uMR8wHQYDVQQKExZITSBSZXZlbnVlIGFuZCBD<br/>
+dXN0b21zMR0wGwYDVQQDExRpcmE3NDgzNy5obXJjLmdvdi51azCCASIwDQYJKoZIhvcNAQEBBQAD<br/>
+ggEPADCCAQoCggEBAOsinZ11A32r4dVz3yX63ePFY7uabzWncwKR4ZeHDp50b9LsFS1/4+H50vsc<br/>
+V73BD/WL7Dkq0x8tYaQKBzj3A9E5KQNLhtlPR/HbjmL91c8C/PVvEwoxWUOMMJSvt9ie0YVX8nKa<br/>
+VJfRILfqh8RyfWgxqT/6o5VFHmo233Dmx1TKPqPNzTqsu+ereAcHk9jLy63GXBVf0UZ64i1/dSIm<br/>
+47VixZogwHkxqgcAIRhI9hZNdSzpBAishe5tdYW2mDwGSjsT4s/XXAItztrfsQgsEim1y4QylYRK<br/>
+bis1bemYknj/rOfShviF270NI1D05hvi6/p3QHwWmnkCRT+mGYa/nLcCAwEAAaOCA5EwggONMB8G<br/>
+A1UdIwQYMBaAFHSFgMBmx9833s+9KTeqAx2+7c0XMB0GA1UdDgQWBBQ3M7FFraa3yHrDZrOtwvdZ<br/>
+J0+WKjAfBgNVHREEGDAWghRpcmE3NDgzNy5obXJjLmdvdi51azA+BgNVHSAENzA1MDMGBmeBDAEC<br/>
+AjApMCcGCCsGAQUFBwIBFhtodHRwOi8vd3d3LmRpZ2ljZXJ0LmNvbS9DUFMwDgYDVR0PAQH/BAQD<br/>
+AgWgMB0GA1UdJQQWMBQGCCsGAQUFBwMBBggrBgEFBQcDAjCBnwYDVR0fBIGXMIGUMEigRqBEhkJo<br/>
+dHRwOi8vY3JsMy5kaWdpY2VydC5jb20vRGlnaUNlcnRHbG9iYWxHMlRMU1JTQVNIQTI1NjIwMjBD<br/>
+QTEtMS5jcmwwSKBGoESGQmh0dHA6Ly9jcmw0LmRpZ2ljZXJ0LmNvbS9EaWdpQ2VydEdsb2JhbEcy<br/>
+VExTUlNBU0hBMjU2MjAyMENBMS0xLmNybDCBhwYIKwYBBQUHAQEEezB5MCQGCCsGAQUFBzABhhho<br/>
+dHRwOi8vb2NzcC5kaWdpY2VydC5jb20wUQYIKwYBBQUHMAKGRWh0dHA6Ly9jYWNlcnRzLmRpZ2lj<br/>
+ZXJ0LmNvbS9EaWdpQ2VydEdsb2JhbEcyVExTUlNBU0hBMjU2MjAyMENBMS0xLmNydDAMBgNVHRMB<br/>
+Af8EAjAAMIIBfwYKKwYBBAHWeQIEAgSCAW8EggFrAWkAdQDXbX0Q0af1d8LH6V/XAL/5gskzWmXh<br/>
+0LMBcxfAyMVpdwAAAZhCMS7MAAAEAwBGMEQCICXglyjFEQqtO4utp9X05bRcKqX2IRSbRARNQerW<br/>
+M7ldAiBzNoFRirdcAF8AbSAvr2RS0IK4qlkq66eQAijyw5j8ggB3AMIxfldFGaNF7n843rKQQevH<br/>
+wiFaIr9/1bWtdprZDlLNAAABmEIxLwoAAAQDAEgwRgIhAJ7N3qWEzN5sRjeiStCNiARFHFFfZE8P<br/>
+vJqnSArOnWytAiEA6rBJlBVQedIu/rEKeybndcGSt75Emne634xyrH/dNA4AdwCUTkOH+uzB74Hz<br/>
+GSQmqBhlAcfTXzgCAT9yZ31VNy4Z2AAAAZhCMS8eAAAEAwBIMEYCIQC+TF9LUDY8I+2IlguM3a9E<br/>
+wtHuhYMop3/K/qTh0428fAIhALQcptxsZTQte36EU7ulrFu8SZejwtI7NHJ+KbM2z8ZoMA0GCSqG<br/>
+SIb3DQEBCwUAA4IBAQBHFr3J/EH0xKZl6Lsn8HClBCnRvJKz2QzRfuVtIGxVenISLdS11h5gEhyG<br/>
+T2mE5gvlz9Eop9GkFNwGa7AOMq4hUaDZrBhEFUxqPHqrQDzhlnQdnLSNlynw3I4LA/CaUQH4yy06<br/>
+9TkHJf4tGx2n/uMnYljLt0Ipn8qXRUu2U/M1WQnlPLzeudNpinI5MIC/0yVofvpRWFh5k/YK+cbz<br/>
+GE8nPDvlpxakYT3hVrCLGHTQwPlKKzb+i2B2UPtcD4JdY8Za4KRDcl4UH3FDEaEw7IyIsCTU3NA/<br/>
+C0n9Y/lRZpWoFF9CSYy0lS+3UhJK+HNIXIKNnfGC1rqxGhs+9Wim/UVB&lt;/dsig:X509Certificate&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/dsig:X509Data&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/dsig:KeyInfo&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/dsig:Signature&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Message code="0000"&gt;HMRC has received the HMRC-CT-CT600 document ref: 8596148860 at 08.44 on 29/01/2026. The associated IRmark was: ACGEQETHF2ZKVQZ643IN5YTQVSFT34Z4. We strongly recommend that you keep this receipt electronically, and we advise that you also keep your submission electronically for your records. They are evidence of the information that you submitted to HMRC.&lt;/Message&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/IRmarkReceipt&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Message code="077001"&gt;Thank you for your submission&lt;/Message&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;AcceptedTime&gt;2026-01-29T08:44:04.091&lt;/AcceptedTime&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;/SuccessResponse&gt;<br/>
+&nbsp;&nbsp;&lt;/Body&gt;<br/>
+&lt;/GovTalkMessage&gt;<br/>
+</span>
+</blockquote>
+<h2>Conclusion
+</h2>
+I have finally found iXBRL files that work for submitting as part of my tax return.  Moving on!<br/>

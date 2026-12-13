@@ -1,0 +1,51 @@
+It's now time to turn our attention to the other really important part of this process: actually printing something.  I have lived in both the UK and the US, and so I've had to deal with the whole A4/Letter thing on a personal basis.  And, from time to time, I've also wanted to print calendars on A3 and tabloid paper (mainly to fit more on).  So I definitely want to be able to handle this, because it's a terrible waste of paper and space if you have to assume you have paper 11" x 210mm (mismatched units intentional).<br/>
+<br/>
+So, how do we tackle this?  Well, I think the theory is that you use <tt>@media</tt> queries to handle it.  Although most of the standards bodies seem more concerned in your ability to <b>specify</b> what page size <b>you</b> (as a document designer) wants than <b>handling</b> the page size the <b>user</b> has chosen to print on.  (See the <a href='https://developer.mozilla.org/en-US/docs/Web/CSS/@page/size'>@page size</a> descriptor for more details, including a (to me) humorous comparison between A4 and letter paper).<br/>
+<br/>
+So there doesn't seem to be a nice simple<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+@media&nbsp;
+print&nbsp;
+and(paper-size:a4)&nbsp;
+{&nbsp;
+…&nbsp;
+}<br/>
+</span>
+</blockquote>
+query, but rather we need to use something like:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+@media&nbsp;
+print&nbsp;
+and&nbsp;
+(min-width:&nbsp;
+208mm)&nbsp;
+and&nbsp;
+(max-width:&nbsp;
+212mm)&nbsp;
+{&nbsp;
+…&nbsp;
+}<br/>
+</span>
+</blockquote>
+which is incredibly unclear and quite hacky.  The idea here is that you can examine the width of the paper and if it is in the suitable range you can choose to use the settings for (in this case) A4.<br/>
+<br/>
+Except, as far as I can tell, in Chrome at least, it doesn't work.  I created a separate test case in <tt>pagesize.html</tt> and <tt>pagesize.css</tt> to test out these things, and I found I needed to test whether the paper size was 519mm, at which point it seemed to work the same for all different paper sizes.<br/>
+<br/>
+Googling suggested that this is in fact a widespread problem, and thus I don't want to go near it (even though I do).  But not supporting different paper sizes is not an option, so we are going to have to ask the user what their paper size is and then generate the relevant values based on that.  I know for myself I will get this wrong more than once.  Oh, and we also have to ask if they want calendars printed portrait or landscape (in my experience, for calendars of less than about four weeks, landscape is preferable; over four weeks generally demands a portrait layout, but it probably depends on what your application is).  Sadly, this also limits the range of paper sizes we can offer (although we could offer a "custom" option; pull requests are always welcome).<br/>
+<br/>
+In conclusion then, we are just going to create a second set of stylesheets which simply use <tt>@media print</tt>, and then use our own dropdown to determine the appropriate values.  All of this work is tagged <tt>PLANNING_CALENDAR_PAPER_SIZES</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;label for="page-size"&gt;Page Size:&lt;/label&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;select id="page-size" onchange="redraw()"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;option value="a4"&gt;A4&lt;/option&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;option value="letter"&gt;Letter&lt;/option&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;option value="a3"&gt;A3&lt;/option&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;option value="tabloid"&gt;Tabloid&lt;/option&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/select&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;input type="checkbox" id="landscape" onchange="redraw()"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;label for="landscape"&gt;Landscape&lt;/label&gt;<br/>
+</span>
+</blockquote>

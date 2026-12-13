@@ -1,0 +1,31 @@
+How much styling we want to add is always a difficult question.  For me, it tends to be somewhat "creeping" - I'll start with "just enough" and then keep adding a bit at a time while I'm working on other features and using the code.  On here, though, I tend to keep it minimal, especially since I'm trying to make it clear what is important and what isn't.  So while I might usually do things such as styling the date pickers, all I'm going to do here is make it clear what's included in the "feedback" box and then style it to look like a calendar.<br/>
+<br/>
+So, in this case, I add a border around the feedback area to make it clear what the "page" looks like, then a border around each "date" box, and then style the number in the date box.  The only oddity (IMHO) is styling <tt>body-day</tt> as <tt>position: relative</tt> which has nothing to do with what it wants, but just to make it the frame of reference for the <tt>position: absolute</tt> in <tt>body-day-date</tt>.<br/>
+<br/>
+Simples.  You may also notice that I added a css class onto the feedback box, changed the <tt>id</tt> to a <tt>class</tt> for the controls box, and fixed a bug in where the date value was being added in <tt>controls.js</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+.feedback {<br/>
+&nbsp;&nbsp;border: 0.1mm solid black;<br/>
+}<br/>
+<br/>
+.body-day {<br/>
+&nbsp;&nbsp;display: inline-block;<br/>
+&nbsp;&nbsp;border: 0.1mm solid black;<br/>
+&nbsp;&nbsp;margin: 2mm;<br/>
+&nbsp;&nbsp;width: 25mm;<br/>
+&nbsp;&nbsp;height: 25mm;<br/>
+&nbsp;&nbsp;position: relative;<br/>
+}<br/>
+<br/>
+.body-day-date {<br/>
+&nbsp;&nbsp;position: absolute;<br/>
+&nbsp;&nbsp;top: 3mm;<br/>
+&nbsp;&nbsp;left: 3mm;<br/>
+&nbsp;&nbsp;font-family: 'Courier New', Courier, monospace;<br/>
+&nbsp;&nbsp;font-weight: bold;<br/>
+&nbsp;&nbsp;font-size: 5mm;<br/>
+}<br/>
+</span>
+</blockquote>
+This code is in <tt>PLANNING_CALENDAR_BASIC_CSS</tt>.<br/>

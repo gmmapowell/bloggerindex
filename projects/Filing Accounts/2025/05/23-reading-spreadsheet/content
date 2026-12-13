@@ -1,0 +1,340 @@
+<br/>
+So we have a pipeline, but all the code is just stubbed out. Let's start filling in the blanks by reading the spreadsheet.<br/>
+<br/>
+In doing this, I'm not going to make any pretense to "understand" what is in the spreadsheet. I am just going to convert each tab into a list of rows, each of which is a map of column name (taken from row 1) to an any value (the value in the cell of row K in the corresponding column). The final result, passed down the pipeline, is a map of tab name to a list of such rows.<br/>
+<br/>
+Not that I've followed it as such, but there is a "<a href='https://developers.google.com/workspace/sheets/api/quickstart/go'>quickstart</a>" provided by Google.<br/>
+<h2>Authentication
+</h2>
+The first step is to make sure that we can authenticate the application to use Google Sheets.  In the past, I've used OAuth to do this, but today I see that "API Key" is an option, so let's try that.<br/>
+<br/>
+First, you have to go to the  <a href='https://console.cloud.google.com'>Google Cloud Welcome Page</a> (all this has changed since I last did it, of course).  In the top left corner, there's a thing which tells you which project you are working in, so click that and select 'New Project'.<br/>
+<br/>
+From there, it's possible to select "APIs &amp; Services" and then "Credentials" (look everywhere for all these things; I don't know who designed this UI, but it wasn't a UX professional).  There is a "create credentials" button which has the option to create an API Key.  Because it insisted, I also went through the "define branding" setup page, but I'm not sure whether that's needed.<br/>
+<br/>
+You then need to go to the "API LIbrary" and find the "Google Sheets API" and enable it.<br/>
+<br/>
+This API key goes in our configuration file, which now looks something like this (as I said, I'm not going to share all my files, because, well, it's kind of private).<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Spreadsheet": "&lt;id&gt;",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"APIKey": "&lt;key&gt;",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Output": "&lt;a local file&gt;"<br/>
+}<br/>
+</span>
+</blockquote>
+And we can update <tt>Configuration</tt> to reflect the fact that this is there:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;config<br/>
+<br/>
+<b>type</b>&nbsp;Configuration&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;APIKey&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Spreadsheet&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Output&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_CONNECT_SHEETS:accounts/internal/gnucash/config/config.go
+</p>In order to use Google Sheets with Go, we need to get the appropriate library:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ go get google.golang.org/api/sheets/v4<br/>
+</span>
+</blockquote>
+which loads in a lot more packages as well, and updates <tt>go.mod</tt> and creates <tt>go.sum</tt>.<br/>
+<br/>
+As we start to write the code to connect to sheets, I realize that I had originally said I would pass the <b>whole</b> <tt>Configuration</tt> around, but ended up just passing fields.  So I went back and changed that.  Now we can start writing the code to connect to the sheets:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;sheets<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"context"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/gnucash/config"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"google.golang.org/api/option"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sheets&nbsp;"google.golang.org/api/sheets/v4"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;ReadSpreadsheet(conf&nbsp;*config.Configuration,&nbsp;rcvr&nbsp;Receiver)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ctx&nbsp;:=&nbsp;context.Background()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sheetsService,&nbsp;err&nbsp;:=&nbsp;sheets.NewService(ctx,&nbsp;option.WithAPIKey(conf.APIKey))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;call&nbsp;:=&nbsp;sheetsService.Spreadsheets.Get(conf.Spreadsheet)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("%v\n",&nbsp;call)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_CONNECT_SHEETS:accounts/internal/gnucash/sheets/reader.go
+</p>Very good.<br/>
+<br/>
+For what it's worth, the reference page for the Sheets library is at  <a href='https://pkg.go.dev/google.golang.org/api/sheets/v4'>https://pkg.go.dev/google.golang.org/api/sheets/v4</a>.<br/>
+<h2>Troubleshooting
+</h2>
+I always have problems with Google APIs.<br/>
+<br/>
+It turns out that all I have done here is to create a "call" which still needs to be executed in order to <b>actually</b> connect to the Sheets API.  This requires a <tt>.Do()</tt> to be put on the end.  When I do that, it tells me that I don't have permission.<br/>
+<br/>
+I think the deal is, that while the API key allows me to connect to the API, it doesn't allow me to access my spreadsheet.  This is because, of course, while I see them as both "mine", Google Cloud doesn't.  OK, let's add an OAuth API key, and copy it down onto the filesystem and provide that in the <tt>Configuration</tt>.<br/>
+<br/>
+When I do that, it tells me that it won't allow two forms of authentication.  OK, let's go back and look at the sample and try and copy that code "more closely".<br/>
+<br/>
+There are, of course, a number of things I don't like about that code, including the manual copying-and-pasting into the browser (which I replaced by using the package <tt>github.com/pkg/browser</tt> and the manual copying-and-pasting of the response (which took a bit more work since I had to implement a browser).  This also required adding some more configuration options.  But at the end of the day I was able to get it to work and to recover the slice of sheets and print out the <tt>Title</tt> of each one.<br/>
+<br/>
+This has changed sufficiently that I'm just going to present it all again.  Here's the configuration:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;config<br/>
+<br/>
+<b>import</b>&nbsp;"fmt"<br/>
+<br/>
+<b>type</b>&nbsp;Configuration&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;APIKey&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;OAuth&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Token&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;RedirectPort&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Spreadsheet&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Output&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(c&nbsp;*Configuration)&nbsp;RedirectURI()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Sprintf("http://localhost:%d/redirect_uri",&nbsp;c.RedirectPort)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(c&nbsp;*Configuration)&nbsp;ListenOn()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Sprintf(":%d",&nbsp;c.RedirectPort)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_AUTHENTICATE:accounts/internal/gnucash/config/config.go
+</p>And then all of the code to set up servers, read tokens, connect, burble burble:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;sheets<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"context"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"encoding/json"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"errors"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/http"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/gnucash/config"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/pkg/browser"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"golang.org/x/oauth2"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"golang.org/x/oauth2/google"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"google.golang.org/api/option"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sheets&nbsp;"google.golang.org/api/sheets/v4"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;ReadSpreadsheet(conf&nbsp;*config.Configuration,&nbsp;rcvr&nbsp;Receiver)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ctx&nbsp;:=&nbsp;context.Background()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;client,&nbsp;err&nbsp;:=&nbsp;getClient(conf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sheetsService,&nbsp;err&nbsp;:=&nbsp;sheets.NewService(ctx,&nbsp;option.WithHTTPClient(client))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;svc,&nbsp;err&nbsp;:=&nbsp;sheetsService.Spreadsheets.Get(conf.Spreadsheet).Do()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;id&nbsp;:=&nbsp;range&nbsp;svc.Sheets&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Println(id.Properties.Title)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;getClient(conf&nbsp;*config.Configuration)&nbsp;(*http.Client,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;jc,&nbsp;err&nbsp;:=&nbsp;readCredentials(conf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tok,&nbsp;err&nbsp;:=&nbsp;getToken(conf,&nbsp;jc)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;jc.Client(context.Background(),&nbsp;tok),&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;readCredentials(conf&nbsp;*config.Configuration)&nbsp;(*oauth2.Config,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;b,&nbsp;err&nbsp;:=&nbsp;os.ReadFile(conf.OAuth)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;fmt.Errorf("unable&nbsp;to&nbsp;read&nbsp;client&nbsp;secret&nbsp;file:&nbsp;%v",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;c,&nbsp;err&nbsp;:=&nbsp;google.ConfigFromJSON(b,&nbsp;"https://www.googleapis.com/auth/spreadsheets.readonly")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;fmt.Errorf("unable&nbsp;to&nbsp;parse&nbsp;client&nbsp;secret&nbsp;file&nbsp;to&nbsp;config:&nbsp;%v",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;c.RedirectURL&nbsp;=&nbsp;conf.RedirectURI()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;c,&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;getToken(conf&nbsp;*config.Configuration,&nbsp;jc&nbsp;*oauth2.Config)&nbsp;(*oauth2.Token,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tok,&nbsp;err&nbsp;:=&nbsp;tokenFromFile(conf.Token)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;tok,&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tok,&nbsp;err&nbsp;=&nbsp;tokenFromWeb(conf,&nbsp;jc)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;saveToken(conf,&nbsp;tok)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;tok,&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;tokenFromFile(file&nbsp;string)&nbsp;(*oauth2.Token,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;f,&nbsp;err&nbsp;:=&nbsp;os.Open(file)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;f.Close()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tok&nbsp;:=&nbsp;&amp;oauth2.Token{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;json.NewDecoder(f).Decode(tok)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;tok,&nbsp;err<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;tokenFromWeb(conf&nbsp;*config.Configuration,&nbsp;jc&nbsp;*oauth2.Config)&nbsp;(*oauth2.Token,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ch&nbsp;:=&nbsp;make(chan&nbsp;string)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ws&nbsp;:=&nbsp;launchWebServer(conf,&nbsp;ch)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;authURL&nbsp;:=&nbsp;jc.AuthCodeURL("state-token",&nbsp;oauth2.AccessTypeOffline)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;browser.OpenURL(authURL)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;ws.Shutdown(context.Background())<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;authCode&nbsp;:=&nbsp;&lt;-ch<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tok,&nbsp;err&nbsp;:=&nbsp;jc.Exchange(context.TODO(),&nbsp;authCode)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;fmt.Errorf("unable&nbsp;to&nbsp;retrieve&nbsp;token&nbsp;from&nbsp;web:&nbsp;%v",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;tok,&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;saveToken(conf&nbsp;*config.Configuration,&nbsp;tok&nbsp;*oauth2.Token)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("Saving&nbsp;credential&nbsp;file&nbsp;to:&nbsp;%s\n",&nbsp;conf.Token)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;f,&nbsp;err&nbsp;:=&nbsp;os.OpenFile(conf.Token,&nbsp;os.O_RDWR|os.O_CREATE|os.O_TRUNC,&nbsp;0600)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("unable&nbsp;to&nbsp;cache&nbsp;oauth&nbsp;token:&nbsp;%v",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;f.Close()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;json.NewEncoder(f).Encode(tok)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;launchWebServer(conf&nbsp;*config.Configuration,&nbsp;ch&nbsp;chan&nbsp;string)&nbsp;*http.Server&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers&nbsp;:=&nbsp;http.NewServeMux()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;redirectUri&nbsp;:=&nbsp;&amp;RedirectHandler{channel:&nbsp;ch}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers.Handle("/redirect_uri",&nbsp;redirectUri)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;addr&nbsp;:=&nbsp;conf.ListenOn()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;server&nbsp;:=&nbsp;&amp;http.Server{Addr:&nbsp;addr,&nbsp;Handler:&nbsp;handlers}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;<b>func</b>()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;server.ListenAndServe()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;!errors.Is(err,&nbsp;http.ErrServerClosed)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;starting&nbsp;server:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;server<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;RedirectHandler&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;channel&nbsp;chan&nbsp;string<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(r&nbsp;*RedirectHandler)&nbsp;ServeHTTP(resp&nbsp;http.ResponseWriter,&nbsp;req&nbsp;*http.Request)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;code&nbsp;:=&nbsp;req.URL.Query()["code"]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r.channel&nbsp;&lt;-&nbsp;code[0]<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_AUTHENTICATE:accounts/internal/gnucash/sheets/reader.go
+</p>That's long enough that I think it deserves some explanation, but I'm not really sure what to say.  Hopefully the function names and structure give most of the clarity that is required.  I think the only real alternative is to go back and rewrite Google's example and documentation for them and I'm not really interested in doing that.  The point being that I don't really feel I have written any of this code, I just scrabbled things together from Google and made it work.  In the ordinary course of events I would shunt this off into a library - it's exactly the same code regardless of which Google Sheet you're reading and what you're doing with it.<br/>
+<h2>Reading the Sheets
+</h2>
+Now we can move on to actually reading and parsing the data in the sheets, which is why we came here in the first place.  We can see that we have the sheets and that each one has a <tt>Title</tt>.  Now we need to recover the values in each sheet and slice and dice it into something sensible (i.e. a list of rows, where each row is a map of the header to the value).<br/>
+<br/>
+The way in which the Google APIs work always seems "backwards" to me, because you keep having to go back to the service and ask for this or that, rather than it returning more "active" objects.  Anyway, with a little bit of cribbing and a little bit of googling, I managed to get this to work out:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;ReadSpreadsheet(conf&nbsp;*config.Configuration,&nbsp;rcvr&nbsp;Receiver)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ctx&nbsp;:=&nbsp;context.Background()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;client,&nbsp;err&nbsp;:=&nbsp;getClient(conf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sheetsService,&nbsp;err&nbsp;:=&nbsp;sheets.NewService(ctx,&nbsp;option.WithHTTPClient(client))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;info,&nbsp;err&nbsp;:=&nbsp;sheetsService.Spreadsheets.Get(conf.Spreadsheet).Do()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tabs&nbsp;[]Tab<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;sheet&nbsp;:=&nbsp;range&nbsp;info.Sheets&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tab&nbsp;:=&nbsp;gatherTabData(sheetsService,&nbsp;conf.Spreadsheet,&nbsp;sheet.Properties.Title,&nbsp;sheet.Properties.GridProperties.RowCount,&nbsp;sheet.Properties.GridProperties.ColumnCount)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tabs&nbsp;=&nbsp;append(tabs,&nbsp;tab)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;rcvr.DeliverSheet(tabs)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;gatherTabData(svc&nbsp;*sheets.Service,&nbsp;sheetId,&nbsp;title&nbsp;string,&nbsp;rc,&nbsp;cc&nbsp;int64)&nbsp;Tab&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cells,&nbsp;err&nbsp;:=&nbsp;svc.Spreadsheets.Values.Get(sheetId,&nbsp;fmt.Sprintf("%s!R1C1:R%dC%d",&nbsp;title,&nbsp;rc,&nbsp;cc)).Do()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;heads&nbsp;:=&nbsp;make(map[int]string)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tab&nbsp;Tab<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;r&nbsp;:=&nbsp;range&nbsp;cells.Values&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;i&nbsp;==&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;j,&nbsp;c&nbsp;:=&nbsp;range&nbsp;r&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;heads[j]&nbsp;=&nbsp;c.(string)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;row&nbsp;:=&nbsp;Row{Columns:&nbsp;make(map[string]any)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;j,&nbsp;c&nbsp;:=&nbsp;range&nbsp;r&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;heads[j]&nbsp;!=&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;row.Columns[heads[j]]&nbsp;=&nbsp;c<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tab.Rows&nbsp;=&nbsp;append(tab.Rows,&nbsp;row)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;tab<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_READ_SPREADSHEET:accounts/internal/gnucash/sheets/reader.go
+</p>I noticed during my googling that other people seemed to have similar frustrations and had gone as far as to write a wrapper around the sheets API to make it work more sensibly.  Anyway, I hope what I ended up writing was clear enough.  If not, get in touch and I'll try and address your concerns.<br/>
+<h2>Conclusion
+</h2>
+While it took more time and effort to read a spreadsheet than I would like, I was at least ready for that from my previous experiences with Google APIs.  It's just a lot of details and quite a bit of UI and none of it is intuitive to me.<br/>

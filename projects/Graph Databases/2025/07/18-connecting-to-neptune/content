@@ -1,0 +1,338 @@
+<br/>
+Before we can go any further, we need to sort out the connectivity issues.<br/>
+<br/>
+Looking at the console, I can see that I have two endpoints, one for reading and one for writing.  For our current tasks, we obviously need the one for writing.  I can copy this and hardcode it into my application (always remembering to add <tt>https://</tt> on the front and $:8182/" on the end.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;nodeCreator,&nbsp;err&nbsp;:=&nbsp;NewNodeCreator("https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;nodeCreator.Insert("HWX2")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_ENDPOINT:neptune/cmd/create/main.go
+</p>and then update the code to connect using one of the "modify options" functions that <tt>NewFromConfig</tt> supports:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewNodeCreator(endpoint&nbsp;string)&nbsp;(*NodeCreator,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;svc,&nbsp;err&nbsp;:=&nbsp;openNeptune(endpoint)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;NodeCreator{svc:&nbsp;svc},&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;openNeptune(endpoint&nbsp;string)&nbsp;(*neptunedata.Client,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cfg,&nbsp;err&nbsp;:=&nbsp;config.LoadDefaultConfig(context.TODO())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cli&nbsp;:=&nbsp;neptunedata.NewFromConfig(cfg,&nbsp;<b>func</b>(opts&nbsp;*neptunedata.Options)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;opts.BaseEndpoint&nbsp;=&nbsp;aws.String(endpoint)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s\n",&nbsp;*opts.BaseEndpoint)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;cli,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_ENDPOINT:neptune/cmd/create/main.go
+</p>Now I get this error:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/07/11 08:07:22 https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182<br/>
+2025/07/11 08:07:22 operation error neptunedata: ExecuteOpenCypherQuery, https response error StatusCode: 0, RequestID: , request send failed, Post "https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182/opencypher": dial tcp: lookup user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com: no such host<br/>
+</span>
+</blockquote>
+This is actually progress.  This is the URL I want to connect to, but I don't have access to it (and the reason I'm willing to print it here is because you don't either).  This is an address within a VPC.<br/>
+<br/>
+In "the real world", I will want to package all of my code into a lambda, deploy the lambda into the VPC and connect that to an <tt>APIGateway</tt> (yes, I hope to get there if I don't get ground down).  But for now, I want to connect from my development machine.  How do I do that?<br/>
+<br/>
+The sample code I found has the following to say on the matter:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;------------------------------------------------------------------------------<br/>
+&nbsp;&nbsp;VPC NETWORKING REQUIREMENT:<br/>
+&nbsp;&nbsp;------------------------------------------------------------------------------<br/>
+&nbsp;&nbsp;Amazon Neptune must be accessed from *within the same VPC* as the Neptune cluster.<br/>
+&nbsp;&nbsp;It does not expose a public endpoint, so this code must be executed from:<br/>
+&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;- An <b>AWS Lambda function</b> configured to run inside the same VPC<br/>
+&nbsp;&nbsp;&nbsp;- An <b>EC2 instance</b> or *ECS task* running in the same VPC<br/>
+&nbsp;&nbsp;&nbsp;- A connected environment such as a <b>VPN</b>, <b>AWS Direct Connect</b>, or a <b>peered VPC</b><br/>
+</span>
+</blockquote>
+So I'm going to try and connect a VPN to AWS from my machine.<br/>
+<h2>Connecting a VPN
+</h2>
+The documentation on this seems to  <a href='https://docs.aws.amazon.com/vpn/latest/clientvpn-user/user-getting-started.html'>start here</a>.  As somebody posing as an administrator, I also need to set up an endpoint using the  <a href='https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/what-is.html'>administrator guide</a>. Note that this service is <b>NOT</b> free (indeed, charges you on an hourly basis just for having it set up), so be aware of the  <a href='https://aws.amazon.com/vpn/pricing/'>VPN pricing</a> before you begin, if you are going to do this.<br/>
+<br/>
+Since I am just following AWS instructions for this, I'm not going to go into too much detail, but for my own notes as much as anything:<br/>
+<ul>
+  <li>Note down a CIDR block associated with your VPC and Neptune subnet
+  <li>Go to the  <a href='https://us-east-1.console.aws.amazon.com/vpcconsole/home?region=us-east-1#ClientVPNEndpoints:'>Client VPN endpoints</a> tab of the VPC screen.
+  <li>Click on the "Create client VPN" button.
+  <li>Enter the information they want, including the CIDR block noted earlier.
+</ul>
+I wasn't really sure what to do with the Authentication Information section, so, since I have certificates in ACM, I decided to go with mutual authentication and the same certificate on both sides.  We'll see what happens.<br/>
+<br/>
+Among the optional parameters, I chose to specify the VPC, although I figure this would be obvious (the fact that it offers me a choice suggests it is less obvious than I realise).<br/>
+<ul>
+  <li>Click on "Create client VPN endpoint".
+</ul>
+I had a couple of issues.  Firstly, the CIDR range I had selected was invalid.  My subnets are "24-bit" (/24), but apparently the smallest range you can have is 22, so I had to widen it.  Then it turned out the certificate I had selected was "not in the Issued state" (don't ask), and so I had to go and choose another one.<br/>
+<br/>
+This seems like the end of the process, but it is not.  The endpoint shows up in the list, but it is in the "pending-associate" state.  Who knows what this means?<br/>
+<br/>
+Scouring the documentation, it seems to be the case that we need to  <a href='https://us-east-1.console.aws.amazon.com/vpcconsole/home?region=us-east-1#ClientVPNEndpoints:sort=desc:state'>associate the endpoint with a target network</a>, so we click on the "Target network associations" tab and click "Associate target network".<br/>
+<br/>
+This then requires us to:<br/>
+<ul>
+  <li>Choose a VPC
+  <li>Choose a subnet
+</ul>
+(I thought I did this already in optional properties, but there you go).<br/>
+<br/>
+Ah, and then we run into problems.  This subnet overlaps with the specified CIDR we used above, so apparently the CIDR they want you to specify is <b>NOT</b> the CIDR of your existing subnet, but a <b>different</b> one.<br/>
+<br/>
+OK, let's go back, delete this one and start again (this is turning into a long process; sorry about that, but one of the purposes I have here is to record the problems I ran into, mainly because nobody else does).<br/>
+<br/>
+And when I have gone through all that, I can successfully associate the target network, but it still remains in the "pending-associate" state.  However, I can see in the lower tab on "Target network associations" that there is an association and it is in the "Associating" state.  I presume this is just a question of waiting.<br/>
+<br/>
+So, now, turning to the client portion of the process, you need to click on  <a href='https://self-service.clientvpn.amazonaws.com/'>Download the AWS Client VPN from the self-service portal</a> from the  <a href='https://docs.aws.amazon.com/vpn/latest/clientvpn-user/user-getting-started.html'>user-getting-started</a> page.  We need to copy across the cvpn ID.  When I enter this into the form, it tells me that I need to contact my IT administrator.  Turning to myself, I ask, "can you help me with this?" to which I answer, "I think we probably need to wait for the association to complete".  OK, then, time for a cup of tea.<br/>
+<br/>
+I didn't time it exactly, but to give an idea, it was about ten minutes from associating to reaching the "Associated" state.  Let's try the client again.<br/>
+<br/>
+No, it still doesn't work.  Digging around some more, I found  <a href='https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/cvpn-working-endpoint-create.html'>this article</a>, which has a fair amount more detail than I'd seen before.  At the bottom, it lists the additional steps I need to carry out.  I'd already figured out the "pending-associate" one, but carrying on:<br/>
+<ul>
+  <li>I need to add an authorization rule to a "destination" network.  I would presume this is the CIDR of the VPN, but it might be the subnet.  Anyway, 0.0.0.0/0 is an option, so I'm going for that.  The endpoint now enters the "Authorizing" state, so I will have to wait for a bit, although it turns out to be less time than it's taken me to type this.
+  <li>I need to  <a href='https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/export-client-config-file.html'>export</a> the client configuration file by going to the main list and clicking on "Download Client Configuration".  The name and alleged action don't seem to match, but it does indeed download something.
+  <li>Because I opted to use mutual certificate authentication, I now need to  <a href='https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/add-config-file-cert-key.html'>insert the information about my certificate</a> into the downloaded file.  Interestingly, it seems to have already completed the <tt>&lt;ca&gt;</tt> section, but not the <tt>&lt;cert&gt;</tt> or <tt>&lt;key&gt;</tt> aspects.  I can do that.
+</ul>
+Having done that, I imported that into my OpenVPN client on my Mac and attempted to connect.  Sadly, it reported that it could not find the endpoint.  Is this just DNS being slow to propagate, or is this something not right with my configuration, or is it an issue with the client?  To eliminate one variable, I decided to use the  <a href='https://aws.amazon.com/vpn/client-vpn-download/'>official AWS client</a>.  Sadly, that didn't work either, but it said that the "connection failed because of a TLS handshake error".  Now, that would not surprise me if it was to do with the certificate and CA issues.<br/>
+<br/>
+Having gone around and around in circles for a while, I decided to spread my net further and came across  <a href='https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/client-auth-mutual-enable.html'>this guide</a> to creating what appear to be self-signed client and server certificates and importing them for this purpose.<br/>
+<br/>
+There is a lot of detritus in the output here which I have excerpted for length.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ mkdir neptune-vpn<br/>
+$ cd neptune-vpn<br/>
+$ git clone https://github.com/OpenVPN/easy-rsa.git<br/>
+Cloning into 'easy-rsa'...<br/>
+...<br/>
+$ easy-rsa/easyrsa3/easyrsa init-pki<br/>
+...<br/>
+'init-pki' complete; you may now create a CA or requests.<br/>
+...<br/>
+$ easy-rsa/easyrsa3/easyrsa build-ca nopass<br/>
+...<br/>
+Common Name (eg: your user, host, or server name) [Easy-RSA CA]:gmmapowell.com<br/>
+$ easy-rsa/easyrsa3/easyrsa --san=DNS:neptune.gmmapowell.com build-server-full server nopass<br/>
+Generating a 2048 bit RSA private key<br/>
+...<br/>
+$ easy-rsa/easyrsa3/easyrsa build-client-full gareth.gmmapowell.com nopass<br/>
+Generating a 2048 bit RSA private key<br/>
+...<br/>
+$ mkdir upload<br/>
+$ cp pki/ca.crt upload/<br/>
+$ cp pki/issued/*.crt upload<br/>
+$ cp pki/private/*.key upload<br/>
+$ cd upload/<br/>
+$ AWS_PROFILE=ziniki-admin aws acm import-certificate --certificate fileb://server.crt --private-key fileb://server.key --certificate-chain fileb://ca.crt<br/>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"CertificateArn": "arn:aws:acm:us-east-1:331358773365:certificate/3d12f227-54ec-4ffb-be6f-a02750b4b975"<br/>
+}<br/>
+$ AWS_PROFILE=ziniki-admin aws acm import-certificate --certificate fileb://gareth.gmmapowell.com.crt --private-key fileb://gareth.gmmapowell.com.key --certificate-chain fileb://ca.crt<br/>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"CertificateArn": "arn:aws:acm:us-east-1:331358773365:certificate/bbdb1930-a190-4f83-b6e2-be4f70a73ca8"<br/>
+}<br/>
+</span>
+</blockquote>
+Having done all this, it's now necessary to delete all of the VPN endpoint configuration files; this requires us to disassociate the network association and delete the endpoint.  We can then start again.<br/>
+<br/>
+And then, yes! I'm connected.  Still, two hours of my life I'll never get back.<br/>
+<h2>Limiting the Connection
+</h2>
+As soon as I do this, I find I can't connect to the rest of the internet.  Why not?  Well, all of my internet traffic is being sent down the VPN.<br/>
+<br/>
+I've been here before, but struggled.  <a href='https://superuser.com/questions/457020/openvpn-only-route-a-specific-ip-addresses-through-vpn'>This answer</a> says to use the argument <tt>route-nopull</tt> in the configuration file, but when I tried that, the Amazon client objected, saying it wasn't supported.  Using this file with my (normal) OpenVPN command works providing I make a change to the remote name as follows:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+remote cvpn-endpoint-02fe15ffc9f92baae.prod.clientvpn.us-east-1.amazonaws.com 443<br/>
+remote-random-hostname<br/>
+</span>
+</blockquote>
+becomes<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+remote foo.cvpn-endpoint-02fe15ffc9f92baae.prod.clientvpn.us-east-1.amazonaws.com 443<br/>
+# remote-random-hostname<br/>
+</span>
+</blockquote>
+The thing here is that the Amazon client can handle the task of adding "random" parts to the front of the remote name in order to bust the DNS cache.  The standard client does not have that, so you need to specify a specific remote host, but any name will do.<br/>
+<h2>Attempting to Connect over the VPN
+</h2>
+Running the program again leads to the problem that we still cannot resolve the hostname.  Looking at  <a href='https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/no-internet-access.html'>this article</a>, step 2 says that you should be able to set the DNS resolver as being the ".2" IP address in the VPC.  This still does not work for me (I am trying with both the OpenVPN client and the Amazon Client).<br/>
+<br/>
+Can I connect directly via the IP address?  Sadly, I cannot see an ip address anywhere, but I can look it up from the DNS server if, indeed, it is where the documentation says to look.  Let's try that (this obviously requires the VPN to be connected):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ nslookup user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com 172.28.0.2<br/>
+Server:                172.28.0.2<br/>
+Address:        172.28.0.2#53<br/>
+* server can't find user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com: NXDOMAIN<br/>
+</span>
+</blockquote>
+Hands up anyone who is surprised by that.<br/>
+<br/>
+As a side benefit, this has enabled me to check my OpenVPN connection is working properly, because I can see a clear difference here between being connected to the VPN (I get NXDOMAIN) and not being connected (connection times out).  So, given that I receive the same NXDOMAIN message using the standard OpenVPN client as I do using the AWS client, I clearly have connectivity to the VPC through that.  Very good.<br/>
+<br/>
+So I'm left with one of two options: the DNS is not working, or I simply don't have an instance to connect to.  The latter seems more likely.  I can't see anywhere to add an instance to my current cluster, but interestingly there is an option to add an extra "reader".  When I try this, it tells me that I cannot add a reader without a writer.  So, no, I don't think I have an instance.<br/>
+<br/>
+OK, this is frustrating, but this is why we are here: to have these problems in a nice little sandbox and to figure them out.  Let me go back to my deployment script and add two <tt>DBInstance</tt>s: one for writing and one for reading.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+So&nbsp;now&nbsp;we&nbsp;can&nbsp;create&nbsp;the&nbsp;Cluster.&nbsp;&nbsp;It&nbsp;would&nbsp;seem&nbsp;that&nbsp;you&nbsp;can&nbsp;create&nbsp;a&nbsp;cluster&nbsp;with&nbsp;little&nbsp;more<br/>
+than&nbsp;a&nbsp;name&nbsp;and&nbsp;a&nbsp;SubnetGroup.<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ensure&nbsp;aws.Neptune.Cluster&nbsp;"user-stocks"&nbsp;=&gt;&nbsp;cluster<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@teardown&nbsp;delete<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;SubnetGroupName&nbsp;&lt;-&nbsp;subnet<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;MinCapacity&nbsp;&lt;-&nbsp;1.0<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;MaxCapacity&nbsp;&lt;-&nbsp;1.0<br/>
+<br/>
+We&nbsp;need&nbsp;to&nbsp;create&nbsp;Neptune&nbsp;Writer&nbsp;and&nbsp;Reader&nbsp;instances<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ensure&nbsp;aws.Neptune.Instance&nbsp;"writer"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@teardown&nbsp;delete<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Cluster&nbsp;&lt;-&nbsp;cluster<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;InstanceClass&nbsp;&lt;-&nbsp;"serverless"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ensure&nbsp;aws.Neptune.Instance&nbsp;"reader"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@teardown&nbsp;delete<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Cluster&nbsp;&lt;-&nbsp;cluster<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;InstanceClass&nbsp;&lt;-&nbsp;"serverless"<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_INSTANCES:neptune/dply/infrastructure.dply
+</p>Each instance needs an <tt>InstanceClass</tt> - the type of machine being provisioned to do the work.  It turns out that one of the options is to specify the <tt>db.serverless</tt> class, which  <a href='https://docs.aws.amazon.com/neptune/latest/userguide/neptune-serverless.html'>automatically scales</a> relative to the work.  It does however require parameters to be set to specify the minimum and maximum capacity of the system, and those need to be set <i>on the cluster</i>.  So we can go back and add those parameters to the cluster and have it do all the relevant work for us.<br/>
+<br/>
+Wow, that took a long time to create.  20 minutes for the writer and 35 for the reader (Note to self: should I allow these to be created in parallel in my deployer, or is that just 15 for the reader but it waits until the writer is available?).<br/>
+<br/>
+And now, when I try to access the DNS, I see this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+nslookup user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com 172.28.0.2<br/>
+Server:                172.28.0.2<br/>
+Address:        172.28.0.2#53<br/>
+Non-authoritative answer:<br/>
+user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com        canonical name = writer.ckgvna81hufy.us-east-1.neptune.amazonaws.com.<br/>
+Name:        writer.ckgvna81hufy.us-east-1.neptune.amazonaws.com<br/>
+Address: 172.28.130.87<br/>
+</span>
+</blockquote>
+Great! Let's try the app again...<br/>
+<br/>
+No, no improvement.  But that's not surprising.  The app still can't resolve the DNS name.  Let's try the IP address now we know it.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/07/11 17:02:15 https://172.28.130.87:8182/<br/>
+2025/07/11 17:02:17 operation error neptunedata: ExecuteOpenCypherQuery, exceeded maximum number of attempts, 3, https response error StatusCode: 0, RequestID: , request send failed, Post "https://172.28.130.87:8182/opencypher": tls: failed to verify certificate: x509: “*.ckgvna81hufy.us-east-1.neptune.amazonaws.com” certificate is not standards compliant<br/>
+</span>
+</blockquote>
+Well, well.  Not working, but a different error which makes it quite clear that we have connectivity.  I'm not convinced I like this error, but I'm going to assume that the problem is just that I am using an IP address.  So how do we resolve this (no pun intended)?<br/>
+<br/>
+The answer, of course, is to have a custom resolver that knows how to figure out what the IP address is, even though it isn't in the default DNS service.  There appear to be such things in the Go library, but in my frazzled state I can't figure that out.   Much simpler in the short term is just to add an entry to <tt>/etc/hosts</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+172.28.130.87 user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com<br/>
+</span>
+</blockquote>
+(In the long term, we will be deploying everything inside the VPC and it should "just work".)<br/>
+<br/>
+Sadly, though, the error remains the same:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/07/11 17:34:05 https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182/<br/>
+2025/07/11 17:34:08 operation error neptunedata: ExecuteOpenCypherQuery, exceeded maximum number of attempts, 3, https response error StatusCode: 0, RequestID: , request send failed, Post "https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182/opencypher": tls: failed to verify certificate: x509: “*.ckgvna81hufy.us-east-1.neptune.amazonaws.com” certificate is not standards compliant<br/>
+</span>
+</blockquote>
+Back to Google:<br/>
+<br/>
+<a href='https://github.com/golang/go/issues/51991'>This Github issue</a> seems to suggest that the root issue is that <b>Apple</b> changed something at some point in the way they handle certain kinds of certificates, so it's probably worth trying this on Linux, so I'll do that in a bit.  Certainly it seems to be an issue that has intersections between Apple, Go and AWS.<br/>
+<br/>
+There was a suggestion that it might help to add the various AWS root certificates to the <tt>x509.SystemCertPool()</tt>.  I tried this, but it didn't help me - maybe I did it wrong.<br/>
+<br/>
+Thinking about it, I can eliminate the Go library from the equation by using <tt>curl</tt> (I tried this before, but since then I've resolved the DNS problem):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+curl https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182/openCypher?query="RETURN%201"<br/>
+{<br/>
+&nbsp;&nbsp;"results": [{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"1": 1<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}]<br/>
+}<br/>
+</span>
+</blockquote>
+Interesting. So that just works.  I was thinking I might have to specify the <tt>-k</tt> flag (to ignore certificate issues).<br/>
+<h2>On Linux
+</h2>
+OK, let's now try all this on Linux instead of MacOS.<br/>
+<br/>
+In getting in to run on Linux, I ran into a whole bunch of other random problems, like needing to update my <tt>dlv</tt> debugger (for which this eventually worked for me: <tt>go install github.com/go-delve/delve/cmd/dlv@latest</tt>).<br/>
+<br/>
+But then once I had brought everything up to speed, including running the Linux <tt>openvpn</tt> client with the same configuration file (as root, of course):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ sudo openvpn --config ~/Ziniki/Credentials/neptune-vpn/neptune-cert-nopull.ovpn <br/>
+</span>
+</blockquote>
+and updating my <tt>/etc/hosts</tt> file (also as root), I got this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/07/11 20:23:01 operation error neptunedata: ExecuteOpenCypherQuery, https response error StatusCode: 400, RequestID: 1552f1a1-e1fa-4623-aded-d4a8aeda9d47, MalformedQueryException: <br/>
+</span>
+</blockquote>
+OK, it's not "working" but it's not a stupid certificate exception.  At least that feels like progress. The setup I have in my flat makes it easier to develop on my Mac when I'm there, but I can slum it on this laptop if it means the code will work.<br/>
+<h2>Removing the Hardcoded Hostname
+</h2>
+OK, at a totally different level of complexity, can I remove the need to hardcode the endpoint in the code?  Theoretically, at least, I can use the Neptune API to obtain the endpoints associated with a cluster.  Let's try this.<br/>
+<br/>
+The bulk of the changes are in the <tt>openNeptune()</tt> function which no longer takes an endpoint:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;openNeptune()&nbsp;(*neptunedata.Client,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cfg,&nbsp;err&nbsp;:=&nbsp;config.LoadDefaultConfig(context.TODO())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;nc&nbsp;:=&nbsp;neptune.NewFromConfig(cfg)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;endpoints,&nbsp;err&nbsp;:=&nbsp;nc.DescribeDBClusterEndpoints(context.TODO(),&nbsp;&amp;neptune.DescribeDBClusterEndpointsInput{DBClusterIdentifier:&nbsp;aws.String("user-stocks")})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(endpoints.DBClusterEndpoints)&nbsp;&lt;&nbsp;1&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;fmt.Errorf("no&nbsp;cluster&nbsp;endpoints&nbsp;found")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;endpoint&nbsp;:=&nbsp;*endpoints.DBClusterEndpoints[0].Endpoint<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;cli&nbsp;:=&nbsp;neptunedata.NewFromConfig(cfg,&nbsp;<b>func</b>(opts&nbsp;*neptunedata.Options)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;opts.BaseEndpoint&nbsp;=&nbsp;aws.String("https://"&nbsp;+&nbsp;endpoint&nbsp;+&nbsp;":8182/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;cli,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_FIND_ENDPOINT:neptune/cmd/create/main.go
+</p>And that all works.  Great.<br/>
+<br/>
+(As noted above, this doesn't solve the problem with needing to hardcode it in <tt>/etc/hosts</tt>, but that is not a long term problem in the way that looking up the Neptune host is once we deploy into a lambda.)<br/>
+<h2>Conclusion
+</h2>
+This has been a truly frustrating day.  I view myself as a software engineer, not someone who troubleshoots network and communication issues.  And yet, I feel like I have spent all day doing one or another task that is just trying to figure out why some piece of infrastructure is not working the way I would expect it to.  Hopefully I have reached the end of that now, and the last problem here is one in the code where I am not assembling a query correctly.  We will see another day.<br/>

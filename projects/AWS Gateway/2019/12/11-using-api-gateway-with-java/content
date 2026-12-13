@@ -1,0 +1,30 @@
+This is a multipart experiment at trying to deploy an API Gateway instance on AWS which can integrate with a tell-don't-ask dispatch server, websockets and Couchbase.<br />
+<br />
+The first few steps are to try and get a basic API Gateway server up with a Proxy Lambda behind it.<br />
+<ul>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2019/12/minimal-setup-for-aws-api-gateway-with.html">Minimal Setup</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2019/12/diagnosing-403-errors-on-aws-api-gateway.html">Diagnosing 403 Errors</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2019/12/generating-response-for-lambda-proxy.html">Generating a Response</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2019/12/handling-input-in-lambda-proxy.html">Handling Input</a></li>
+</ul>
+<div>
+Then we want to merge in the Tell-Don't-Ask server</div>
+<ul>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2019/12/integrating-with-real-server.html">Integrating with the server</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2019/12/logging-to-cloudwatch-from-api-gateway.html">Logging to Cloudwatch</a></li>
+</ul>
+<div>
+Then we want to introduce websockets</div>
+<ul>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2019/12/handling-websocket-traffic.html">Handling websocket traffic</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2019/12/handling-websocket-responses-with-api.html">Responding</a></li>
+</ul>
+<div>
+Finally, we want to handle unsolicited traffic</div>
+<div>
+<ul>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2019/12/integrating-couchbase.html">Integrating Couchbase</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2019/12/handling-connect-and-disconnect-events.html">Handling connection and disconnection</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2019/12/sending-unsolicited-messages.html">Sending unsolicited messages</a></li>
+</ul>
+</div>

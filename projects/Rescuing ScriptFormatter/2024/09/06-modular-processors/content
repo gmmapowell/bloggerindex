@@ -1,0 +1,349 @@
+<br/>
+Now we come to the crunch of why I am doing this refactoring.  I currently have five separate front-end processors, of which three are related by being "prose processors" and two of those have a similar input structure.  Currently,  those three form an inheritance hierarchy.  What I want to do is to simplify that to only have one processor, but which is configurable by installing an array of "modules".<br/>
+<br/>
+As I mentioned before, I don't think of any of this as "parsing" as such, more as "text processing".  So the input files are broken into lines and each line is processed in turn.  Currently, each of the processors takes a line of input at a time and consists of a sequence of "if-else" statements to find out what should be done with the line.  My goal is to replace all of that with a single processor which asks each configured module if it can handle the line or not.  Ultimately, there will always be a "default" handler which handles any input line which none of the others has - normally, this will applies to lines of text and to blank lines.<br/>
+<br/>
+Which modules are installed into the processor is determined by two factors - firstly, the name of the processor in the configuration file, for example <tt>processor blog</tt> or <tt>processor doc</tt>, determines the default handler and can also install a default set of handlers.  Secondly, it is possible to specify additional modules in the configuration of the processor which will add more features to an extension point defined by the existing processor.  And (and this is the most important part for my current purposes), these modules can also configure aspects of the system introduced by other modules.<br/>
+<h2>Do what now?
+</h2>
+OK, I can tell I've confused you (if I haven't, you're either doing extraordinarily well, or you really don't understand what's going on).  So let's take an example.  In my <tt>doc</tt> (documentation) formatter, I have two main control lines: lines beginning with <tt>@<i>name</i></tt> introduce blocks (which control how subsequent text is formatted until a subsequent <tt>@/</tt>); and lines beginning with <tt>&amp;<i>cmd</i></tt> perform some command, replacing the line with some other line (or applying some special format to the line).<br/>
+<br/>
+So, I might have this input<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+@Chapter<br/>
+title=Hello,&nbsp;World<br/>
+<br/>
+<br/>
+This&nbsp;is&nbsp;the&nbsp;opening&nbsp;chapter&nbsp;of&nbsp;my&nbsp;book.<br/>
+<br/>
+<br/>
+&amp;example&nbsp;hello-world<br/>
+<br/>
+<br/>
+Enough&nbsp;said.<br/>
+@/<br/>
+</span>
+</blockquote>
+The <tt>@Chapter</tt> directive says that this is the start of a new chapter.  Everything up until the <tt>@/</tt> is part of this new chapter.  The following lines (up until a blank line) are <tt>key-value</tt> pairs with the key being a simple alphanumeric string and the value being arbitrary text up until the end of the line.  This is not at all dissimilar to the definition of an SGML or HTML element, just written in a form I find more elegant for my purposes.  It is up to the code handling the <tt>@Chapter</tt> directive to decide what to do with this: as an example, chapters often carry numbers, and will be formatted appropriately (the chapter title is taken from the <tt>title</tt> parameter).  The chapter may also be entered into a table of contents along with the current page number.<br/>
+<br/>
+In this example, there are two lines of plain text, which are just processed as such and passed through to the back end along with the "current" paragraph style (as specified by the chapter for normal text).<br/>
+<br/>
+The line beginning <tt>&amp;example</tt> is an example of a <i>command</i>.  In this case, the idea might be that we have somewhere a catalogue of examples to include in the book (extracted directly or indirectly from source code associated with the book in a repository).  The argument to the <tt>&amp;example</tt> command is the name of the example to be included - in this case <tt>hello-world</tt>.  There needs to be a piece of code which does all this work and then spits out into the intermediate form a sequence of appropriately-formatted paragraphs containing the example code.<br/>
+<br/>
+All of this currently exists and is hardcoded into the <tt>doc</tt> processor.  When reworking my configuration files I took the step of declarinig that in fact I wanted the various commands that did this work to be configured as modules - I did this in large part because these operations themselves need to be configured (we need to know where to find the examples!) and I wanted to remove that configuration from the main <tt>doc</tt> processor.<br/>
+<br/>
+In terms of this example, what I want to do is to have three levels of processing for <tt>&amp;example</tt>$<br/>
+<ul>
+<li>The main processor just breaks everything into lines and submits them for analysis by the handlers installed by the <tt>doc</tt> module;
+<li>There is a handler which recognizes the <tt>&amp;</tt> at the beginning of the line as the introduction to a <i>command</i> and then identifies the rest of the first token as a name; it then finds a handler for this command;
+<li>This handler does all the hard work.
+</ul>
+Note that there is nothing magical about the three levels here: some lines (blank lines and ordinary lines) will be handled by the "default" handler; meanwhile some lines could be require four (or more) levels as each level identified a customizable pattern and called the appropriate nested handler.<br/>
+<h2>The Goals
+</h2>
+The main goal here is to eliminate all of the separate processors and replace them with just one configurable processor.<br/>
+<br/>
+Additional goals include:<br/>
+<ul>
+<li>Changing the way that the configuration is processed so that the argument to <tt>processor</tt> in the configuration file is used to find a class which will configure the default processor;
+<li>Breaking up all of the big "if-else" statements and making them nested processors;
+<li>Breaking up any sub-logic and making that nested-nested logic;
+<li>I would like to see the code be more susceptible to testing.
+</ul>
+At the end of this phase, I would hope that everything would work again and the intermediate form output matches its original form.<br/>
+<br/>
+In terms of testing, my goal is that in breaking the code up into modules, each module is going to follow a simple interface in which it is configured with a set of options and then is expected to process one or more lines.  I would hope that I can test top-level modules by asserting that they delegate to the correct nested modules, and that bottom-level modules create the appropriate intermediate form.  I would hope that a command such as <tt>&amp;example</tt> can be tested by passing in an appropriate double of the file system and demonstrate that it finds the correct item in the file system and formats its contents correctly.<br/>
+<br/>
+Let's Get Started!<br/>
+<h2>The <tt>ConfiguredProcessor</tt>
+</h2>
+The first class I want to create is the <tt>ConfiguredProcessor</tt>.  The idea is that this will be a drop-in replacement for <tt>DocProcessor</tt> and when I have updated all the <tt>ConfigListener</tt>s which now create the various <tt>Processor</tt> subclasses to all use <tt>ConfiguredProcessor</tt>, all the other versions will be just so much dead code, and then I can delete all of it.<br/>
+<br/>
+So I'm basically starting again, and in a fresh class I'm creating a simple processor:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;process(FilesToProcess&nbsp;places)&nbsp;throws&nbsp;IOException&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;for&nbsp;(Place&nbsp;x&nbsp;:&nbsp;places.included())&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ConfiguredState&nbsp;state&nbsp;=&nbsp;new&nbsp;ConfiguredState();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;List&lt;ProcessingScanner&gt;&nbsp;all&nbsp;=&nbsp;createScannerList(state);<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Each&nbsp;of&nbsp;the&nbsp;scanners&nbsp;gets&nbsp;a&nbsp;chance&nbsp;to&nbsp;act<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;x.lines((n,&nbsp;s)&nbsp;-&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;for&nbsp;(ProcessingScanner&nbsp;scanner&nbsp;:&nbsp;all)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if&nbsp;(scanner.handleLine(trim(s)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;throw&nbsp;new&nbsp;CantHappenException("the&nbsp;default&nbsp;scanner&nbsp;at&nbsp;least&nbsp;should&nbsp;have&nbsp;fired");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;for&nbsp;(ProcessingScanner&nbsp;scanner&nbsp;:&nbsp;all)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;scanner.placeDone();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+This is configured by giving it a list of classes which implement scanners (as well as two default handlers - one for blank lines and one for non-blank lines).  <tt>createScannerList</tt> is responsible for instantiating all of these and putting them in a list so that the ones that were configured last are considered first down to the handler for non-blank lines being considered last.<br/>
+<br/>
+The main loop here considers each input file in turn.  As currenly written, each is processed individually and a new  <tt>ConfiguredState</tt> is created as we process each file in turn; we likewise create a new set of scanners for each file, sharing the same state.  In the fulness of time, I expect to revisit this and have a "super-state" which can hold information which should persist across files (the table of contents is an obvious example of this; but many things are shared between the files in a book).<br/>
+<br/>
+Each file is broken up into <tt>lines</tt> and each of these is processed by the inner lambda, which traverses the list of scanners until it finds a match.  The scanner is responsible for handling the line if it matches.  If nothing else matches, the non-blank line scanner should, so it is an error for the loop to finish.<br/>
+<br/>
+Finally, when we have processed all the lines in the file, we allow all the scanners to do anything they feel is appropriate to finish up anything they were working on.<br/>
+<h2>Configuring It
+</h2>
+So far, so good.  But how do we configure it?<br/>
+<br/>
+I'm still shying away from writing the actual code to include the "global" modules from declarations in the configuration file, but at this point, I definitely need to have that code somewhere.  So I hacked into the code that reads the configuration file and pretended it loaded a couple of global modules.  In the end, the <tt>module</tt> command will take a class name and then immediately instantiate it and call its <tt>install</tt> method.  The interface <tt>GlobalModuleInstaller</tt> is used to define this contract.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+public&nbsp;interface&nbsp;GlobalModuleInstaller&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;void&nbsp;install();<br/>
+}<br/>
+</span>
+</blockquote>
+The implementations of this are then responsible for configuring everything that module needs - the availability of a configurable processor block, any sinks and intermediate form options, and of course, all the configuration for the processor - the scanners listed above as well as all of the command that flows from that.<br/>
+<br/>
+I started with the "doc" processor - the one that produces documents, books and documentation.  I just started with one chapter of a manual to see how far I would get, and this is what I have (apologies for the length, but I think only with this amount of code does it become clear what I'm trying to do).<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+public&nbsp;class&nbsp;InstallDocModule&nbsp;implements&nbsp;GlobalModuleInstaller&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;final&nbsp;ReadConfigState&nbsp;state;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;final&nbsp;ScriptConfig&nbsp;config;<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;InstallDocModule(ReadConfigState&nbsp;state)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.state&nbsp;=&nbsp;state;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.config&nbsp;=&nbsp;state.config;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;install()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;state.registerProcessor("doc",&nbsp;DocProcessorConfigListener.class);<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;installAtCommands();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;installAmpCommands();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;@&nbsp;commands<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;void&nbsp;installAtCommands()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;structure<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.config.extensions().bindExtensionPoint(AtCommandHandler.class,&nbsp;ChapterCommand.class);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.config.extensions().bindExtensionPoint(AtCommandHandler.class,&nbsp;SectionCommand.class);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;should&nbsp;commentary&nbsp;be&nbsp;in&nbsp;a&nbsp;separate&nbsp;module?<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.config.extensions().bindExtensionPoint(AtCommandHandler.class,&nbsp;CommentaryCommand.class);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;void&nbsp;installAmpCommands()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.config.extensions().bindExtensionPoint(AmpCommandHandler.class,&nbsp;FootnoteAmp.class);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.config.extensions().bindExtensionPoint(AmpCommandHandler.class,&nbsp;FutureAmp.class);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.config.extensions().bindExtensionPoint(AmpCommandHandler.class,&nbsp;LinkAmp.class);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.config.extensions().bindExtensionPoint(AmpCommandHandler.class,&nbsp;OutrageAmp.class);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.config.extensions().bindExtensionPoint(AmpCommandHandler.class,&nbsp;ReviewAmp.class);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.config.extensions().bindExtensionPoint(AmpCommandHandler.class,&nbsp;TTAmp.class);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+As an aside, I need to point out that this code is unlikely to stay like this: Both <tt>ReadConfigState</tt> and <tt>ScriptConfig</tt> are concrete classes, where they should be interfaces, and both of them are rather too strongly connected to the whole configuration process rather than being more abstract entities.  What we really want here is something that says "if you are a module, I know how to offer all the things you need in order to configure yourself".<br/>
+<br/>
+The key method here is <tt>install()</tt>.  Its first step is to say that the module contains a class <tt>DocProcessorConfigListener</tt> which should be activated if the configuration contains the line <tt>processor doc</tt>.  The configuration listener is responsible for processing all the options and then instantiating the processor which must, of course, be a <tt>ConfiguredProcessor</tt>, and then configuring it based on all of the instructions in the configuration file (see below).  The other two lines call the methods that install the various command handlers for the <tt>@</tt> and <tt>&amp;</tt> commands needed for this chapter (I will add more as I expand the number of cases I am considering).  Each of these methods consists of introducing a number of commands associated with an "extension point".  This is simply a class name which is used as a unique identifier.  Later, the code will ask for all of the commands associated with an extension point.  The key here is that this enables us to extend not just the <b>known</b> parts of the system, but also the <b>unknown</b> parts of the system and in a way that will later enable us to add modules to the modules.  You will see already that I am questioning if the <tt>@Commentary</tt> command should in fact be moved off into a separate module.<br/>
+<h3>The <tt>ConfigListener</tt>
+</h3>
+As noted above, the <tt>install()</tt> method registers a handler for the <tt>processor doc</tt> command.  This causes the associated class to be instantiated.  It is then given each (parsed) line in the configuration file nested underneath that command to handle.  This is done in the <tt>dispatch</tt> method:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;ConfigListener&nbsp;dispatch(Command&nbsp;cmd)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;(cmd.name())&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"module":&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ModuleConfigListener&nbsp;nmc&nbsp;=&nbsp;new&nbsp;NestedModuleCreator(state).module(cmd.line().readArg());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;modules.add(nmc);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return&nbsp;nmc;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"joinspace":&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"meta":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"scanmode":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;vars.put(cmd.depth(),&nbsp;cmd.name(),&nbsp;cmd.line().readArg());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return&nbsp;null;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;default:&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;throw&nbsp;new&nbsp;NotImplementedException("doc&nbsp;processor&nbsp;does&nbsp;not&nbsp;have&nbsp;parameter&nbsp;"&nbsp;+&nbsp;cmd.name());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+Again, this is a work in progress and I'm not overly happy with it.  But there are two basic cases here: if the command is a module command, we want to hand off processing to a nested processor which will create the module and attach it to this processor; and in all other cases we have a simple key/value pair which we store in a dictionary.  This latter fork of the code is in fact the legacy of how the whole configuration used to be processed: in the fullness of time, I expect to make it look the way you would expect, at least with each "key" having its own field in the class, if not its own processing to support an arbitrary number of parameters.<br/>
+<br/>
+The <tt>NotImplementedException</tt> here reflects a refactoring in progress: I don't know for sure that the parameter is not valid; I just know that I haven't handled it yet.  At the end of the refactoring, I expect I will come back and change these to all be proper errors.<br/>
+<br/>
+When all the configurations have been parsed, the appropriate objects will be instantiated by calling the <tt>complete</tt> method on the <tt>ConfigListener</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;complete()&nbsp;throws&nbsp;ConfigException&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;try&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Sink&nbsp;sink&nbsp;=&nbsp;state.config.makeSink();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ConfiguredProcessor&nbsp;proc&nbsp;=&nbsp;new&nbsp;ConfiguredProcessor(state.config.extensions(),&nbsp;sink...);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;proc.setDefaultHandler(StandardLineProcessor.class);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;proc.setBlankHandler(NewParaProcessor.class);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;proc.addScanner(AmpSpotter.class);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;proc.addScanner(AtSpotter.class);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;proc.addScanner(FieldSpotter.class);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;state.config.processor(proc);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;for&nbsp;(ModuleConfigListener&nbsp;m&nbsp;:&nbsp;modules)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;m.activate(proc);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;catch&nbsp;(Exception&nbsp;ex)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ex.printStackTrace();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;throw&nbsp;new&nbsp;ConfigException("Error&nbsp;creating&nbsp;DocProcessor:&nbsp;"&nbsp;+&nbsp;ex.getMessage());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+Again, there are rough edges here as we find ourselves in the middle of a refactoring, but the structure is about right:  we need to obtain a <tt>sink</tt> which represents the intermediate form; we create an instance of the <tt>ConfiguredProcessor</tt> which needs to at least have the <tt>sink</tt>; we configure it by adding handlers and scanners for the various text lines; we register it as a processor in the repository; and then we take all the nested modules we collected during the configuration process and <tt>activate</tt> them by passing in the configured processor.  This gives them the opportunity to attach their own scanners and also to attach to any extension points that have been created.<br/>
+<br/>
+The processor is aware of the map of extension points because it is passed in to the constructor as <tt>state.config.extensions()</tt>.  I'm again not happy with doing it this way - that may well be cleaned up as we go along and be passed into the <tt>ConfigListener</tt> as a separate argument; or else I may go the other way and pass around a <tt>state</tt> or a <tt>config</tt> pointer.  It all really depends on what feels right when (if?) I get to that level of polish (or testing).<br/>
+<h3>The Extension Point Repo
+</h3>
+So what is the nature of this <tt>extensions()</tt> thing, then?  I'm glad you asked.  Although you may come to regret it.<br/>
+<br/>
+It's basically a map from a <tt>class</tt> to a list of <tt>Creator</tt>s.  Providers can register either a <tt>class</tt> or a <tt>Creator</tt> as a possible instantiation of the <tt>class</tt> of the extension point (a <tt>class</tt> will be instantiated through reflection; a <tt>Creator</tt> is an object which is asked to do the creation).  Consumers can then ask for a <tt>List</tt> or a <tt>Map</tt> of instantiated objects attached to the extension point.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+public&nbsp;interface&nbsp;ExtensionPointRepo&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;T,&nbsp;Z&nbsp;extends&nbsp;T,&nbsp;Q&gt;&nbsp;void&nbsp;bindExtensionPoint(Class&lt;T&gt;&nbsp;ep,&nbsp;Creator&lt;Z,&nbsp;Q&gt;&nbsp;impl);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;T,&nbsp;Z&nbsp;extends&nbsp;T&gt;&nbsp;void&nbsp;bindExtensionPoint(Class&lt;T&gt;&nbsp;ep,&nbsp;Class&lt;Z&gt;&nbsp;impl);<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;T&nbsp;extends&nbsp;NamedExtensionPoint,&nbsp;Q&gt;&nbsp;Map&lt;String,&nbsp;T&gt;&nbsp;forPointByName(Class&lt;T&gt;&nbsp;clz,&nbsp;Q&nbsp;ctorArg);<br/>
+}<br/>
+</span>
+</blockquote>
+Here, <tt>T</tt> is the class of the extension point, <tt>Z</tt> is the class of the implementation, and <tt>Q</tt> is the class of the argument which will be passed in to (each) constructor or <tt>Creator</tt>.  As yet, only the method to obtain a <tt>Map</tt> of instantiated objects has been implemented, because that is the only one I have needed.  It obviously requires the keys in the <tt>Map</tt> to come from somewhere, so each extension point, when instantiated, must be able to return a <tt>String</tt> with its name in it.  This is "enforced" by the <tt>NamedExtensionPoint</tt> interface:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+public&nbsp;interface&nbsp;NamedExtensionPoint&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;String&nbsp;name();<br/>
+}<br/>
+</span>
+</blockquote>
+(For Java Generic nerds wondering why there is no <tt>Z</tt> in the final method of <tt>ExtensionPointRepo</tt>, it's because each member of the <tt>Map</tt> will have its own type <tt>Z<i>i</i></tt> and Java can't handle that, except to say that you can gloss over it and just give a common base class - in this case <tt>T</tt>).<br/>
+<h3>Sharing State
+</h3>
+One of the big problems with modularizing things is that some of the state that you need can no longer be held in just one place.  Multiple processors all need to access - and update - the same state.  This is a pain.<br/>
+<br/>
+For a start, it means that there are dependencies between the processors: if I want to change how one processor works, and thus what it stores and how, then any other processors that share that state need to change too.  This removes the key feature of modularity: the ability to have truly third-party modules.<br/>
+<br/>
+Secondly, it may limit the functionality of a plug-in module, because the module may want state from an existing module which "does not exist" or "it cannot access" for one reason or another.<br/>
+<br/>
+Thirdly, it may split up the functionality of a module, because various parts of its state may end up in different places.<br/>
+<br/>
+I am going to share two examples of using state in this way.  The first is footnotes, which is a fairly simple use case but shows that the state can get broken apart.  The second will be to do with generating a table of contents.<br/>
+<h4>Footnotes
+</h4>
+In the document formatter, footnotes come in two "parts".  First, there is a quick, inline command <tt>&amp;footnote</tt> which appears in the middle of the sentence where the footnote marker is going to appear.  Then, at some (probably later) point, there is an <tt>@Footnote...@/</tt> block which provides the text of the footnote.  "Logically", these two need to share a reference to the footnote number, which would involve sharing state.  And it seems reasonable that the two of them should share a single state object.  But in fact, these two commands are fundamentally independent, and so two counters can be used.  It would probably be good at the end of processing to check that the same number of footnote markers and footnotes have been generated but I'm not going to bother for now.<br/>
+<br/>
+As with almost everything in software, there are multiple approaches to handling this, and which one is chosen depends on what factors are most important in the given situation.  If this were genuinely a third-party module, I would probably create a new sub-state (<tt>FootnoteState</tt>) that I would store in the main <tt>ConfiguredState</tt>.  But as it is part of the overall <tt>document</tt> module, I'm just going to put each counter in the state associated with each command type:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+public&nbsp;class&nbsp;InlineDocCommandState&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;int&nbsp;nextFnMkr&nbsp;=&nbsp;1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;int&nbsp;nextFootnoteMarker()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return&nbsp;nextFnMkr++;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<br/>
+public&nbsp;class&nbsp;ScannerAtState&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;int&nbsp;nextFnText&nbsp;=&nbsp;1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;int&nbsp;nextFootnoteText()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return&nbsp;nextFnText++;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+And then these can be used by the command handlers, for example, to insert the footnote marker into the running stream of text:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+public&nbsp;class&nbsp;FootnoteNumHandler&nbsp;implements&nbsp;InlineCommandHandler&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;final&nbsp;InlineDocCommandState&nbsp;ics;<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;FootnoteNumHandler(InlineDocCommandState&nbsp;state)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ics&nbsp;=&nbsp;state;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;invoke()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;state.nestSpan("footnote-number");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;state.text(Integer.toString(ics.nextFootnoteMarker()));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;state.popSpan();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;state.op(new&nbsp;SyncAfterFlow("footnotes"));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<h4>Table of Contents
+</h4>
+The code to handle processing a table of contents is more complicated, because it depends on the various blocks that indicate the structure of the document (<tt>@Chapter</tt>, <tt>@Section</tt>, etc).  These need to know <i>in advance</i> that someone out there is interested in knowing the levels of nesting and the text of the section title.  At the same time, the code to process the table of contents needs to be a truly separate module because it needs to be configured with the appropriate locations to store the table of contents between runs ("obviously" generating a table of contents from the contents of the document, and then inserting it at the beginning, requires <i>at least</i> two runs; subsequent runs may be needed if inserting the table of contents then changes the page numbers).<br/>
+<br/>
+Earlier, we discussed extension points.  I am now going to introduce a new extension point called <tt>DocumentOutline</tt>.  This is going to have one method <tt>entry</tt> which takes an integer level (where <tt>0</tt> is the mythical top level, <tt>1</tt> is the biggest division, <tt>2</tt> is a subdivision of <tt>1</tt>, etc), a text title (the text which is used in the heading), and a "style" (the numbering style, e.g. roman vs arabic vs none).<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+public&nbsp;interface&nbsp;DocumentOutline&nbsp;extends&nbsp;ExtensionPoint&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;void&nbsp;entry(int&nbsp;level,&nbsp;String&nbsp;title,&nbsp;String&nbsp;style);<br/>
+}<br/>
+</span>
+</blockquote>
+Unlike the command extension points, this is not named.  And, unlike those, we do not attempt to get a map of unique names to extension points, but rather a <i>set</i> of extension points, all of which will end up being called:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+public&nbsp;class&nbsp;ScannerAtState&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;Set&lt;DocumentOutline&gt;&nbsp;outline;<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;configure(ConfiguredState&nbsp;state)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.outline&nbsp;=&nbsp;state.extensions().forPoint(DocumentOutline.class,&nbsp;this);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;outlineEntry(int&nbsp;level,&nbsp;String&nbsp;text,&nbsp;String&nbsp;style)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;for&nbsp;(DocumentOutline&nbsp;e&nbsp;:&nbsp;outline)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;e.entry(level,&nbsp;text,&nbsp;style);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+The rest of the work is just copying code from where it used to be to where it needs to be.<br/>
+<h3>Bumps in the Road
+</h3>
+I'm not going to deal with these right now, but I am becoming increasingly aware of various bumps in the road which stand in the way of truly clean modularity.<br/>
+<br/>
+The first is the fact that I am handling "lifecycle" events in an ad-hoc way.  This will not be sustainable.  By "lifecycle" events, I mean things like: creating a state, finishing a state, resetting chapter and section numbers, etc.  In the fullness of time, I will need to add something (probably an extra interface to be implemented by extension points) which enables the code handling extension points to be notified when these events occur.  Obviously, creating <b>new</b> extension points won't help with this situation, since they will not be connected with the old ones.<br/>
+<br/>
+The second has to do with argument processing: it seems to me that while I split the code across modules, the <tt>outlineEntry</tt> method is too closely coupled to the current use case (the table of contents).  <tt>level</tt> and <tt>text</tt> seem natural things to pass to an outline, but the style felt a bit of a hack.  But then in moving code across, I found I also needed a field called <tt>anchor</tt> (no, I'm not sure what that's about, either...).  It feels to me that this should probably be modularized in some way, although obviously it will be important to allow the processing of arbitrary variables while at the same time ensuring that anything the user supplies which is <b>not</b> used generates an error.  I suspect I will come back to this when I have more cases.<br/>
+<br/>
+And thirdly, some of the code I copied across was specific to a subcase of the TOC module, which really should be a module plugged in to the TOC module.  It goes without saying that it should be possible to extract this module and have everything work properly.  But I'm not quite sure how to do that yet.  This specific case (I think) can probably be handled by having another module attached to <tt>DocumentOutline</tt>.  So, again, I will wait for more cases to appear before trying to clean anything up further.<br/>
+<h2>And then ...
+</h2>
+Having done all of that, and worked through a whole bunch of cases, I am able to load the resulting PDF into Acrobat and compare with the original.  And there are no differences!  Amazing.<br/>
+<br/>
+For full disclosure, that did not happen first time.  Among other things, I had not connected up the code to render the PDF from the intermediate form :-)  And there were a number of other minor issues that turned up during the comparison.  But, all-in-all, very succesful.<br/>

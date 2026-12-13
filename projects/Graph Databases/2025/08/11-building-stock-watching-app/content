@@ -1,0 +1,218 @@
+<br/>
+Carrying on from where we left off, it's time to build an app to watch these stock prices in Neptune.  This consists of three parts:<br/>
+<ul>
+  <li>a web app that lives in the browser and listens on a websocket for updates;
+  <li>a web server that lives in the cloud and receives price updates and distributes them to interested listeners;
+  <li>a simple tool for updating the stock prices.
+</ul>
+I'm going to do this across four episodes:<br/>
+<ul>
+  <li>this time we're going to build the webapp and have it run with a "mock" (or double) price provider, entirely in the browser, so we can have something working;
+  <li>next time, we're going to set up the web server in the cloud and use that to deliver fake starting prices, but we won't generate any updates;
+  <li>the third installment will be to allow us to generate a local publishing tool with updates stock prices and communicates with the cloud, but "hacking in" the websocket subscription;
+  <li>and then we'll connect all of that to our Neptune database, rounding off the corners and getting everything working.
+</ul>
+<h2>Webapps are Easy
+</h2>
+It seems to me that the act of writing a webapp is relatively easy and not really worthy of discussion here, particularly when it is this easy.  So I'm just going to present it and provide a handful of comments.<br/>
+<br/>
+Let's start with the HTML:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;<b>!DOCTYPE</b>&nbsp;html&gt;<br/>
+&lt;<b>html</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>head</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>title</b>&gt;Stock Watcher&lt;<b>/title</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>meta&nbsp;content="width</b>=device-width,<b>&nbsp;initial-scale</b>=1.0"<b>&nbsp;name</b>="viewport"/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>link&nbsp;rel</b>="stylesheet"<b>&nbsp;href</b>="css/stocks.css"&nbsp;/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>script&nbsp;type</b>="module"<b>&nbsp;src</b>="js/stocks.js"&gt;&lt;<b>/script</b>&gt;<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>template&nbsp;id</b>="stockrow"&gt;&lt;<b>tr</b>&gt;&lt;<b>td&nbsp;class</b>='ticker'&gt;fred&lt;<b>td&nbsp;class</b>='price'&gt;2020&lt;<b>/td</b>&gt;&lt;<b>/tr</b>&gt;&lt;<b>/template</b>&gt;<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/head</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>body</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>div&nbsp;class</b>="title"&gt;Stock Watcher&lt;<b>/div</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>table&nbsp;class</b>="stock-table"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>tbody</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>tr</b>&gt;&lt;<b>th&nbsp;class</b>="ticker"&gt;Ticker&lt;<b>/th</b>&gt;&lt;<b>th&nbsp;class</b>="price"&gt;Price&lt;<b>/th</b>&gt;&lt;<b>/tr</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/tbody</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/table</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/body</b>&gt;<br/>
+&lt;<b>/html</b>&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_WEBAPP_MOCK:neptune/app/index.html
+</p>Yes, it really is this simple.  Basically it's a title and a table.  The table is, of course, initially empty.  Most of the ceremony relates to including JavaScript and CSS.  The <tt>&lt;meta&gt;</tt> tag is required to get out of "stupid mode" on mobile devices.<br/>
+<br/>
+The only mildly interesting thing here is the <tt>&lt;template&gt;</tt> line, which defines a template for each row we want to insert into table (one for each stock we will be watching).<br/>
+<br/>
+The CSS is largely equally dull:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>div.title </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;text-align</b>: center;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;font-family</b>: Arial, Helvetica, sans-serif;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;font-size</b>: 2rem;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;font-weight</b>: bold;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;margin-bottom</b>: 0.5rem;<br/>
+}<br/>
+<br/>
+<b>th.ticker, th.price </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;font-size</b>: 1.3rem;<br/>
+}<br/>
+<br/>
+<b>table.stock-table </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;width</b>: 100%;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;max-width</b>: 600px;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;margin</b>: auto;<br/>
+}<br/>
+<br/>
+<b>.ticker </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;text-align</b>: left;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;width</b>: 50%;<br/>
+}<br/>
+<br/>
+<b>.price </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;text-align</b>: right;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;width</b>: 50%;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;padding</b>: 5px;<br/>
+}<br/>
+<br/>
+<b>td.ticker </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;font-weight</b>: bold;<br/>
+}<br/>
+<br/>
+<b>td.price.green </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;background-color</b>: green;<br/>
+}<br/>
+<br/>
+<span style='background-color: aquamarine'>
+<b>td.price.faded </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;background-color</b>: transparent;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;transition</b>: background-color 1.5s;<br/>
+}<br/>
+</span><br/>
+<b>td.price </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;background-color</b>: transparent;<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_WEBAPP_MOCK:neptune/app/css/stocks.css
+</p>Again, this is fairly vanilla CSS that I threw together (you could probably do better).  The one slightly difficult thing is my implementation of the "repeated yellow-fade technique" which involves the class <tt>faded</tt> with its associated <tt>transition</tt>.  When prices are updated, we want to make them flash green (if they've gone up) or red (if they've gone down).  At the moment, our test data is only considering them going up, so I've only got as far as green.  But we want this to transition back to <tt>transparent</tt> after a short while.<br/>
+<h2>The JavaScript
+</h2>
+The JavaScript is spread over three files (at the moment):<br/>
+<ul>
+  <li>a main file (<tt>stocks.js</tt>) that sets everything up;
+  <li>a <tt>mockquoter</tt> that is currently responsible for generating prices, but will eventually be replaced by a websocket listener;
+  <li>a <tt>quotewatcher</tt> that is responsible for accepting the updates and updating the display.
+</ul>
+The <tt>stocks.js</tt> file basically sets up to handle the <tt>load</tt> event and get everything running:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>import</b>&nbsp;{&nbsp;MockStockQuoter&nbsp;}&nbsp;from&nbsp;'./mockstockquoter.js';<br/>
+<b>import</b>&nbsp;{&nbsp;QuoteWatcher&nbsp;}&nbsp;from&nbsp;'./quotewatcher.js';<br/>
+<br/>
+window.addEventListener("load",&nbsp;()&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;table&nbsp;=&nbsp;document.querySelector(".stock-table&nbsp;tbody");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;templ&nbsp;=&nbsp;document.getElementById("stockrow");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;quoteWatcher&nbsp;=&nbsp;new&nbsp;QuoteWatcher(table,&nbsp;templ);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;new&nbsp;MockStockQuoter().provideQuotesTo(quoteWatcher);<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_WEBAPP_MOCK:neptune/app/js/stocks.js
+</p>It pulls the <tt>table</tt> and the <tt>template</tt> out of the DOM and passes them to a <tt>QuoteWatcher</tt> that it creates.<br/>
+<br/>
+It then creates a <tt>MockStockQuoter</tt> and tells it to pass quotes to the watcher.<br/>
+<br/>
+The <tt>mockstockquoter.js</tt> file is just there to provide some stream of data to check that we can get something working:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+class&nbsp;MockStockQuoter&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;constructor()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.eiqq&nbsp;=&nbsp;2205;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;provideQuotesTo(lsnr)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;me&nbsp;=&nbsp;this;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;lsnr.quotes([{ticker:&nbsp;"EIQQ",&nbsp;price:&nbsp;2197},&nbsp;{ticker:&nbsp;"MODD",&nbsp;price:&nbsp;1087},&nbsp;{ticker:&nbsp;"QUTI",&nbsp;price:&nbsp;3030}]);<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;setTimeout(()&nbsp;=&gt;&nbsp;me.nextQuote(lsnr),&nbsp;1500);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nextQuote(lsnr)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;lsnr.quotes([{ticker:&nbsp;"EIQQ",&nbsp;price:&nbsp;this.eiqq}]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.eiqq&nbsp;+=&nbsp;10;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(this.eiqq&nbsp;&lt;&nbsp;2300)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;setTimeout(()&nbsp;=&gt;&nbsp;this.nextQuote(lsnr),&nbsp;3000);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+export&nbsp;{&nbsp;MockStockQuoter&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_WEBAPP_MOCK:neptune/app/js/mockstockquoter.js
+</p>The main thing here is <tt>provideQuotesTo</tt>.  This immediately turns around and sends a list of quotes to the listener.  It then kicks off a timer to send an update.<br/>
+<br/>
+The constructor and <tt>nextQuote</tt> then collaborate to send updates to the <tt>EIQQ</tt> stock price every 3s until the price goes above 2300.  This gives us a repeatable test bed where every time we load the page we receive one initial message and ten updates.<br/>
+<br/>
+Finally, what passes for heavy lifting here, the code to update the table when we receive updates is in <tt>quotewatcher.js</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+class&nbsp;QuoteWatcher&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;constructor(table,&nbsp;templ)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.table&nbsp;=&nbsp;table;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.templ&nbsp;=&nbsp;templ;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.curr&nbsp;=&nbsp;[];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;quotes(lq)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;q&nbsp;of&nbsp;lq)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;matched&nbsp;=&nbsp;false;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;r&nbsp;of&nbsp;this.curr)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(q.ticker&nbsp;==&nbsp;r.ticker)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.updatePrice(r.elt,&nbsp;q.price);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fadeColor(r.elt.querySelector(".price"),&nbsp;"green");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;matched&nbsp;=&nbsp;true;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(!matched)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;node&nbsp;=&nbsp;this.templ.content.cloneNode(true).children[0];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;node.querySelector(".ticker").innerText&nbsp;=&nbsp;q.ticker;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.updatePrice(node,&nbsp;q.price);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.table.appendChild(node);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.curr.push({ticker:&nbsp;q.ticker,&nbsp;price:&nbsp;q.price,&nbsp;elt:&nbsp;node});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;updatePrice(node,&nbsp;price)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;quote&nbsp;=&nbsp;new&nbsp;Intl.NumberFormat("en-US",&nbsp;{&nbsp;style:&nbsp;"currency",&nbsp;currency:&nbsp;"USD"&nbsp;}).format(price/100)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;node.querySelector(".price").innerText&nbsp;=&nbsp;quote;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+function&nbsp;fadeColor(elt,&nbsp;style)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;elt.classList.add(style);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;elt.classList.remove("faded");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;setTimeout(()&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;elt.classList.add("faded");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},&nbsp;10);<br/>
+}<br/>
+<br/>
+export&nbsp;{&nbsp;QuoteWatcher&nbsp;}&nbsp;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_WEBAPP_MOCK:neptune/app/js/quotewatcher.js
+</p>The important method here is <tt>quotes</tt>: this is called <i>every time</i> there is new quote information and contains a list of pairs of symbol and price.  If we already have the symbol, we update the price and make it flash; if we don't have the symbol, we add a new row at the end (yes, we could sort alphabetically, but we can also not).  Note that we copy all of the incoming information into our own list (<tt>this.curr</tt>) and also track the DOM element we created (<tt>elt</tt>) for easier updating.<br/>
+<br/>
+The <tt>updatePrice</tt> method is really just about formatting the price as dollars, given that the data format is in an (integer) number of pence.<br/>
+<br/>
+The <tt>fadeColor</tt> function is the implementation of the "repeated yellow fade technique".  You can't <i>just</i> add the <tt>faded</tt> class, because it could already be on the element from "last time".  So we need to remove it first.  But browsers optimise for change-unchange pairs, so that doesn't do anything either.  So we need to remove it now, then come back in "a little while" and add it back on.<br/>
+<h2>Conclusion
+</h2>
+Yes, that really is it for the mock application.  It really isn't that complicated.<br/>

@@ -1,0 +1,199 @@
+From time to time, I am called upon to give presentations.&nbsp; To do that, I have traditionally used one of those pointy-clicky things to control PowerPoint or Keynote.<br />
+<br />
+Partly because I have just upgraded to a new Mac with USB C connectors (which is not compatible with my old clicker) and partly because I'm considering going in a new direction in terms of presenting (yes, that's right ... this time I'm reinventing the presentation wheel), I thought it would be cool to have more controls than just on/off/next slide/back up.<br />
+<br />
+I have also had experience using a <a href="https://flirc.tv/more/flirc-usb">FLiRC</a> infra-red remote with a Raspberry Pi to provide an MP3 jukebox.<br />
+<br />
+I have been very impressed with both the reliability and range of the bluetooth remote I have on my Roku 4, and wondered if that kind of unit could be connected to a Mac for all kinds of remote control purposes.<br />
+<br />
+I did some research on the internet and decided to go out and buy a <a href="https://www.bestbuy.com/site/pdp-media-remote-for-playstation-4-black/5918612.p?skuId=5918612">PlayStation PS4 media remote</a>&nbsp;six months ago (apparently this is no longer available new).&nbsp; Today I finally had the time and energy to open the box and experiment with it.<br />
+<br />
+The first thing I discovered, of course, was that it needed a couple of AAA batteries in order to work.&nbsp; Fortunately I happened to have 36 sitting in a box in a cupboard, so that was no problem.&nbsp; I now have a "working" remote: how do I connect it to my Mac and use it?<br />
+<br />
+Fortunately it comes with a handy little guide that purports to explain this, at least for pairing with a PS4.&nbsp; I'm going to assume that the Mac bluetooth stack is compatible with the PS4 stack and just go for it.<br />
+<br />
+The first instruction is to open up "Bluetooth Devices" on the PS4, so I open up "System Preferences" and select "Bluetooth" which, unless you have configured something else, turns Bluetooth on and makes your Mac discoverable.&nbsp; While doing this, I decided to add the Bluetooth menu to the menu bar.<br />
+<br />
+The next instructions are to press the "PS" button once to activate the remote and then hold down the "PS" and "SHARE" buttons <i>at the same time</i>&nbsp;until a red LED (previously invisible) starts flashing.<br />
+<br />
+I think when doing this, if you move your mouse away from the Bluetooth window, it stops being discoverable - anyway, I had to click back in that window in order to make the "PDP Media Remote" appear.&nbsp; Then it was just a simple matter of clicking "Connect" and I was done.&nbsp; Remote control connected.<br />
+<br />
+I am not going to claim that is the "hard bit" done.&nbsp; That was merely a gateway.&nbsp; I was expecting that to work, but obviously if it had not worked, I would have been completely stumped.<br />
+<br />
+The question now is, when I push buttons on the remote, how do I make things happen on the computer?<br />
+<h2>
+JDK and Bluetooth</h2>
+<div>
+I know from previous lifetimes, that Java "supports" Bluetooth through something called "JSR-82" which is an interoperability standard.&nbsp; However, this does not seem to be part of the standard Java SE distribution (I think it is standard on J2ME and Android).</div>
+<div>
+<br /></div>
+<div>
+After some digging, I determined that probably the best thing to use was an open-source library called "<a href="https://mvnrepository.com/artifact/net.sf.bluecove/bluecove/2.1.0">BlueCove</a>" which, in spite of not having been updated in 11 years, seems to be pretty much the only extant Bluetooth stack for J2SE.&nbsp; I wouldn't like to say if it is "supported" or not.</div>
+<div>
+<br /></div>
+<div>
+In fact, just about everything to do with J2SE and Bluetooth seems to be old - from about the time when I was dealing with it before, strangely enough (at the time, it all seemed cutting edge).&nbsp; I dug up an article from 2004 which tries to describe architecture, API and usage all in one fell swoop - and needs serious unpacking to understand; moreover it is written in terms of J2ME, CLDC and CDC, all of which have slipped out of usage in the iPhone era.&nbsp; Anyway, let's see if we can get something working at least.</div>
+<div>
+<br /></div>
+<div>
+This appears to be a minimally viable program that obtains a discovery agent:</div>
+<div>
+<br /></div>
+<blockquote class="tr_bq">
+<style type="text/css">
+p.p1 {margin: 0.0px 0.0px 0.0px 0.0px; font: 12.0px Helvetica}
+p.p2 {margin: 0.0px 0.0px 0.0px 0.0px; font: 12.0px Helvetica; min-height: 14.0px}
+p.p3 {margin: 0.0px 0.0px 0.0px 0.0px; font: 12.0px Helvetica; color: #7f0055}
+span.s1 {color: #7f0055}
+span.s2 {color: #000000}
+span.s3 {color: #6a3e3e}
+span.s4 {text-decoration: underline ; color: #6a3e3e}
+span.Apple-tab-span {white-space:pre}
+</style>
+
+
+<br />
+<div class="p1">
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><span class="s1">import</span> javax.bluetooth.BluetoothStateException;</span></div>
+<div class="p1">
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><span class="s1">import</span> javax.bluetooth.DiscoveryAgent;</span></div>
+<div class="p1">
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><span class="s1">import</span> javax.bluetooth.LocalDevice;</span></div>
+<div class="p2">
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><br /></span></div>
+<div class="p3">
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">public<span class="s2"> </span>class<span class="s2"> Main {</span></span></div>
+<div class="p2">
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><span class="Apple-tab-span"> </span><span class="s1">public</span> <span class="s1">static</span> <span class="s1">void</span> main(String[] <span class="s3">args</span>) <span class="s1">throws</span> BluetoothStateException {</span></div>
+<div class="p1">
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><span class="Apple-tab-span"> </span><span class="Apple-tab-span"> </span>LocalDevice <span class="s3">me</span> = LocalDevice.<i>getLocalDevice</i>();</span></div>
+<div class="p1">
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><span class="Apple-tab-span"> </span><span class="Apple-tab-span"> </span>DiscoveryAgent <span class="s4">agent</span> = <span class="s3">me</span>.getDiscoveryAgent();</span></div>
+<div class="p1">
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><span class="Apple-tab-span"> </span>}</span></div>
+<div class="p2">
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">}</span></div>
+</blockquote>
+<div>
+Sadly, running this appears to bring the enterprise to an end:</div>
+<div>
+<br /></div>
+<blockquote class="tr_bq">
+<style type="text/css">
+p.p1 {margin: 0.0px 0.0px 0.0px 0.0px; font: 12.0px Helvetica; color: #ff0000}
+span.s1 {text-decoration: underline ; color: #0068da}
+span.Apple-tab-span {white-space:pre}
+</style>
+
+
+<br />
+<div class="p1">
+Native Library bluecove not available</div>
+<div class="p1">
+Exception in thread "main" <span class="s1">javax.bluetooth.BluetoothStateException</span>: BlueCove library bluecove not available</div>
+<div class="p1">
+<span class="Apple-tab-span"> </span>at com.intel.bluetooth.BlueCoveImpl.loadNativeLibraries(<span class="s1">BlueCoveImpl.java:381</span>)</div>
+<div class="p1">
+<span class="Apple-tab-span"> </span>at com.intel.bluetooth.BlueCoveImpl.detectStack(<span class="s1">BlueCoveImpl.java:434</span>)</div>
+<div class="p1">
+<span class="Apple-tab-span"> </span>at com.intel.bluetooth.BlueCoveImpl.access$500(<span class="s1">BlueCoveImpl.java:65</span>)</div>
+<div class="p1">
+<span class="Apple-tab-span"> </span>at com.intel.bluetooth.BlueCoveImpl$1.run(<span class="s1">BlueCoveImpl.java:1020</span>)</div>
+<div class="p1">
+<span class="Apple-tab-span"> </span>at java.security.AccessController.doPrivileged(<span class="s1">Native Method</span>)</div>
+<div class="p1">
+<span class="Apple-tab-span"> </span>at com.intel.bluetooth.BlueCoveImpl.detectStackPrivileged(<span class="s1">BlueCoveImpl.java:1018</span>)</div>
+<div class="p1">
+<span class="Apple-tab-span"> </span>at com.intel.bluetooth.BlueCoveImpl.getBluetoothStack(<span class="s1">BlueCoveImpl.java:1011</span>)</div>
+<div class="p1">
+<span class="Apple-tab-span"> </span>at javax.bluetooth.LocalDevice.getLocalDeviceInstance(<span class="s1">LocalDevice.java:75</span>)</div>
+<div class="p1">
+<span class="Apple-tab-span"> </span>at javax.bluetooth.LocalDevice.getLocalDevice(<span class="s1">LocalDevice.java:95</span>)</div>
+<div class="p1">
+<span class="Apple-tab-span"> </span>at com.gmmapowell.bluetooth.remote.Main.main(<span class="s1">Main.java:10</span>)</div>
+</blockquote>
+<div>
+Bluecove depends on a "native" (JNI) library which has to be compiled for the appropriate operating system.&nbsp; Googling around the internet produces a number of people who have encountered this problem, but basically nobody has overcome it.&nbsp; It would seem that there are three problems piled on top of each other:</div>
+<div>
+<ul>
+<li>The library has not been updated in 12 years;</li>
+<li>In the meantime, MacOS has moved from 32-bit to 64-bit;</li>
+<li>A key supporting bluetooth library "has been removed" (I am unsure which).</li>
+</ul>
+<div>
+In short, you are completely hosed.</div>
+</div>
+<div>
+<h2>
+JavaScript API</h2>
+</div>
+<div>
+My original goal was to use this with JavaScript as part of a Web Application.&nbsp; But I thought it would probably be easier to experiment with Java first.&nbsp; However, this has turned out not to be the case.</div>
+<div>
+<br /></div>
+<div>
+Digging around on the internet, there is an <a href="https://whatwebcando.today/bluetooth.html">emerging (i.e. not yet well-supported) standard</a>&nbsp;for using Bluetooth on the Web.&nbsp; In Chrome at least, it is possible to discover devices.&nbsp; Google provides <a href="https://googlechrome.github.io/samples/web-bluetooth/device-info-async-await.html">an example </a>which allows you to discover nearby devices and pair them.&nbsp; This all works very well and enables me to determine that my device name is "PDP Media Remote".&nbsp; I can replicate their code with my own simpler example:</div>
+<blockquote class="tr_bq">
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;">&lt;html&gt;</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;">&lt;head&gt;</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;">&lt;script&gt;</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;">async function discover() {</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;"><span class="Apple-tab-span"> </span>console.log("discovering PDP Media Remote");</span></div>
+<style type="text/css">
+p.p1 {margin: 0.0px 0.0px 0.0px 0.0px; font: 12.0px Helvetica}
+span.Apple-tab-span {white-space:pre}
+</style>
+
+
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;"><span class="Apple-tab-span"> </span>const device =</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;"><span class="Apple-tab-span"> </span><span class="Apple-tab-span"> </span>await navigator.bluetooth.requestDevice(</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;"><span class="Apple-tab-span"> </span><span class="Apple-tab-span"> </span><span class="Apple-tab-span"> </span>{filters:[{name:"PDP Media Remote"}]}</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;"><span class="Apple-tab-span"> </span><span class="Apple-tab-span"> </span>);<span class="Apple-tab-span"> </span>console.log(device);</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;"><span class="Apple-tab-span"> </span>const services = await device.gatt.connect();</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;"><span class="Apple-tab-span"> </span>console.log(services);</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;">}</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;">&lt;/script&gt;</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;">&lt;/head&gt;</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;">&lt;body&gt;</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;">&lt;button id='doDiscovery' onclick='discover()'&gt;Discover&lt;/button&gt;</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;">&lt;div id='info'&gt;</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;">&lt;/div&gt;</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;">&lt;/body&gt;</span></div>
+<div class="p1">
+<span style="font-family: Courier New, Courier, monospace;">&lt;/html&gt;</span></div>
+</blockquote>
+<style type="text/css">
+p.p1 {margin: 0.0px 0.0px 0.0px 0.0px; font: 12.0px Helvetica}
+span.Apple-tab-span {white-space:pre}
+</style>
+
+
+<div>
+Sadly, however, this also fails on the second step, when I attempt to "connect" the device.&nbsp; It reports that it is an "unknown" device and thus it cannot be handled.</div>
+<h2>
+<span style="font-family: inherit; font-size: large;">Conclusion</span></h2>
+<div>
+It doesn't seem possible to develop bluetooth applications on a Mac in Java using Java SE and bluecove.&nbsp; Furthermore, JavaScript doesn't seem to recognize my PDP remote.</div>
+<style type="text/css">
+p.p1 {margin: 0.0px 0.0px 0.0px 0.0px; font: 12.0px Helvetica}
+span.Apple-tab-span {white-space:pre}
+</style>

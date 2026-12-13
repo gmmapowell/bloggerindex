@@ -1,0 +1,111 @@
+<br/>
+Having figured this out on Linux, can I do the same thing on a Mac?  Everything I have read seems to suggest that things are "basically" the same on MacOS as they are on Linux.<br/>
+<br/>
+So, I start by checking out the Go project and adding my own <tt>launch.json</tt> as before:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ git clone git@github.com:deeper-x/gopcsc.git<br/>
+Cloning into 'gopcsc'...<br/>
+remote: Enumerating objects: 289, done.<br/>
+remote: Counting objects: 100% (31/31), done.<br/>
+remote: Compressing objects: 100% (10/10), done.<br/>
+remote: Total 289 (delta 23), reused 21 (delta 21), pack-reused 258 (from 1)<br/>
+Receiving objects: 100% (289/289), 52.37 KiB | 678.00 KiB/s, done.<br/>
+Resolving deltas: 100% (162/162), done.<br/>
+</span>
+</blockquote>
+I then run the <tt>show-atr</tt> script, knowing what it should do now:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+panic: can't connect to PCSCD<br/>
+<br/>
+<br/>
+goroutine 1 [running]:<br/>
+main.main()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/Users/gareth/Projects/NFC/gopcsc/examples/show-atr/main.go:12 +0x4c5<br/>
+Process 66467 has exited with status 2<br/>
+</span>
+</blockquote>
+OK, that isn't the best of all possible outcomes, although I'm not entirely surprised that it can't connect to <tt>pcscd</tt> because on Linux I had to run it by hand and I haven't tried doing that here.<br/>
+<br/>
+While trying to track down where it might be, I came across <tt>/usr/bin/pcsctest</tt>, so I decided to give that a go:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ /usr/bin/pcsctest<br/>
+<br/>
+<br/>
+MUSCLE PC/SC Lite Test Program<br/>
+<br/>
+<br/>
+Testing SCardEstablishContext    : Command successful.<br/>
+Testing SCardGetStatusChange <br/>
+Please insert a working reader   : Command successful.<br/>
+Testing SCardListReaders         : Command successful.<br/>
+Reader 01: ACS ACR1552 1S CL Reader PICC<br/>
+Reader 02: ACS ACR1552 1S CL Reader SAM<br/>
+Enter the reader number          : 01<br/>
+Waiting for card insertion         <br/>
+</span>
+</blockquote>
+OK, very good.  Interestingly, it sees two readers, one for PICC and one for SAM, which I don't think I'd known before (and don't know what it means).  I selected #1 at random.  Let's flash the same room key I used before at it:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;: Command successful.<br/>
+Testing SCardConnect             : Command successful.<br/>
+Testing SCardStatus              : Command successful.<br/>
+Current Reader Name              : ACS ACR1552 1S CL Reader PICC<br/>
+Current Reader State             : 0x54<br/>
+Current Reader Protocol          : 0x1<br/>
+Current Reader ATR Size          : 20 (0x14)<br/>
+Current Reader ATR Value         : 3B 8F 80 01 80 4F 0C A0 00 00 03 06 03 00 01 00 00 00 00 6A <br/>
+Testing SCardDisconnect          : Command successful.<br/>
+Testing SCardReleaseContext      : Command successful.<br/>
+</span>
+</blockquote>
+Excellent.  Well, it seems that all the fundamentals are working and I don't need to update any files to include my specific reader model here.<br/>
+<br/>
+While this is running, I see that a <tt>pcscd</tt> is running:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ ps -ef | grep pcscd<br/>
+&nbsp;&nbsp;501 66541     1   0 10:27AM ??         0:00.02 /System/Library/Frameworks/PCSC.framework/Versions/A/XPCServices/com.apple.ctkpcscd.xpc/Contents/MacOS/com.apple.ctkpcscd<br/>
+&nbsp;&nbsp;501 66549  1215   0 10:27AM ttys003    0:00.00 grep pcscd<br/>
+</span>
+</blockquote>
+But my current Go code still cannot connect to it.<br/>
+<br/>
+Going back and reading the README for the <tt>gopcsc</tt> project, I see that it says that: "*Note*: macOS isn't and won't be supported, because its modified PCSC-Lite variant can't be accessed without `cgo`."<br/>
+<br/>
+OK, so scratch that, then.  Back to Google!<br/>
+<br/>
+<a href='https://www.pcscreader.com/docs/macos.html#go'>This</a> references  <a href='https://github.com/ebfe/scard/blob/master/scard.go'>another Go binding</a> with support for MacOS (Darwin) and Linux.  So let's try that.<br/>
+<br/>
+This code looks (and feels) flakier.  For a start, it isn't structured into folders.  For another, it doesn't have "example commands" but something it styles a "test" which isn't.  When I patch those things up, the function "waitUntilCardPresent" doesn't actually wait.  If I make sure a card is present, I see this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ go test<br/>
+--- FAIL: TestGetAttrib (0.00s)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;scard<i>test.go:151: ATTR</i>ATR_STRING: 3b 8f 80 01 80 4f 0c a0 00 00 03 06 03 00 01 00 00 00 00 6a<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;scard_test.go:156: scard: Feature not supported.<br/>
+Found 2 readers:<br/>
+[0] ACS ACR1552 1S CL Reader PICC<br/>
+[1] ACS ACR1552 1S CL Reader SAM<br/>
+Waiting for a Card<br/>
+Connecting to card in  ACS ACR1552 1S CL Reader PICC<br/>
+Card status:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;reader: ACS ACR1552 1S CL Reader PICC<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;state: 54<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;active protocol: 2<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;atr: 3b 8f 80 01 80 4f 0c a0 00 00 03 06 03 00 01 00 00 00 00 6a<br/>
+Transmit:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c-apdu: 00 a4 00 0c 02 3f 00<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r-apdu: 6a 81<br/>
+FAIL<br/>
+exit status 1<br/>
+FAIL        github.com/ebfe/scard        0.362s<br/>
+</span>
+</blockquote>
+I'm not sure what "Feature not supported" means, but I'm fairly sure that this code is not at the level of stability and reliability I need at the moment, so I'm going to ditch trying to use the Mac and just stick with developing on Linux.  But at the very least I know where I'm up to.<br/>
+<h2>Conclusion
+</h2>
+While I'm sure it is possible to work with this on a Mac, it's above my pay grade and interest level, so I'm simply not going to.  There's a reason I bought a Linux box and it is for this sort of situation.<br/>

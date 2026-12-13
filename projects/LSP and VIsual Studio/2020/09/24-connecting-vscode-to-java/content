@@ -1,0 +1,164 @@
+<br/>
+The next step in the process of integrating my compiler with VSCode is to get the LanguageClient inside VSCode talking to an LSP server running inside a Java process.<br/>
+<br/>
+I was pinning my hopes on deriving this code from what &nbsp;<a href='https://github.com/adamvoss/vscode-languageserver-java-example'>Adam Voss had done</a>.  Sadly, I could not reverse engineer what he had done on the client side, so I started trying to research for myself.  Sadly, although there appears to be good "explanatory" documentation for VSCode, it doesn't seem like there is very much in the way of "reference" documentation, so I ended up looking &nbsp;<a href='https://github.com/microsoft/vscode-languageserver-node/blob/master/client/src/node/main.ts'>at the code</a>.<br/>
+<br/>
+Now, I'm not a typescript expert, but going through this, it seems that what I really want to do is to provide a hash for the "server options" containing the field <tt>command</tt>&nbsp;in it.  OK, I can do that.  Everything else I'm going to liberally borrow from the <tt>lsp-sample</tt>&nbsp;from Microsoft.<br/>
+<h2>Let's get coding</h2>
+Another problem rears its head at this point.  I have one project; <tt>lsp-sample</tt>&nbsp;seems to have two.  Logically, it has a <tt>client</tt>&nbsp;and a <tt>server</tt>.  I want to copy the <tt>client</tt>&nbsp;and do my own server (in Java).  But the top level directory <i>also</i>&nbsp;has a <tt>package.json</tt>&nbsp;and the relevant items seem to be spread across the two.  I don't really understand how this works, but I will just steal what I need to go in my <tt>package.json</tt>&nbsp;and hope for the best.<br/>
+<br/>
+First off, I need the dependency on <tt>language-client</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+"dependencies": {<br/>
+&nbsp;&nbsp;"vscode-languageclient": "^6.1.3"<br/>
+},<br/>
+</span>
+</blockquote>
+Then I need to define <tt>activationEvents</tt>, which if I understand it, is the way in which you tell VSCode that your extension is willing to take on a particular file (possibly along with other situations).<br/>
+<br/>
+So we declare two activation events (one for each of the two <tt>languages</tt>&nbsp;declared in package.json) which notice when an editor is opened which meets their criteria for editing.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+"activationEvents": [<br/>
+&nbsp;&nbsp;"onLanguage:flas",<br/>
+&nbsp;&nbsp;"onLanguage:flas-st"<br/>
+],<br/>
+</span>
+</blockquote>
+When I tried this, it didn't work and I received an error message that<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+properties `activationEvents` and `main` must both be specified or must both be omitted<br/>
+</span>
+</blockquote>
+I didn't see anything about this in the documentation, but by reference to the sample, it would seem that you have to specify a value for <tt>main</tt>&nbsp;in package.json, pointing to where the <tt>extension.ts</tt>&nbsp;file is found.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+"main": "out/extension.js",<br/>
+</span>
+</blockquote>
+This may not immediately appear to be where <tt>extension.ts</tt>&nbsp;will be found, and it's not.  Because in the real world <tt>node</tt>&nbsp;uses JavaScript, the "out/" is required because <tt>tsc</tt>&nbsp;is generating the JavaScript file (also note the <tt>.js</tt>&nbsp;extension here).<br/>
+<h2>Defining the Extension</h2>
+So that's the configuration.  But what goes in <tt>extension.ts</tt>?  I'm not going to reproduce it all here, but it is complicated enough - and took me long enough to figure out - that I think it's worth digging into a little bit.<br/>
+<br/>
+Working backwards, we need to create and start a <tt>LanguageClient</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+// Create the language client and start the client.<br/>
+client = new LanguageClient(<br/>
+&nbsp;&nbsp;'IgnorancePlugin',<br/>
+&nbsp;&nbsp;'Plugin through Ignorance',<br/>
+&nbsp;&nbsp;serverOptions,<br/>
+&nbsp;&nbsp;clientOptions<br/>
+);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+// Start the client. This will also launch the server<br/>
+client.start();<br/>
+</span>
+</blockquote>
+The four fields here are:<br/>
+<ul>
+  <li>the id of the plugin which will come up from time to time later;<br/>
+  <li>the title of the plugin which is displayed in the output and extensions windows in VSCode;<br/>
+  <li>the options about how to run the LSP server;<br/>
+  <li>the options about how the client is configured.<br/>
+</ul>
+The client options seem fairly easy, although I have to say that I didn't dig too far into what all the possibilities were.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+// Options to control the language client<br/>
+let clientOptions: LanguageClientOptions = {<br/>
+&nbsp;&nbsp;// Register for our languages<br/>
+&nbsp;&nbsp;documentSelector: [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{ scheme: 'file', language: 'flas' },<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{ scheme: 'file', language: 'flas-st' }<br/>
+&nbsp;&nbsp;]<br/>
+};<br/>
+</span>
+</blockquote>
+This seems to me somewhat duplicative of what we configured in the <tt>package.json</tt>&nbsp;but it may not be.<br/>
+<br/>
+Finally, we have the server options, which, as noted above, can come in one of several varieties.  To specify an external server which needs to be launched each time, the server options need to be an object with a <tt>command</tt>&nbsp;specified.  <tt>args</tt>, <tt>env</tt>&nbsp;and <tt>cwd</tt>&nbsp;may also be specified.  In the absence of <tt>cwd</tt>&nbsp;the current workspace root is used.<br/>
+<br/>
+Thus I end up with these options:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+let serverOptions: ServerOptions = {<br/>
+&nbsp;&nbsp;command: "java",<br/>
+&nbsp;&nbsp;args: [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"-jar",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;path.resolve(context.extensionPath, '..', 'lsp-java', 'build', 'libs', 'lsp-java-all.jar')<br/>
+&nbsp;&nbsp;]<br/>
+};<br/>
+</span>
+</blockquote>
+Here, <tt>context.extensionPath</tt>&nbsp;is the path where the extension is found.  Because I know that the Java binary is going to be found relative to the extension, I can specify this here.  I'm not sure what happens when you come to package the extension for distribution, but that's a topic for another day.<br/>
+<br/>
+Oh, and don't think that I figured all this out <i>a priori</i>.  I spent a lot of time running sample scripts that were outputting relevant information and causing errors in VSCode to find out all the information I needed.<br/>
+<h2>The Java Server</h2>
+On the server side, I simply repackaged the Adam Voss server, putting it into my own package (under the <tt>lsp-java</tt>&nbsp;directory), and made it operate over standard input/output rather than using a socket.<br/>
+<br/>
+So now it works, right?  How do we know?<br/>
+<br/>
+It appears that there is a mechanism to &nbsp;<a href='https://code.visualstudio.com/api/language-extensions/language-server-extension-guide#logging-support-for-language-server'>view the communication</a>&nbsp;between client and server, but how easy is that to actually do?  Actually, not too hard.<br/>
+<br/>
+First off, you need a block like this in the <tt>contributes</tt>&nbsp;hash of <tt>package.json</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+"configuration": {<br/>
+&nbsp;&nbsp;"type": "object",<br/>
+&nbsp;&nbsp;"title": "Ignorance Settings",<br/>
+&nbsp;&nbsp;"properties": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"IgnorancePlugin.trace.server": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"scope": "window",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"type": "string",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"enum": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"off",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"messages",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"verbose"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"default": "off",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"description": "Traces the communication between VS Code and the language server."<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+Overall, the "configuration" block defines all the settings that your extension has.  You can define anything (within reason) here and access it from both the client and the server.<br/>
+<br/>
+The settings block is automatically configured as a properties "window" inside <tt>Settings</tt>.  If you go to <tt>Code</tt>&nbsp;&gt; <tt>Settings</tt>&nbsp;and then select <tt>Extensions</tt>, you will see a sub-block called <tt>Ignorance Settings</tt>&nbsp;(the name comes from the <tt>title</tt>&nbsp;above).<br/>
+<br/>
+The property defined here is interpreted directly by VSCode as defining the trace level of the communication.  This works by knowing exactly the plugin name (the <tt>id</tt>&nbsp;of the plugin as specified in the <tt>LanguageClient</tt>&nbsp;constructor in <tt>extension.ts</tt>) followed by <tt>.trace.server</tt>.  From the settings window, it is possible to change the value to <tt>messages</tt>&nbsp;or <tt>verbose</tt>&nbsp;and see the communication between client and server.  This is obviously vital for understanding what is going on.<br/>
+<br/>
+Once turned on, you can quit the Extension window and restart it.  As you do so, you should see the messages appear in the <tt>Output</tt>&nbsp;window.  If you can't see the <tt>Output</tt>&nbsp;window anywhere, you can make it pop up by selecting <tt>View</tt>&gt;<tt>Output</tt>&nbsp;from the main menu.<br/>
+<br/>
+When I do this and restart with <tt>contract.st</tt>&nbsp;open, I see three messages sent across to the server: <tt>initialize - (0)</tt>, <tt>initialized</tt>&nbsp;and <tt>textDocument/didOpen</tt>.  It's a lot of output, so I'm not going to reproduce it all here, but a number of fields are interesting.<br/>
+<br/>
+In <tt>initialize</tt>, a <tt>rootPath</tt>&nbsp;and a <tt>rootUri</tt>&nbsp;are passed across, which appear to be the location of the workspace folder.  The response contains information about the features that are implemented - presumably derived from the code I have copied across to get started.<br/>
+<br/>
+The <tt>initialized</tt>&nbsp;message is empty.<br/>
+<br/>
+The <tt>textDocument/didOpen</tt>&nbsp;message contains a full <tt>uri</tt>, the <tt>languageId</tt>&nbsp;which VSCode has identified it having, a <tt>version</tt>&nbsp;number (which is updated every time you make a change - i.e. type anything), and the full <tt>text</tt>&nbsp;of the original document.<br/>
+<br/>
+Every time the document changes, a <tt>textDocument/didChange</tt>&nbsp;message is sent across: the <tt>textDocument</tt>&nbsp;element describes the <tt>uri</tt>&nbsp;and updated <tt>version</tt>&nbsp;of the document, and the <tt>contentChanges</tt>&nbsp;contains the full <tt>text</tt>&nbsp;of the document.  I believe that advanced usage exists to say that you only want to see some sub-ranges of the changes, but for me right now, getting the whole document every time feels like a win.  In fact, it would seem that this is a setting configured during the initialization step (see <tt>IgnorantLanguageServer.java</tt>).<br/>
+<h2>Wiring up a "Real" Compiler</h2>
+In my first server-side check in, I simply accepted the code as I found it, but it didn't really do what I wanted.  Here I am going to rework this code and, as I do so, describe how it now works.<br/>
+<br/>
+Now, I don't want to wire up my full compiler at the moment (well, actually I do, but here is not the place and now is not the time).  But I definitely want to check out how to deal with errors and report messages if something has gone wrong.  So I am going to write a very simple compiler to handle the <tt>flas</tt>&nbsp;and <tt>flas-st</tt>&nbsp;languages without dealing with all their complexity.<br/>
+<br/>
+FLAS is an indentation-based language, so I'm going to start by saying that we can have two top-level elements in FLAS files, <tt>contract</tt>&nbsp;and <tt>card</tt>&nbsp;(mainly because that is what is in the sample I have here).  Any other keyword (for example <tt>error</tt>) is going to be an error and a message needs to come back to that effect. Lines that are not indented are considered comments; lines that are indented more than one tab stop are ignored by this simple parser.<br/>
+<br/>
+The main function is in <tt>LSPServer</tt>.  This simply creates an <tt>IgnorantLanguageServer</tt>&nbsp;and creates an LSP server using this and the combination of standard input and output.<br/>
+<br/>
+The top level of the LSP server is <tt>IgnorantLanguageServer</tt>.  It is responsible for setting up the connection and wiring things together.  The <tt>initialize</tt>&nbsp;method is the first method called from the client side and passes in the expectations from the client side; the response is the set of capabilities that the server is prepared to offer.<br/>
+<br/>
+The <tt>connect</tt>&nbsp;method is called from <tt>LSPServer</tt>&nbsp;when the client connects and enables the server to respond.<br/>
+<br/>
+Because we want to implement the text document service, we do that and return a wrapper around our simple parser, the <tt>ParsingTextDocumentService</tt>.  While there are many methods this could implement, we are basically just interested in the client opening or changing documents.  Every time this happens, we parse the document using our <tt>SimpleParser</tt>; in the process of parsing, it sends back any errors it encounters.<br/>
+<br/>
+Having done all of that, restarting the extension window of VSCode produces messages about the errors in our code.  Great!<br/>
+<h2>Conclusion</h2>
+In this episode, we successfully wired up a Java based back end for the LSP and enabled it to read and parse documents sent from the editor.  In doing so, we were able to send back errors as we came across them.<br/>
+<br/>
+That's most of what I want to do.  There are just two more things I want to try in this fake universe - can I navigate to a definition from a reference and can I complete a typename?<br/>

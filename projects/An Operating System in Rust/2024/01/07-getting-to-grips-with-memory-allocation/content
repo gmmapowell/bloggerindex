@@ -1,0 +1,715 @@
+Now I want to go back and handle memory allocation properly.  All of our buffers and arrays are statically allocated (and often reused).  And we have the hack to address aligning message buffers that I want to remove.<br/>
+<br/>
+It was at this point that I discovered the  <a href='https://docs.rust-embedded.org/book/intro/no-std.html'>Embedded Rust Manual</a> while searching for information about memory allocation.  In particular, I became much more aware of the difference between the <tt>core</tt> crate and the <tt>std</tt> crate.  Specifically, most of the hard work is done in the <tt>core</tt> crate and the main things that are missing are memory allocation and automated loading of libraries.  Collections such as <tt>Vec</tt> are also excluded, but can be included separately by importing them from the <tt>collections</tt> crate.  Macros such as <tt>println!</tt> also seem to be a problem, but it's one I've seen other people work around and will come back to.<br/>
+<br/>
+Explicit memory allocation is covered in  <a href='https://docs.rust-embedded.org/book/collections/index.html'>Chapter 7 of the Embedded Rust Manual</a> and it seems at first glance to be really complicated.  Now that I think I've understood it (having read numerous other references as well), let's test that by seeing if I can explain it while writing some code.<br/>
+<br/>
+Let's start by writing the line of code that we really want, replacing the code that allocates a message buffer on the stack with one that allocates a 35-byte message on the heap and returns an array.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;buf:&nbsp;&amp;mut&nbsp;[u32]&nbsp;=&nbsp;allocate_message_buffer(35);<br/>
+</span>
+</blockquote>
+To implement this function we need to allocate a block of memory using the "global allocator" and then "turn that" into an array slice.<br/>
+<br/>
+In order to use <tt>alloc</tt> directly, we need to add the following declaration at the top of our file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+extern&nbsp;crate&nbsp;alloc;<br/>
+</span>
+</blockquote>
+The documentation says that it is also necessary to specify <tt>#![feature(alloc)]</tt>, but the compiler contradicts this, saying that this is only necessary for unstable features, and the <tt>alloc</tt> feature has been stable for a while, so the <tt>feature</tt> declaration is no longer needed.<br/>
+<br/>
+The function to allocate the memory we need for our message buffer is then fairly easy to write, with the caveat that it involves some arcane Rust magic:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+fn&nbsp;allocate_message_buffer(nwords:&nbsp;usize)&nbsp;-&gt;&nbsp;&amp;'static&nbsp;mut&nbsp;[u32]&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;ptr&nbsp;=&nbsp;alloc::alloc::alloc(alloc::alloc::Layout::from_size_align_unchecked(nwords&nbsp;*&nbsp;4,&nbsp;16))&nbsp;as&nbsp;*mut&nbsp;u32;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;alloc::slice::from_raw_parts_mut(ptr,&nbsp;nwords)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+Starting in the middle, the normal way of referencing <tt>alloc</tt> would be <tt>std::alloc::alloc</tt>, that is, the <tt>alloc</tt> function in the <tt>alloc</tt> module of the <tt>std</tt> crate, but because we aren't using <tt>std</tt> but the <tt>alloc</tt> crate direcly, it becomes <tt>alloc::alloc::alloc</tt>.  Likewise, the <tt>Layout</tt> class would normally be referenced as <tt>std::alloc::Layout</tt> but becomes <tt>alloc::alloc::Layout</tt>.<br/>
+<br/>
+The key thing we want to achieve is 16-byte alignment, so we specify a  <a href='https://doc.rust-lang.org/std/alloc/struct.Layout.html'>Layout</a> with a size of <tt>nwords</tt> words and an alignment of 16.  It's my impression that both of these values are expected to be in bytes, but I can't claim that I have read anything which makes this absolutely clear.  We then pass the resultant <tt>Layout</tt> object to the <tt>alloc</tt> method which returns a <tt>*mut u8</tt> pointer, which we then cast to a <tt>*mut u32</tt> pointer.<br/>
+<br/>
+However, what we really want to do is to return an array slice, which is a "regular", stack-allocated object which wraps this pointer together with other meta-information (specifically, the size of each element and the number of elements that can be referenced without overflow) which can be used "safely", that is, with full compiler checks and no need for the <tt>unsafe</tt> keyword.<br/>
+<br/>
+To effect this transition, we call the <tt>slice::from_raw_parts_mut</tt> function, passing in the pointer and the available number of words (I think it deduces the size of each entry from the type of the pointer).  This constructs and returns an array slice, which we then return to the caller.<br/>
+<br/>
+Most of the return type - <tt>&amp;mut [u32]</tt> - makes perfect sense to me, but the compiler forced me to add the <tt>'static</tt> lifetime.  I'm still a Rust newbie, so I can't claim to understand this, but if it's what the compiler requires, it "must be" right - at least until it isn't or until I know more.  My instinct is that we want to copy what we have created on the stack into the parent, not return something with the static lifecycle, but since I don't understand what I am doing, I will follow the compiler's advice until I run into trouble.<br/>
+<br/>
+There are a couple more changes that I need to make in order for all the code to be consistent.  Obviously, I want to remove the copy into the <tt>Message</tt> struct, and we need to then convert the array slice address to a raw pointer using the <tt>as_mut_ptr</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox_send(8,&nbsp;&amp;mut&nbsp;buf);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;volbuf:&nbsp;*mut&nbsp;u32&nbsp;=&nbsp;buf.as_mut_ptr();<br/>
+</span>
+</blockquote>
+We need to change the signature of the <tt>mbox_send</tt> to remove the explicit array length, and likewise change the code to extract the pointer.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+fn&nbsp;mbox_send(ch:&nbsp;u8,&nbsp;buf:&nbsp;&amp;mut[u32])&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;while&nbsp;mmio_read(MBOX_STATUS)&nbsp;&amp;&nbsp;MBOX_BUSY&nbsp;!=&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;obtain&nbsp;the&nbsp;address&nbsp;of&nbsp;buf&nbsp;as&nbsp;a&nbsp;raw&nbsp;pointer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;volbuf&nbsp;=&nbsp;buf.as_mut_ptr();<br/>
+</span>
+</blockquote>
+So now we can try building this.  As you might expect, we get linking errors:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;Compiling&nbsp;homer_rust&nbsp;v0.1.0&nbsp;(/home/gareth/Projects/IgnoranceBlog/homer_rust)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Finished&nbsp;release&nbsp;[optimized]&nbsp;target(s)&nbsp;in&nbsp;0.20s<br/>
+aarch64-linux-gnu-ld&nbsp;-nostdlib&nbsp;boot.o&nbsp;../target/aarch64-unknown-linux-gnu/release/libhomer_rust.rlib&nbsp;-T&nbsp;linker.ld&nbsp;-o&nbsp;kernel8.elf<br/>
+aarch64-linux-gnu-ld:&nbsp;../target/aarch64-unknown-linux-gnu/release/libhomer_rust.rlib(homer_rust-2e5114238dd615aa.homer_rust.f56f16d2546ffac4-cgu.0.rcgu.o):&nbsp;in&nbsp;function&nbsp;`kernel_main':<br/>
+homer_rust.f56f16d2546ffac4-cgu.0:(.text.kernel_main+0xb8):&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`__rust_no_alloc_shim_is_unstable'<br/>
+aarch64-linux-gnu-ld:&nbsp;homer_rust.f56f16d2546ffac4-cgu.0:(.text.kernel_main+0xbc):&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`__rust_no_alloc_shim_is_unstable'<br/>
+aarch64-linux-gnu-ld:&nbsp;homer_rust.f56f16d2546ffac4-cgu.0:(.text.kernel_main+0xcc):&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`__rust_alloc'<br/>
+make:&nbsp;***&nbsp;[Makefile:14:&nbsp;kernel8.img]&nbsp;Error&nbsp;1<br/>
+</span>
+</blockquote>
+Having said I was expecting linking errors, I don't think I was expecting <b>these</b> linking errors: I don't know what <tt>rust_no_alloc_shim_is_unstable</tt> even is, and I was thinking the <tt>rust_alloc</tt> would be defined and have some internal logic to handle the actual allocation process.<br/>
+<br/>
+Anyway, I'm now going to go ahead and implement an allocator as laid out in the Embedded Rust Book  <a href='https://docs.rust-embedded.org/book/collections/index.html#using-alloc'>chapter on alloc</a> and see what happens.<br/>
+<br/>
+I'm going to put the allocator in a new module, so in <tt>lib.rs</tt>, I added the following line toward the top of the file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+mod&nbsp;allocator;<br/>
+</span>
+</blockquote>
+and created a file <tt>allocator.rs</tt>.<br/>
+<br/>
+The first thing I want to do is build enough code that the program links again, and then worry about whether it works or not - once it builds, I can always connect a debugger if I need to in order to see what is happening inside.<br/>
+<br/>
+Following the instructions in the guide, the first thing we are going to do is use the <tt>global_allocator</tt> attribute to declare an allocator called <tt>HEAP</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+use&nbsp;core::alloc::GlobalAlloc;<br/>
+<br/>
+#[global_allocator]<br/>
+static&nbsp;HEAP:&nbsp;HeapAllocator&nbsp;=&nbsp;HeapAllocator&nbsp;{<br/>
+};<br/>
+<br/>
+struct&nbsp;HeapAllocator&nbsp;{<br/>
+}<br/>
+</span>
+</blockquote>
+In order to be able to fulfill the role of <tt>global_allocator</tt>, it is necessary to implement the <tt>GlobalAlloc</tt> trait.  This has two methods, <tt>alloc</tt> and <tt>dealloc</tt>.  For now, while we are just trying to get something to link, we are going to just return 0 in <tt>alloc</tt>.  We don't need to implment <tt>dealloc</tt> at all yet.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+unsafe&nbsp;impl&nbsp;GlobalAlloc&nbsp;for&nbsp;HeapAllocator&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;fn&nbsp;alloc(&amp;self,&nbsp;_layout:&nbsp;core::alloc::Layout)&nbsp;-&gt;&nbsp;*mut&nbsp;u8&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;simply&nbsp;return&nbsp;0&nbsp;-&nbsp;won't&nbsp;work&nbsp;but&nbsp;will&nbsp;link<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;0x0&nbsp;as&nbsp;*mut&nbsp;u8<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;fn&nbsp;dealloc(&amp;self,&nbsp;_ptr:&nbsp;*mut&nbsp;u8,&nbsp;_layout:&nbsp;core::alloc::Layout)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;we&nbsp;don't&nbsp;support&nbsp;deallocation&nbsp;yet<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+Excellent.  That links and we can try running it.  Unsurprisingly, it doesn't resize the screen and doesn't display Homer.  OK, I can live with that for now.<br/>
+<br/>
+Moving on, let's try and allocate a heap and then have our allocator return the block at the beginning of that area.<br/>
+<br/>
+It seems to me that the right way to do this is to allocate a <tt>.heap</tt> section in the linker script, <tt>linker.ld</tt>.  I'm going to put it at the end, after the <tt>.bss</tt> section and before the <tt>.end</tt> (obviously):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;.&nbsp;=&nbsp;ALIGN(4096);&nbsp;/*&nbsp;align&nbsp;to&nbsp;page&nbsp;size&nbsp;*/<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__bss_end&nbsp;=&nbsp;.;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__bss_size&nbsp;=&nbsp;__bss_end&nbsp;-&nbsp;__bss_start;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__heap_start&nbsp;=&nbsp;.;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.heap&nbsp;:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.&nbsp;=&nbsp;0x100000;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__heap_end&nbsp;=&nbsp;.;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__heap_size&nbsp;=&nbsp;__heap_end&nbsp;-&nbsp;__heap_start;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;__end&nbsp;=&nbsp;.;<br/>
+</span>
+</blockquote>
+This declares a <tt>.heap</tt> section and three symbols: <tt>__heap_start</tt>, which marks the start of the block, immediately after the end of the <tt>.bss</tt> section, aligned to a 4096-byte page boundary; <tt>__heap_end</tt>, at the end of the heap, which I have explicitly forced to be at <tt>0x100000</tt>; and <tt>__heap_size</tt>, the size of the heap, which the linker calculates as the difference between these two.<br/>
+<br/>
+Now we can update the allocator to include <tt>__heap_start</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+extern&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pub&nbsp;static&nbsp;__heap_start&nbsp;:&nbsp;*mut&nbsp;u8;<br/>
+}<br/>
+</span>
+</blockquote>
+and return it from the <tt>alloc</tt> function:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;fn&nbsp;alloc(&amp;self,&nbsp;_layout:&nbsp;core::alloc::Layout)&nbsp;-&gt;&nbsp;*mut&nbsp;u8&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;just&nbsp;return&nbsp;the&nbsp;top&nbsp;of&nbsp;heap<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;__heap_start<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+Strangely, this now goes back to issuing some linker errors:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;Compiling&nbsp;homer_rust&nbsp;v0.1.0&nbsp;(/home/gareth/Projects/IgnoranceBlog/homer_rust)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Finished&nbsp;dev&nbsp;[unoptimized&nbsp;+&nbsp;debuginfo]&nbsp;target(s)&nbsp;in&nbsp;0.06s<br/>
+aarch64-linux-gnu-ld&nbsp;-nostdlib&nbsp;boot.o&nbsp;../target/aarch64-unknown-linux-gnu/debug/libhomer_rust.rlib&nbsp;-T&nbsp;linker.ld&nbsp;-o&nbsp;kernel8.elf<br/>
+aarch64-linux-gnu-ld:&nbsp;../target/aarch64-unknown-linux-gnu/debug/libhomer_rust.rlib(homer_rust-c9f0f32593953886.1y1lhhvr9vp1xcdg.rcgu.o):&nbsp;in&nbsp;function&nbsp;`alloc::alloc::alloc':<br/>
+/rustc/cc66ad468955717ab92600c770da8c1601a4ff33/library/alloc/src/alloc.rs:92:&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`__rust_no_alloc_shim_is_unstable'<br/>
+aarch64-linux-gnu-ld:&nbsp;/rustc/cc66ad468955717ab92600c770da8c1601a4ff33/library/alloc/src/alloc.rs:92:&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`__rust_no_alloc_shim_is_unstable'<br/>
+</span>
+</blockquote>
+It's that symbol <tt>__rust_no_alloc_shim_is_unstable</tt> again.  I suspect that this is something to do with <tt>unstable</tt> Rust builds; let's track that down.<br/>
+<br/>
+<a href='https://users.rust-lang.org/t/problem-with-external-global-static-linker-region/100081'>This thread</a> explains that it is there as a hint to remind implementors that some aspects of the API may change in the future.  I'm not quite sure what that means, but it sounds a bit like signing a legal contract.  I don't see how it will actually help me in the future, unless it is going to be replaced by <tt>_is_stable</tt> or something when the API changes, which will stop the program linking again until I make the necessary changes.<br/>
+<br/>
+Anyway, it seems to be declared in the  <a href='https://stdrs.dev/nightly/x86_64-pc-windows-gnu/alloc/alloc/static.____rust__no__alloc__shim__is__unstable.html'>allocator API</a> and we just need to define and export it:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#[allow(non_upper_case_globals)]<br/>
+#[no_mangle]<br/>
+pub&nbsp;static&nbsp;__rust_no_alloc_shim_is_unstable:&nbsp;u8&nbsp;=&nbsp;0;<br/>
+</span>
+</blockquote>
+This feels more wrangling than actual code: the first simply suppresses the warning associated with having to declare a <tt>C</tt> style variable: Rust expects static variables to be declared in upper snake case.  The second stops the name (which has already been mangled) being mangled again.<br/>
+<br/>
+Running the application with this allocator in place, we now see Homer again.<br/>
+<br/>
+Adding in a trace statement to check on the address that is returned from our allocator, I'm staggered to see it returning <tt>00000000</tt>.  How can that be?  And if so, why did it not work when I returned <tt>0</tt> explicitly?<br/>
+<br/>
+I suspect that there is something funky going on between declaring the variable <tt>__heap_start</tt> in the linker and using it here.  So let's attach the debugger again.  Remember that we have scripts <tt>scripts/debug.sh</tt> to compile and start the program, and <tt>scripts/gdb.sh</tt> to run the debugger.  When we do this, we can put a breakpoint in the allocate function:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+(gdb)&nbsp;b&nbsp;allocator.rs:21<br/>
+Breakpoint&nbsp;1&nbsp;at&nbsp;0x83364:&nbsp;file&nbsp;src/allocator.rs,&nbsp;line&nbsp;21.<br/>
+(gdb)&nbsp;c<br/>
+Continuing.<br/>
+<br/>
+Thread&nbsp;1&nbsp;hit&nbsp;Breakpoint&nbsp;1,&nbsp;homer_rust::allocator::{impl#0}::alloc&nbsp;(self=0x8a163,&nbsp;_layout=...)&nbsp;at&nbsp;src/allocator.rs:21<br/>
+21&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;__heap_start<br/>
+(gdb)&nbsp;x/5i&nbsp;$pc<br/>
+=&gt;&nbsp;0x83364&nbsp;&lt;_ZN89_<tt>LT</tt>homer_rust..allocator..HeapAllocator<tt>u20</tt>as<tt>u20</tt>core..alloc..global..GlobalAlloc<tt>GT</tt>5alloc17h5b531fd15c42200cE+16&gt;:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;adrp&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;x8,&nbsp;0x8b000<br/>
+&nbsp;&nbsp;&nbsp;0x83368&nbsp;&lt;_ZN89_<tt>LT</tt>homer_rust..allocator..HeapAllocator<tt>u20</tt>as<tt>u20</tt>core..alloc..global..GlobalAlloc<tt>GT</tt>5alloc17h5b531fd15c42200cE+20&gt;:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ldr&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;x8,&nbsp;[x8,&nbsp;#16]<br/>
+&nbsp;&nbsp;&nbsp;0x8336c&nbsp;&lt;_ZN89_<tt>LT</tt>homer_rust..allocator..HeapAllocator<tt>u20</tt>as<tt>u20</tt>core..alloc..global..GlobalAlloc<tt>GT</tt>5alloc17h5b531fd15c42200cE+24&gt;:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ldr&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;x0,&nbsp;[x8]<br/>
+&nbsp;&nbsp;&nbsp;0x83370&nbsp;&lt;_ZN89_<tt>LT</tt>homer_rust..allocator..HeapAllocator<tt>u20</tt>as<tt>u20</tt>core..alloc..global..GlobalAlloc<tt>GT</tt>5alloc17h5b531fd15c42200cE+28&gt;:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;add&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sp,&nbsp;sp,&nbsp;#0x20<br/>
+&nbsp;&nbsp;&nbsp;0x83374&nbsp;&lt;_ZN89_<tt>LT</tt>homer_rust..allocator..HeapAllocator<tt>u20</tt>as<tt>u20</tt>core..alloc..global..GlobalAlloc<tt>GT</tt>5alloc17h5b531fd15c42200cE+32&gt;:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret<br/>
+</span>
+</blockquote>
+So it seems that what is happening here is that it is treating <tt>__heap_start</tt> not as a pointer itself, but as the location where the desired value can be found.  Consequently, it is dereferencing it and returning the value in memory at that location - which could be anything but happens to be <tt>0</tt>.  So we need to take the address of <tt>__heap_start</tt> and then work through all the insanity of casting it to the value it needs to be:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;fn&nbsp;alloc(&amp;self,&nbsp;_layout:&nbsp;core::alloc::Layout)&nbsp;-&gt;&nbsp;*mut&nbsp;u8&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;just&nbsp;return&nbsp;the&nbsp;top&nbsp;of&nbsp;heap<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(&amp;__heap_start&nbsp;as&nbsp;*const&nbsp;_)&nbsp;as&nbsp;*mut&nbsp;u8<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+In this context, <tt>*const _</tt> refers to a "raw" pointer which is what we need to move from the pointer we have to the pointer we want.  I think in the fullness of time the correct solution to declare the value of <tt>__heap_start</tt> not as a pointer but as an array or object or something from which we can more reasonably take the address.  But this works, and the value shown by the debugger is now <tt>00090000</tt> which matches the value we can see using <tt>nm</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;nm&nbsp;asm/kernel8.elf<br/>
+...<br/>
+0000000000090000&nbsp;B&nbsp;__heap_start<br/>
+...<br/>
+</span>
+</blockquote>
+This is checked in and tagged as <tt>RUST_BARE_METAL_MESSAGE_ALLOCATOR</tt>.<br/>
+<h2>A Simple, Page-Based Allocator
+</h2>
+So, the actual process of incorporating an allocator wasn't too bad.  On the other hand, I haven't actually written an allocator yet - I have just implemented the API and it won't so much as handle two calls, let alone complexities such as reallocation or multi-threading.<br/>
+<br/>
+Not surprisingly, the <tt>alloc</tt> documentation in  <a href='https://docs.rust-embedded.org/book/collections/index.html'>the Embedded Rust Book</a> suggests that you don't write your own allocator, but use a battle-hardened one.  But that's not why we're here.  We <i>are</i> here (as JFK would say) to  <a href='https://airandspace.si.edu/multimedia-gallery/rice-university-speech-notes'>"play Texas"</a>: these are precisely the things we want to do in order to see how they work and how we can deal with the problems that arise.<br/>
+<br/>
+For now, at least, I want to write something very simple, which can handle both allocation and deallocation and can handle different sizes of memory, along with alignment.<br/>
+<br/>
+One of the challenges of memory management is fragmentation, and knowing where the most suitable chunk of memory can be found.  What I'm going to do to reduce this complexity is only offer three possible chunk sizes: 16, 256 and 4096 bytes.  Each of these will be aligned to the same boundary as its size.  If you want less memory than one of these, I'll give you the next size up.  If you want more than 4096 bytes in a single allocation, you will see receive a series of pages, fresh from the heap, but at least they will be guaranteed to be consecutive.<br/>
+<br/>
+Memory is often (generally?) issued in 4096-byte "pages".  This is certainly the case in the ARM v8 MMU.  So if we handle memory internally in pages, we will probably find life easier than if we do something else.<br/>
+<br/>
+The struct associated with the <tt>global_allocator</tt> can hold arbitrary data items, although obviously this is all allocated in the data segment, <i>not</i> on the heap.  We can use this to hold references to our currently available pages.<br/>
+<br/>
+My basic strategy is to divide up the memory between <tt>__heap_start</tt> and <tt>__heap_end</tt> into pages, and to allocate one of these each time we have run out of free memory.  We will call this <tt>next_page</tt>.  We can either allocate the new page as a whole page, as 15 256-byte blocks, or as 255 16-byte blocks.  If a new page is requested and the pointer is already at <tt>__heap_end</tt>, we will return nulll (indicating out of memory, which apparently causes a panic in <tt>_rust_alloc</tt>).  There is no garbage collection here, we are only going to reuse memory which has been deallocated.<br/>
+<br/>
+We also need pointers to the free lists, which we will call <tt>free_16</tt>, <tt>free_256</tt> and <tt>free_4096</tt>.  Note that even when someone requests a whole page, we may have pages on hand which have been previously allocated and then deallocated which we can hand them.  We will initialize each of these pointers to <tt>0</tt>, indicating that there are no free entries available for that size.<br/>
+<br/>
+When an <tt>alloc</tt> request is received, if a suitable block is on the free list, we want to return that, and update the pointer to point to the next free block.  If the pointer is <tt>0</tt>, then we need to allocate a whole new page, and then initialize it.  What is meant by initialization?  For a whole page, nothing is required, but for the other cases, we need to do two things:<br/>
+<ul>
+<li>The first entry (somewhat wastefully) contains an integer which is the size of the entries in that block, i.e. either 16 or 256.  We will use this in <tt>dealloc</tt> to determine how big the block was that we issued.
+<li>We need to set up a linked list through the remaining entries in the block, so that when we return one of the entries in the block, we know where the next one is.
+</ul>
+OK, ready to start?<br/>
+<br/>
+This is a non-trivial piece of code, and it is made more complicated by the fact that I am abusing Rust without really knowing what I'm doing.  I am going to press on regardless, and get something to work which is in about the shape that we want.  I'm then going to double back and use automated tests (now that I know how) to flesh out the implementation.<br/>
+<br/>
+First off, I'm going to change <tt>__heap_start</tt> to be a <tt>u32</tt>, since we're only taking its address anyway.  I'm also going to introduce <tt>__heap_end</tt> as a <tt>u32</tt>, so that we can detect when we run out of memory.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+extern&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pub&nbsp;static&nbsp;__heap_start&nbsp;:&nbsp;u32;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pub&nbsp;static&nbsp;__heap_end&nbsp;:&nbsp;u32;<br/>
+}<br/>
+</span>
+</blockquote>
+I'm going to rename <tt>HeapAllocator</tt> to <tt>PageAllocator</tt>, since that more accurately reflects what it is doing, rather than the role that it is playing.  And I am going to add four members: one to track where the next unassigned page is, and the other three to track where the heads of the three free lists are.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+struct&nbsp;PageAllocator&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;next_page:&nbsp;UnsafeCell&lt;usize&gt;,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;free_16:&nbsp;UnsafeCell&lt;usize&gt;,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;free_256:&nbsp;UnsafeCell&lt;usize&gt;,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;free_4096:&nbsp;UnsafeCell&lt;usize&gt;<br/>
+}<br/>
+</span>
+</blockquote>
+I spent a lot of time trying to figure out how to store these values, but I ended up settling for the same <tt>UnsafeCell&lt;usize&gt;</tt> that is used in <tt>BumpPointerAlloc</tt> in  <a href='https://docs.rust-embedded.org/book/collections/index.html#using-alloc'>the embedded Rust book</a>.  But doing this causes an error to appear:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+error[E0277]:&nbsp;`UnsafeCell&lt;usize&gt;`&nbsp;cannot&nbsp;be&nbsp;shared&nbsp;between&nbsp;threads&nbsp;safely<br/>
+&nbsp;&nbsp;--&gt;&nbsp;src/allocator.rs:14:14<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+14&nbsp;|&nbsp;static&nbsp;HEAP:&nbsp;PageAllocator&nbsp;=&nbsp;PageAllocator&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;^^^^^^^^^^^^^&nbsp;`UnsafeCell&lt;usize&gt;`&nbsp;cannot&nbsp;be&nbsp;shared&nbsp;between&nbsp;threads&nbsp;safely<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+&nbsp;&nbsp;&nbsp;=&nbsp;help:&nbsp;within&nbsp;`PageAllocator`,&nbsp;the&nbsp;trait&nbsp;`Sync`&nbsp;is&nbsp;not&nbsp;implemented&nbsp;for&nbsp;`UnsafeCell&lt;usize&gt;`<br/>
+note:&nbsp;required&nbsp;because&nbsp;it&nbsp;appears&nbsp;within&nbsp;the&nbsp;type&nbsp;`PageAllocator`<br/>
+&nbsp;&nbsp;--&gt;&nbsp;src/allocator.rs:21:8<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+21&nbsp;|&nbsp;struct&nbsp;PageAllocator&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;^^^^^^^^^^^^^<br/>
+&nbsp;&nbsp;&nbsp;=&nbsp;note:&nbsp;shared&nbsp;static&nbsp;variables&nbsp;must&nbsp;have&nbsp;a&nbsp;type&nbsp;that&nbsp;implements&nbsp;`Sync`<br/>
+</span>
+</blockquote>
+I spent some time looking into this, and trying to understand how the <tt>BumpPointerAlloc</tt> class worked, until I spotted this line in the example:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+unsafe&nbsp;impl&nbsp;Sync&nbsp;for&nbsp;BumpPointerAlloc&nbsp;{}<br/>
+</span>
+</blockquote>
+Basically, just wish it to be true!  The code explicitly says that the memory allocator is only valid in a single-threaded environment.  Presumably it would be possible to make the allocator thread-safe by appropriate use of thread-aware constructs, but since we are (currently) also in a single-threaded environment,  I'm not going to worry about this too much, and just copy it.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+//&nbsp;OK&nbsp;to&nbsp;hack&nbsp;this&nbsp;because&nbsp;we&nbsp;are&nbsp;single&nbsp;threaded&nbsp;for&nbsp;now<br/>
+unsafe&nbsp;impl&nbsp;Sync&nbsp;for&nbsp;PageAllocator&nbsp;{}<br/>
+</span>
+</blockquote>
+Having declared the allocator, we need to initialize it.  I again spent a non-trivial amount of time trying to figure out how to pass <tt>__heap_start</tt> into the initializer before finally giving up and saying "that is just a case I will need to handle in <tt>alloc</tt>".  So we initialize all the fields to zero instead:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#[global_allocator]<br/>
+static&nbsp;HEAP:&nbsp;PageAllocator&nbsp;=&nbsp;PageAllocator&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;next_page:&nbsp;UnsafeCell::new(0),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;free_16:&nbsp;UnsafeCell::new(0),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;free_256:&nbsp;UnsafeCell::new(0),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;free_4096:&nbsp;UnsafeCell::new(0)<br/>
+};<br/>
+</span>
+</blockquote>
+Now it's just a question of writing the actual allocation function.  This has four cases, which are:<br/>
+<ul>
+<li>allocate a small block (16 bytes or less)
+<li>allocate a middling block (17-256 byres)
+<li>allocate a page (for requests from 257-4096 bytes)
+<li>fail for now (for larger requests)
+</ul>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;fn&nbsp;alloc(&amp;self,&nbsp;layout:&nbsp;core::alloc::Layout)&nbsp;-&gt;&nbsp;*mut&nbsp;u8&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if&nbsp;layout.size()&nbsp;&lt;=&nbsp;16&nbsp;&amp;&amp;&nbsp;layout.align()&nbsp;&lt;=&nbsp;16&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;self.next(&amp;self.free_16)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;if&nbsp;layout.size()&nbsp;&lt;=&nbsp;256&nbsp;&amp;&amp;&nbsp;layout.align()&nbsp;&lt;=&nbsp;256&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;self.next(&amp;self.free_256)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;if&nbsp;layout.size()&nbsp;&lt;=&nbsp;4096&nbsp;&amp;&amp;&nbsp;layout.align()&nbsp;&lt;=&nbsp;4096&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;self.next(&amp;self.free_4096)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;core::ptr::null_mut()&nbsp;//&nbsp;this&nbsp;is&nbsp;allegedly&nbsp;what&nbsp;will&nbsp;cause&nbsp;OOM&nbsp;exceptions<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+So, yes, this does just delegate all of the hard work to a function called <tt>next</tt>.  The reason for this is that the three cases where we do allocate memory are all very similar and we just need to consider which list to use (we also need to know the sizes of the block, but that code isn't written yet).<br/>
+<br/>
+That function does all the hard work.  I think I'm going to present it first, then talk about it.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+impl&nbsp;PageAllocator&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;fn&nbsp;next(&amp;self,&nbsp;list:&nbsp;&amp;UnsafeCell&lt;usize&gt;)&nbsp;-&gt;&nbsp;*mut&nbsp;u8&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;lp&nbsp;=&nbsp;list.get();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if&nbsp;*lp&nbsp;==&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;np&nbsp;=&nbsp;self.next_page.get();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;we&nbsp;don't&nbsp;have&nbsp;any&nbsp;free&nbsp;memory,&nbsp;allocate&nbsp;next&nbsp;page<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if&nbsp;*np&nbsp;==&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*np&nbsp;=&nbsp;(&amp;__heap_start&nbsp;as&nbsp;*const&nbsp;_)&nbsp;as&nbsp;usize;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if&nbsp;*np&nbsp;&gt;=&nbsp;(&amp;__heap_end&nbsp;as&nbsp;*const&nbsp;_)&nbsp;as&nbsp;usize&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return&nbsp;core::ptr::null_mut();&nbsp;//&nbsp;we&nbsp;are&nbsp;out&nbsp;of&nbsp;memory<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;TODO:&nbsp;still&nbsp;need&nbsp;to&nbsp;initialize&nbsp;inside&nbsp;of&nbsp;block&nbsp;if&nbsp;not&nbsp;4096<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*lp&nbsp;=&nbsp;*np;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*np&nbsp;=&nbsp;*np&nbsp;+&nbsp;4096;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;curr&nbsp;=&nbsp;*lp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*lp&nbsp;=&nbsp;*(curr&nbsp;as&nbsp;*const&nbsp;usize);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;curr&nbsp;as&nbsp;*mut&nbsp;u8<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+First, note that this is not in the same <tt>impl</tt> block as <tt>alloc</tt>.  That's because that block is exclusively for implementing the methods of the <tt>GlobalAlloc</tt> trait.  This is a new method exclusive to <tt>PageAllocator</tt> and so goes in its own block.<br/>
+<br/>
+An <tt>UnsafeCell</tt> is an object which can hold a value and return a pointer to it when desired.  We are using these here to store the head of a linked list inside our heap.  In <tt>next</tt>, we start by obtaining and dereferencing this pointer to obtain the <tt>usize</tt> value.  If it is the value 0, then we know we don't have any available items on this free list and we need to allocate some.  Leaving aside that block, when we have an entry on the free list, we assign it to <tt>curr</tt>, the current value we will return, and then assign the contents of that memory address to the "head" pointer.  This assumes that we have stored the next free pointer (if any) in this location previously, or <tt>0</tt> if there are no more free locations.<br/>
+<br/>
+Now let's return to the base case, in which there are no entries on the free list.  Here, we look at the <tt>next_page</tt> pointer, which is where we are storing the pages that haven't been used yet.  If <i>this</i> is <tt>0</tt>, then this is the first call to <tt>alloc</tt>, and we need to assign the address of <tt>__heap_start</tt> to the <tt>next_page</tt> pointer before continuing.<br/>
+<br/>
+The next check ensures that the value in the <tt>next_page</tt> pointer is not past the address of <tt>__heap_end</tt>.  If it is, then we have completely run out of heap and cannot allocate the requested memory.  Following the example we are basing our code on, we return <tt>core::ptr::null_mut()</tt> to indicate that we could not perform the allocation, and it would seem that the parent code deals with the rest of the issues.<br/>
+<br/>
+We have two final steps to complete: first, we need to initialize this block to make sure that it contains all the right values in all the right places (just a comment right now); and then we need to update the current free list to point to the page just allocated, and move the <tt>next_page</tt> pointer on by 4096 to point to the next page (which must either be the next free page or <tt>__heap_end</tt>).<br/>
+<br/>
+For all that complexity, this code does exactly the same thing as our prior code in the sample we are using: it just returns the address of <tt>__heap_start</tt>.  So, unsurprisingly, the code still works.<br/>
+<br/>
+I have checked this in as <tt>RUST_BARE_METAL_PAGE_ALLOCATOR_1</tt>.<br/>
+<h2>Completing the Implementation
+</h2>
+So up to this point, I have been mainly fiddling in the dark without really knowing what I was doing and mainly just trying to abuse Rust to the point where it let me compile <i>something</i>.  But now I have something working, I want to switch gears and complete the implementation in the canonical way - by writing unit tests.<br/>
+<br/>
+So let's write a test, which we will place in its own module and file, <tt>tests.rs</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#[cfg(test)]<br/>
+mod&nbsp;tests&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;use&nbsp;crate::allocator::PageAllocator;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;use&nbsp;core::{cell::UnsafeCell,&nbsp;alloc::GlobalAlloc};<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;#[test]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fn&nbsp;test_allocate_first_page()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;pa&nbsp;=&nbsp;simple_allocator();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;addr&nbsp;=&nbsp;pa.alloc(alloc::alloc::Layout::from<i>size</i>align(4096,&nbsp;16).unwrap())&nbsp;as&nbsp;usize;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;assert_eq!(addr,&nbsp;4096);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fn&nbsp;simple_allocator()&nbsp;-&gt;&nbsp;PageAllocator&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return&nbsp;PageAllocator{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;next_page:&nbsp;UnsafeCell::new(4096),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;free_16:&nbsp;UnsafeCell::new(0),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;free_256:&nbsp;UnsafeCell::new(0),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;free_4096:&nbsp;UnsafeCell::new(0)&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+The problem with this is that when I go to run the test, the linker gives me errors.  Why?  Well, I can't say it's entirely unexpected.  We have written code that depends on <tt>__heap_start</tt> and that is a symbol we bind in during our explicit linking process in <tt>linker.ld</tt>.  The <tt>cargo</tt> script doesn't know how to find it. However, the error message is as impressive as usual for Rust, and in addition to reporting the entire command line which is passed to <tt>ld</tt> through <tt>cc</tt>, it gives these errors and suggestions:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/bin/ld:&nbsp;/home/gareth/Projects/IgnoranceBlog/homer<i>rust/target/debug/deps/homerrust-6186d6a57da04f90.3ti03rv249xsljw4.rcgu.o:&nbsp;in&nbsp;function&nbsp;`homer</i>_rust::allocator::PageAllocator::next':<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/home/gareth/Projects/IgnoranceBlog/homer_rust/src/allocator.rs:58:&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`__heap_start'<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/bin/ld:&nbsp;/home/gareth/Projects/IgnoranceBlog/homer_rust/src/allocator.rs:60:&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`__heap_end'<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;collect2:&nbsp;error:&nbsp;ld&nbsp;returned&nbsp;1&nbsp;exit&nbsp;status<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;=&nbsp;note:&nbsp;some&nbsp;`extern`&nbsp;functions&nbsp;couldn't&nbsp;be&nbsp;found;&nbsp;some&nbsp;native&nbsp;libraries&nbsp;may&nbsp;need&nbsp;to&nbsp;be&nbsp;installed&nbsp;or&nbsp;have&nbsp;their&nbsp;path&nbsp;specified<br/>
+&nbsp;&nbsp;=&nbsp;note:&nbsp;use&nbsp;the&nbsp;`-l`&nbsp;flag&nbsp;to&nbsp;specify&nbsp;native&nbsp;libraries&nbsp;to&nbsp;link<br/>
+&nbsp;&nbsp;=&nbsp;note:&nbsp;use&nbsp;the&nbsp;`cargo:rustc-link-lib`&nbsp;directive&nbsp;to&nbsp;specify&nbsp;the&nbsp;native&nbsp;libraries&nbsp;to&nbsp;link&nbsp;with&nbsp;Cargo&nbsp;(see&nbsp;https://doc.rust-lang.org/cargo/reference/build-scripts.html#cargorustc-link-libkindname)<br/>
+</span>
+</blockquote>
+I have checked the current state of the code in as <tt>RUST_BARE_METAL_PAGE_ALLOCATOR_TESTS_BROKEN</tt>, in large part so I can try different strategies and come back to a known state.<br/>
+<br/>
+Interestingly, what my research reveals is that the solution to the whole problem is a lot simpler than seems to be indicated by the messages above.  What I hadn't realized, but is  <a href='https://doc.rust-lang.org/reference/conditional-compilation.html'>clearly documented</a> is that the <tt>#[cfg(test)]</tt> attribute is in fact a directive for conditional compilation comparable to using <tt>#ifdef</tt> in <tt>C</tt>.  So we can put any code we want inside the <tt>#[cfg(test)]</tt> and it will be defined there and not in the live application.  And, in contrast, we can define a block with <tt>#[cfg(not(test))]</tt> which will include code that is only defined when compiling not for tests.<br/>
+<br/>
+So, I can add this directly into <tt>tests.rs</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;#[no_mangle]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pub&nbsp;static&nbsp;__heap_start&nbsp;:u32&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;#[no_mangle]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pub&nbsp;static&nbsp;__heap_end&nbsp;:u32&nbsp;=&nbsp;0;<br/>
+</span>
+</blockquote>
+And we can add yet one more attribute to the existing definition of the unstable shim variable in <tt>allocator.rs</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#[cfg(not(test))]<br/>
+#[allow(non_upper_case_globals)]<br/>
+#[no_mangle]<br/>
+pub&nbsp;static&nbsp;__rust_no_alloc_shim_is_unstable:&nbsp;u8&nbsp;=&nbsp;0;<br/>
+</span>
+</blockquote>
+This stops it being defined more than once in the test scenario.<br/>
+<br/>
+The tests still fail:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;cargo&nbsp;test<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Finished&nbsp;test&nbsp;[unoptimized&nbsp;+&nbsp;debuginfo]&nbsp;target(s)&nbsp;in&nbsp;0.00s<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Running&nbsp;unittests&nbsp;src/lib.rs&nbsp;(target/debug/deps/homer_rust-6186d6a57da04f90)<br/>
+memory&nbsp;allocation&nbsp;of&nbsp;48&nbsp;bytes&nbsp;failed<br/>
+error:&nbsp;test&nbsp;failed,&nbsp;to&nbsp;rerun&nbsp;pass&nbsp;`--lib`<br/>
+</span>
+</blockquote>
+This is not actually that surprising, because we have defined a <tt>#[global-allocator]</tt> and so the code we are trying to test is being used to allocate memory <b>for</b> the test.  This was never going to end well.<br/>
+<br/>
+But surely our new "get out of jail free" card can be played here as well:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#[cfg(not(test))]<br/>
+#[global_allocator]<br/>
+static&nbsp;HEAP:&nbsp;PageAllocator&nbsp;=&nbsp;PageAllocator&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+};<br/>
+</span>
+</blockquote>
+Now it goes a little further, but still no joy:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;cargo&nbsp;test<br/>
+&nbsp;&nbsp;&nbsp;Compiling&nbsp;homer_rust&nbsp;v0.1.0&nbsp;(/home/gareth/Projects/IgnoranceBlog/homer_rust)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Finished&nbsp;test&nbsp;[unoptimized&nbsp;+&nbsp;debuginfo]&nbsp;target(s)&nbsp;in&nbsp;0.21s<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Running&nbsp;unittests&nbsp;src/lib.rs&nbsp;(target/debug/deps/homer_rust-6186d6a57da04f90)<br/>
+<br/>
+running&nbsp;2&nbsp;tests<br/>
+test&nbsp;tests::test_set_4_in_1_from_0&nbsp;...&nbsp;ok<br/>
+error:&nbsp;test&nbsp;failed,&nbsp;to&nbsp;rerun&nbsp;pass&nbsp;`--lib`<br/>
+<br/>
+Caused&nbsp;by:<br/>
+&nbsp;&nbsp;process&nbsp;didn't&nbsp;exit&nbsp;successfully:&nbsp;`/home/gareth/Projects/IgnoranceBlog/homer_rust/target/debug/deps/homer_rust-6186d6a57da04f90`&nbsp;(signal:&nbsp;11,&nbsp;SIGSEGV:&nbsp;invalid&nbsp;memory&nbsp;reference)<br/>
+</span>
+</blockquote>
+<tt>SIGSEGV</tt> is never good.  And it suggests that we have done something wrong with memory and pointers and all that unsafe stuff we've been messing around with.  Basically, our code doesn't work.  But at least it is compiling and running now.<br/>
+<br/>
+Removing all the code from the test case gets the test to pass:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+running&nbsp;2&nbsp;tests<br/>
+test&nbsp;tests::test_set_4_in_1_from_0&nbsp;...&nbsp;ok<br/>
+test&nbsp;allocator::tests::tests::test_allocate_first_page&nbsp;...&nbsp;ok<br/>
+</span>
+</blockquote>
+So at least we have a baseline that compiles and links we can work from.  I'm going to put the code back, and then check this in as <tt>RUST_BARE_METAL_PAGE_ALLOCATOR_TESTS_SEGV</tt>.<br/>
+<br/>
+I don't know how to attach a debugger to <tt>cargo test</tt>, and, rather than find out right now, I've decided to fall back on the old tactic of commenting out code until I find the line that fails.  It's this one:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*lp&nbsp;=&nbsp;*(curr&nbsp;as&nbsp;*const&nbsp;usize);<br/>
+</span>
+</blockquote>
+But it's not obvious to me why.  Presumably the variable <tt>curr</tt> is not correctly defined.  Looking through my code, I see that in the test definition of the allocator, I set it to 4096 which is clearly not a valid address.  I'd done that without thinking about the fact that I would be wanting to write to that address.  So let's instead set it to zero, and then, now that we have <tt>__heap_start</tt> defined in the test, that should work.<br/>
+<br/>
+Sadly, it still fails, but at least it's now an assertion failure:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+assertion&nbsp;`left&nbsp;==&nbsp;right`&nbsp;failed<br/>
+&nbsp;&nbsp;left:&nbsp;94405430325248<br/>
+&nbsp;right:&nbsp;4096<br/>
+</span>
+</blockquote>
+So, now that we have reached this point, I think it's time to ask if we are going the way we want to go or not.  So, again, I'm going to check in broken code as <tt>RUST_BARE_METAL_PAGE_ALLOCATOR_TESTS_FAILING</tt>.<br/>
+<br/>
+I'm not really ready for how complicated this is becoming.  But having floundered my way through it, I hope I can explain it in words of one syllable.  It occurs to me that what I need to do (in the tests) is to use the standard allocator to allocate a <i>block</i> of (test) heap which I can then treat as if it were the entire heap available to the allocator under test.<br/>
+<br/>
+So it seems to me that the right thing to do is to extract the section of code that handles initialisation when the initial value of <tt>next_page</tt> is <tt>0</tt>.  We can then wrap this up in a closure and pass it to the <tt>PageAllocator</tt> constructor.<br/>
+<br/>
+So, in the test, this looks something like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;blk&nbsp;=&nbsp;alloc::alloc::alloc(alloc::alloc::Layout::from_size_align(4096,&nbsp;16).unwrap());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;start&nbsp;=&nbsp;(blk&nbsp;as&nbsp;*const&nbsp;_)&nbsp;as&nbsp;usize;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;f&nbsp;=&nbsp;||&nbsp;{&nbsp;(start,&nbsp;start+4096)&nbsp;};<br/>
+</span>
+</blockquote>
+The first line here allocates a block of memory on the heap which is exactly the size of a page.  The second line converts the pointer to a <tt>usize</tt> value, and the third defines a closure which returns the start and end of the block.<br/>
+<br/>
+Meanwhile, in the non-test case, we can extract the values of <tt>__heap_start</tt> and <tt>__heap_end</tt> as defined by the linker in a function:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;fn&nbsp;init_from_heap()&nbsp;-&gt;&nbsp;(usize,&nbsp;usize)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{&nbsp;((&amp;__heap_start&nbsp;as&nbsp;*const&nbsp;_)&nbsp;as&nbsp;usize,&nbsp;(&amp;__heap_end&nbsp;as&nbsp;*const&nbsp;_)&nbsp;as&nbsp;usize)&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+</span>
+</blockquote>
+We need to update the <tt>PageAllocator</tt> <tt>struct</tt> to store this field, as well as a field to hold the <tt>end</tt> value.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+struct&nbsp;PageAllocator&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;next_page:&nbsp;UnsafeCell&lt;usize&gt;,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;end:&nbsp;UnsafeCell&lt;usize&gt;,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;free_16:&nbsp;UnsafeCell&lt;usize&gt;,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;free_256:&nbsp;UnsafeCell&lt;usize&gt;,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;free_4096:&nbsp;UnsafeCell&lt;usize&gt;,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;init:&nbsp;fn()&nbsp;-&gt;&nbsp;(usize,&nbsp;usize)<br/>
+}<br/>
+</span>
+</blockquote>
+What could possibly go wrong?<br/>
+<br/>
+Well, quite a bit.<br/>
+<br/>
+First, we have declared <tt>init</tt> to have a function type, but Rust views a closure as something different because it references (or "captures") the value of <tt>start</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+error[E0308]:&nbsp;mismatched&nbsp;types<br/>
+&nbsp;&nbsp;--&gt;&nbsp;src/allocator/tests.rs:27:23<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+20&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;f&nbsp;=&nbsp;||&nbsp;{&nbsp;(start,&nbsp;start+4096)&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;--&nbsp;the&nbsp;found&nbsp;closure<br/>
+...<br/>
+27&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;init:&nbsp;f<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;^&nbsp;expected&nbsp;fn&nbsp;pointer,&nbsp;found&nbsp;closure<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+&nbsp;&nbsp;&nbsp;=&nbsp;note:&nbsp;expected&nbsp;fn&nbsp;pointer&nbsp;`fn()&nbsp;-&gt;&nbsp;(usize,&nbsp;usize)`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;found&nbsp;closure&nbsp;`[closure@src/allocator/tests.rs:20:21:&nbsp;20:23]`<br/>
+note:&nbsp;closures&nbsp;can&nbsp;only&nbsp;be&nbsp;coerced&nbsp;to&nbsp;`fn`&nbsp;types&nbsp;if&nbsp;they&nbsp;do&nbsp;not&nbsp;capture&nbsp;any&nbsp;variables<br/>
+&nbsp;&nbsp;--&gt;&nbsp;src/allocator/tests.rs:20:27<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+20&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;f&nbsp;=&nbsp;||&nbsp;{&nbsp;(start,&nbsp;start+4096)&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;^^^^^&nbsp;`start`&nbsp;captured&nbsp;here<br/>
+</span>
+</blockquote>
+This now sends us down a chain of corrections.  OK, it's a closure, so we need to declare it as such.  To declare a closure, you need to use a Rust <i>trait</i>, which, as I understand it, is similar to an <i>interface</i> in Java.  But you can't just declare the closure type, as you can with a function, because each closure is different and requires the compiler to generate a different enclosing type (in this case <tt>PageAllocator</tt>) for each actual closure instance.  So, we need to provide the type with a type attribute, and then express the constraint that it is a closure trait.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+struct&nbsp;PageAllocator&lt;F&gt;&nbsp;where&nbsp;F:&nbsp;Fn()&nbsp;-&gt;&nbsp;(usize,usize)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;init:&nbsp;F<br/>
+}<br/>
+</span>
+</blockquote>
+So far, so good.  The problem is that we need to add a similar attribute everywhere we use <tt>PageAllocator</tt>.<br/>
+<br/>
+In the actual initialization of the <tt>global_allocator</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;static&nbsp;HEAP:&nbsp;PageAllocator&lt;fn()-&gt;(usize,usize)&gt;&nbsp;=&nbsp;PageAllocator&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;};<br/>
+</span>
+</blockquote>
+In the test initialization:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;fn&nbsp;simple_allocator()&nbsp;-&gt;&nbsp;(usize,&nbsp;PageAllocator&lt;Fn()&nbsp;-&gt;&nbsp;(usize,usize)&gt;)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+And then in each of the <tt>impl</tt> blocks for <tt>PageAllocator</tt>.  Interestingly, in these cases, we need to declare the parameter all over again - it isn't automatically inherited from the <tt>struct</tt> declaration.  I'm sure there are reasons for this, but I don't understand them.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+impl&lt;F&gt;&nbsp;PageAllocator&lt;F&gt;&nbsp;where&nbsp;F:&nbsp;Fn()&nbsp;-&gt;&nbsp;(usize,usize)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+}<br/>
+<br/>
+unsafe&nbsp;impl&lt;F&gt;&nbsp;Sync&nbsp;for&nbsp;PageAllocator&lt;F&gt;&nbsp;where&nbsp;F:&nbsp;Fn()&nbsp;-&gt;&nbsp;(usize,usize)&nbsp;{}<br/>
+<br/>
+unsafe&nbsp;impl&lt;F&gt;&nbsp;GlobalAlloc&nbsp;for&nbsp;PageAllocator&lt;F&gt;&nbsp;where&nbsp;F:&nbsp;Fn()&nbsp;-&gt;&nbsp;(usize,usize)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+}<br/>
+</span>
+</blockquote>
+OK, now does it work?  Well, sadly not.  The closure type cannot be used directly in the test initialization because the compiler cannot figure out what size it is.  I think what it means is that it cannot figure out how to generate the code for the <tt>PageAllocator</tt> to store or invoke the closure, because I can't see how it doesn't know it when generating the code to call the constructor.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+error[E0782]:&nbsp;trait&nbsp;objects&nbsp;must&nbsp;include&nbsp;the&nbsp;`dyn`&nbsp;keyword<br/>
+&nbsp;&nbsp;--&gt;&nbsp;src/allocator/tests.rs:16:52<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+16&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fn&nbsp;simple_allocator()&nbsp;-&gt;&nbsp;(usize,&nbsp;PageAllocator&lt;Fn()&nbsp;-&gt;&nbsp;(usize,usize)&gt;)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;^^^^^^^^^^^^^^^^^^^^^<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+help:&nbsp;add&nbsp;`dyn`&nbsp;keyword&nbsp;before&nbsp;this&nbsp;trait<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+16&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fn&nbsp;simple_allocator()&nbsp;-&gt;&nbsp;(usize,&nbsp;PageAllocator&lt;dyn&nbsp;Fn()&nbsp;-&gt;&nbsp;(usize,usize)&gt;)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;+++<br/>
+</span>
+</blockquote>
+OK, so let's try adding a dyn as shown.  This leads to another message:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+error[E0277]:&nbsp;the&nbsp;size&nbsp;for&nbsp;values&nbsp;of&nbsp;type&nbsp;`(dyn&nbsp;Fn()&nbsp;-&gt;&nbsp;(usize,&nbsp;usize)&nbsp;+&nbsp;'static)`&nbsp;cannot&nbsp;be&nbsp;known&nbsp;at&nbsp;compilation&nbsp;time<br/>
+&nbsp;&nbsp;--&gt;&nbsp;src/allocator/tests.rs:16:30<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+16&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fn&nbsp;simple_allocator()&nbsp;-&gt;&nbsp;(usize,&nbsp;PageAllocator&lt;dyn&nbsp;Fn()&nbsp;-&gt;&nbsp;(usize,usize)&gt;)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&nbsp;doesn't&nbsp;have&nbsp;a&nbsp;size&nbsp;known&nbsp;at&nbsp;compile-time<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+&nbsp;&nbsp;&nbsp;=&nbsp;help:&nbsp;the&nbsp;trait&nbsp;`Sized`&nbsp;is&nbsp;not&nbsp;implemented&nbsp;for&nbsp;`(dyn&nbsp;Fn()&nbsp;-&gt;&nbsp;(usize,&nbsp;usize)&nbsp;+&nbsp;'static)`<br/>
+note:&nbsp;required&nbsp;by&nbsp;a&nbsp;bound&nbsp;in&nbsp;`PageAllocator`<br/>
+&nbsp;&nbsp;--&gt;&nbsp;src/allocator.rs:7:22<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+7&nbsp;&nbsp;|&nbsp;struct&nbsp;PageAllocator&lt;F&gt;&nbsp;where&nbsp;F:&nbsp;Fn()&nbsp;-&gt;&nbsp;(usize,usize)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;^&nbsp;required&nbsp;by&nbsp;this&nbsp;bound&nbsp;in&nbsp;`PageAllocator`<br/>
+help:&nbsp;you&nbsp;could&nbsp;relax&nbsp;the&nbsp;implicit&nbsp;`Sized`&nbsp;bound&nbsp;on&nbsp;`F`&nbsp;if&nbsp;it&nbsp;were&nbsp;used&nbsp;through&nbsp;indirection&nbsp;like&nbsp;`&amp;F`&nbsp;or&nbsp;`Box&lt;F&gt;`<br/>
+&nbsp;&nbsp;--&gt;&nbsp;src/allocator.rs:7:22<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+7&nbsp;&nbsp;|&nbsp;struct&nbsp;PageAllocator&lt;F&gt;&nbsp;where&nbsp;F:&nbsp;Fn()&nbsp;-&gt;&nbsp;(usize,usize)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;^&nbsp;this&nbsp;could&nbsp;be&nbsp;changed&nbsp;to&nbsp;`F:&nbsp;?Sized`...<br/>
+...<br/>
+13&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;init:&nbsp;F<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;-&nbsp;...if&nbsp;indirection&nbsp;were&nbsp;used&nbsp;here:&nbsp;`Box&lt;F&gt;`<br/>
+</span>
+</blockquote>
+All of these suggestions can be followed, and I did try a couple of them, but the <tt>Box</tt> seemed the simplest to get working:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;fn&nbsp;simple_allocator()&nbsp;-&gt;&nbsp;(usize,&nbsp;PageAllocator&lt;Box&lt;dyn&nbsp;Fn()&nbsp;-&gt;&nbsp;(usize,usize)&gt;&gt;)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;f&nbsp;=&nbsp;||&nbsp;{&nbsp;(start,&nbsp;start+4096)&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(start,&nbsp;PageAllocator{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;init:&nbsp;Box::new(f)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+So, now it works, right?  Almost, but not quite.<br/>
+<br/>
+Quite understandably, the compiler thinks that <tt>start</tt> will go out of scope before it is used in the closure:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+error[E0373]:&nbsp;closure&nbsp;may&nbsp;outlive&nbsp;the&nbsp;current&nbsp;function,&nbsp;but&nbsp;it&nbsp;borrows&nbsp;`start`,&nbsp;which&nbsp;is&nbsp;owned&nbsp;by&nbsp;the&nbsp;current&nbsp;function<br/>
+&nbsp;&nbsp;--&gt;&nbsp;src/allocator/tests.rs:20:21<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+20&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;f&nbsp;=&nbsp;||&nbsp;{&nbsp;(start,&nbsp;start+4096)&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;^^&nbsp;&nbsp;&nbsp;&nbsp;-----&nbsp;`start`&nbsp;is&nbsp;borrowed&nbsp;here<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;|<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;may&nbsp;outlive&nbsp;borrowed&nbsp;value&nbsp;`start`<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+note:&nbsp;closure&nbsp;is&nbsp;returned&nbsp;here<br/>
+&nbsp;&nbsp;--&gt;&nbsp;src/allocator/tests.rs:21:13<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+21&nbsp;|&nbsp;/&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(start,&nbsp;PageAllocator{<br/>
+22&nbsp;|&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;next_page:&nbsp;UnsafeCell::new(0),<br/>
+23&nbsp;|&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;end:&nbsp;UnsafeCell::new(0),<br/>
+24&nbsp;|&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;free_16:&nbsp;UnsafeCell::new(0),<br/>
+...&nbsp;&nbsp;|<br/>
+27&nbsp;|&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;init:&nbsp;Box::new(f)<br/>
+28&nbsp;|&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;})<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;|_______^<br/>
+help:&nbsp;to&nbsp;force&nbsp;the&nbsp;closure&nbsp;to&nbsp;take&nbsp;ownership&nbsp;of&nbsp;`start`&nbsp;(and&nbsp;any&nbsp;other&nbsp;referenced&nbsp;variables),&nbsp;use&nbsp;the&nbsp;`move`&nbsp;keyword<br/>
+&nbsp;&nbsp;&nbsp;|<br/>
+20&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;f&nbsp;=&nbsp;move&nbsp;||&nbsp;{&nbsp;(start,&nbsp;start+4096)&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;++++<br/>
+</span>
+</blockquote>
+But at least the suggested solution is quite simple: add the <tt>move</tt> keyword to the definition of the closure.<br/>
+<br/>
+And, yes, now everything works.  And the test passes while the code keeps on running.<br/>
+<br/>
+That's all checked in as <tt>RUST_BASE_METAL_PAGE_ALLOCATOR_FIRST_TEST</tt>.  Before checking it in, I did a couple of quick refactorings to put all the non-test code in its own module, all neatly wrapped up in a single <tt>#[not(cfg(test))]</tt>.<br/>
+<h2>Tidying up
+</h2>
+OK, I think everything from here on is straightforward TDD of a fairly normal piece of code - the fact that it will be used as a memory allocator can be safely ignored.  Some refactoring happened as well, and I've replaced all the static memory allocation with dynamic allocation.  I don't think any interesting issues came up.<br/>
+<br/>
+The final version is checked in as <tt>RUST_BARE_METAL_PAGE_ALLOCATOR_COMPLETE</tt>.<br/>
+<h2>Conclusion
+</h2>
+We have successfully managed to incorporate memory management into our Homer example.  That sorts out most of the issues we have right now and just leaves the fact that the code is a mess, but I'm not going to fix that in the Homer project.  But before I start a whole new project, there are a couple of things I still want to try and understand how to do in the bare-metal context.<br/>

@@ -1,0 +1,130 @@
+Following on from my previous posts about Roku, it's possible (obviously) to access content which is "hidden" on password-protected sites.&nbsp; Generally, these will provide a login process which will either give you a cookie or a token to be passed back as a header.&nbsp; In Roku, you need to first simulate the login process, then attach the relevant data onto your Video player.<br />
+<br />
+Because every situation is different and - for obvious reasons - I can't give a truly working example, I'm just going to present code snippets of how this is done.<br />
+<h2>
+Storing Credentials</h2>
+I'm not going to discuss the UI of getting user credentials, but it's painful enough to do that you aren't going to want to ask your users to do this more than once.&nbsp; You will then want to store them.<br />
+<br />
+It seems the preferred approach to "storing" things on a Roku is to place them in the "Repository" which is a small amount of memory put aside for "your application" (technically, all applications published by the same publisher).&nbsp; By "small amount", I mean 16K.&nbsp; Now, I succesfully programmed a TRS-80 for three years with nothing more than 12K but by today's standards - particularly when you are talking about a streaming device that buffers - 16K is nothing.&nbsp; But there it is.&nbsp; It is certainly enough to track user credentials - and from there you could store everything off-premises.<br />
+<br />
+There is an <span style="font-family: Courier New, Courier, monospace;">roRegistry</span> object in Roku, but it seems that for our purposes you don't actually want that.&nbsp; The Repository is divided into sections and the <span style="font-family: Courier New, Courier, monospace;">roRegistry</span> is just there to enable you to remember which sections you created.&nbsp; Instead, we want to go straight for an <span style="font-family: Courier New, Courier, monospace;">roRegistrySection</span> which is where we can store individual key/value pairs.<br />
+<br />
+We can create a section and store credentials so:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">auth = CreateObject("roRegistrySection", "Authentication")</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">auth.Write("username",username)</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">auth.Write("password",password)</span></blockquote>
+<div>
+Here it is assumed that you have already done the work of obtaining the user's credentials and just want to store them.&nbsp; Note that if the "<span style="font-family: Courier New, Courier, monospace;">Authentication</span>" section already exists, this retrieves it and overwrites the fields.</div>
+<div>
+<br /></div>
+<div>
+In the same way, we can read the credentials back later, probably in a different part of the code:</div>
+<div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">auth = CreateObject("roRegistrySection", "Authentication")</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">username = auth.Read("username")</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">password = auth.Read("password")</span></blockquote>
+</div>
+<div>
+Depending on how you structure your code, you can choose to share the <span style="font-family: Courier New, Courier, monospace;">roRegistrySection</span> or not.</div>
+<h2>
+Creating an HTTP Agent</h2>
+<div>
+Internally, obviously, Roku does a lot of stuff with HTTP.&nbsp; As we saw with the video example, you can create a "content node" with a URL, point a video player at it, and you will be streaming in seconds.</div>
+<div>
+<br /></div>
+<div>
+But what if you want to do more pedestrian, browser-like HTTP?&nbsp; For that there are <span style="font-family: Courier New, Courier, monospace;">roHttpAgent</span> and, in particular, <span style="font-family: Courier New, Courier, monospace;">roUrlTransfer</span> objects.&nbsp; An roUrlTransfer object is like an embedded browser, HttpClient in Java or XMLHttpRequest in Javascript.</div>
+<div>
+<br /></div>
+<div>
+In essence, it's very easy to use:</div>
+<div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.http = CreateObject("roUrlTransfer")</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.http.SetUrl(fullUrl)</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">res = m.http.GetToString()</span></blockquote>
+</div>
+<div>
+which returns the body of the response as a string.</div>
+<div>
+<br /></div>
+<div>
+It's also possible to do an AJAX-like call by specifying <span style="font-family: Courier New, Courier, monospace;">AsyncGetToString()</span>:</div>
+<div>
+<div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.http = CreateObject("roUrlTransfer")</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.http.SetUrl(fullUrl)</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.http.SetMessagePort(m.port)</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">sent = m.http.AsyncGetToString()</span></blockquote>
+</div>
+<div>
+This just returns a boolean to indicate whether it was able to initiate a transfer.&nbsp; The important thing here is that, before sending the request, we attach the object to a "message port" - i.e. an event handler.&nbsp; The system will then send this port an <span style="font-family: Courier New, Courier, monospace;">roUrlEvent</span> when the response - success or failure - comes back.</div>
+<div>
+<br /></div>
+<div>
+We already have an event loop so we can just add code to it.&nbsp; We end up with a structure something like this:</div>
+<div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">while(true)</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">&nbsp; msg = wait(0, m.port)</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">&nbsp; msgType = type(msg)</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">&nbsp; if msgType = "roUrlEvent"</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">&nbsp; &nbsp; body = msg.GetString()</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">&nbsp; end if</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">end while</span></blockquote>
+</div>
+<div>
+Now, in order to do authentication, we (generally) need to do a POST rather than a GET and we need to enable cookies on the <span style="font-family: Courier New, Courier, monospace;">roUrlTransfer</span> object.&nbsp; For some reason, a synchronous POST operation is supported but it is impossible to extract the body.&nbsp; Since we will probably want some portion of the body, we <i>need </i>to do asynchronous requests.&nbsp; Updating our code from before, we can do this:</div>
+<div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.http = CreateObject("roUrlTransfer")</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.http.SetUrl(postUrl)</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.http.EnableCookies()</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.http.SetMessagePort(m.port)</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.http.AddHeader("Content-Type","application/x-www-form-urlencoded")</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">sent = m.http.AsyncPostFromString(body)</span></blockquote>
+</div>
+<div>
+Note that we have explicitly enabled cookies here and also specified a content type.&nbsp; This latter is a concern of the server so you will need to check what it is expecting, but obviously it should match the format of the body that you are sending.</div>
+<h3>
+Cookies</h3>
+</div>
+<div>
+If you actually want the cookies you can obtain them from the <span style="font-family: Courier New, Courier, monospace;">roUrlTransfer</span> object while handling the response as follows:</div>
+<div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.cookies = m.http.GetCookies(domain,"/")</span></blockquote>
+</div>
+<div>
+This returns an associative array of cookies which is somewhat tricky to manipulate but I'm sure you can figure it out (hint: you probably don't actually need any more than this).</div>
+<h3>
+XML</h3>
+<div>
+Your body may come back in many different forms (HTML, XML, JSON, ...).&nbsp; Because mine came back as XML, I looked into that case and not any of the others.</div>
+<div>
+<br /></div>
+<div>
+You can parse XML by creating an XML element.&nbsp; Note that the XML element is "stateful" in that you call parse() on the element and it updates its internal state.&nbsp; This isn't that big a deal; it's just that it's not the way that parsers in Java and Javascript work; there you create a parser explicitly and it creates elements as it parses the text.</div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">xp = CreateObject("roXMLElement")</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">xp.Parse(body)</span></blockquote>
+<div>
+You can then traverse the body in much the way you would expect, although remember that this is an <i>element</i>&nbsp;not a <i>document</i>&nbsp;and thus it has the outermost <i>name</i>&nbsp;returned in the XML.&nbsp; Thus when you call <span style="font-family: Courier New, Courier, monospace;">getNamedElements(name)</span> the elements are the ones embedded in the document element.</div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">attrs = xp.GetAttributes()</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">name = xp.GetName()</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">elts = xp.GetElementChildren()</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">namedElts = xp.GetNamedElements("Tag")</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">hasAtt = xp.HasAttribute("x")</span></blockquote>
+<div>
+Strangely, there isn't a GetAttribute method - I don't know why not.&nbsp; But it's easy enough to write one:</div>
+<div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">function GetAttr(elt, attr)</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">&nbsp; &nbsp; attrs = elt.GetAttributes()</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">&nbsp; &nbsp; for each a in attrs</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; &nbsp; if a = attr&nbsp;</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; return attrs[a]</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; &nbsp; end if</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">&nbsp; &nbsp; end for</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">end function</span></blockquote>
+</div>
+<div>
+This returns the value "<span style="font-family: Courier New, Courier, monospace;">invalid</span>" (like null in Java or undefined in Javascript) if it drops through to the bottom.</div>
+<h3>
+TLS</h3>
+<div>
+For secure websites, Roku documentation says you need to add the following magic.&nbsp; I didn't investigate any of this, just did it.&nbsp; If this doesn't work for you, there is documentation around this topic.</div>
+<div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.http.SetCertificatesFile("common:/certs/ca-bundle.crt")</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.http.AddHeader("X-Roku-Reserved-Dev-Id", "")</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.http.InitClientCertificates()</span></blockquote>
+</div>
+<h2>
+Sharing your Cookies</h2>
+<div>
+Having successfully logged in and recovered a token or cookie, you need to attach it to the video player.&nbsp; Although, you don't actually attach it to the video player for reasons that become clear if you think about it long enough; instead, you attach them to the content node which has the secure URL in it.&nbsp; Thus, if you have a content playlist, each one can come from a different secure website with its own cookies and headers.</div>
+<div>
+<br /></div>
+<div>
+The content node seems to be generally poorly documented in the Roku documentation.&nbsp; Probably the best I've found <a href="https://developer.roku.com/docs/references/scenegraph/media-playback-nodes/video.md#data-bindings">is this buried in the video documentation</a>.&nbsp; Comment if you have a better reference.</div>
+<div>
+<br /></div>
+<div>
+Anyway, as written there, you can configure your content node from your <span style="font-family: Courier New, Courier, monospace;">roUrlTransfer</span> object by just copying the fields:</div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.content.url = urlToPlay</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.content.HttpCookies = m.http.GetCookies(domain,"/")</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.content.HttpCertificatesFile = "common:/certs/ca-bundle.crt"</span><span style="color: blue; font-family: Courier New, Courier, monospace; font-size: x-small;">m.content.HttpHeaders = ["X-Roku-Reserved-Dev-Id:"]</span></blockquote>
+<div>
+<br /></div>
+<div>
+<br /></div>

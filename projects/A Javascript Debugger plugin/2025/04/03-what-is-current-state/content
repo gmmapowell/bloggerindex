@@ -1,0 +1,284 @@
+<br/>
+Now that we're at a breakpoint, we want to be able to see what the current state of the machine is.<br/>
+<br/>
+I've already added a "tab" for that (<tt>State</tt>), but I haven't populated it yet.<br/>
+<br/>
+So we now have two remaining tasks: collect the state from the running "process" and display the state in the <tt>State</tt> tab of the sidepanel.<br/>
+<h2>Collecting the State
+</h2>
+In theory, collecting the state is very easy; in practice it is an exercise in jumping through hoops dealing with remote objects.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(stepMode&nbsp;||&nbsp;breakpointLines[lineNo])&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;breakpointSource&nbsp;=&nbsp;source;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.runtime.sendMessage({&nbsp;action:&nbsp;"hitBreakpoint",&nbsp;line:&nbsp;lineNo&nbsp;});<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.evaluateOnCallFrame",&nbsp;{&nbsp;callFrameId:&nbsp;params.callFrames[0].callFrameId,&nbsp;expression:&nbsp;"state"&nbsp;}).then(state&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copyObject(source,&nbsp;{},&nbsp;state.result,&nbsp;copy&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("state&nbsp;=",&nbsp;copy);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_COLLECT_STATE:cdp-till/plugin/js/service-worker.js
+</p>This asks Chrome's "Debugger Domain" to provide us with the value of the variable <tt>state</tt> in the tab running the TILL program.  It does, but what comes back is a  <a href='https://chromedevtools.github.io/devtools-protocol/tot/Runtime/#type-RemoteObject'>Runtime.RemoteObject</a>.  This isn't very much use.  We need to "pull" this object over here, piece by piece.  The first thing is to "copy" an object or array, in <tt>copyObject</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;copyObject(source,&nbsp;objsSeen,&nbsp;remoteObj,&nbsp;done)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;there&nbsp;is&nbsp;always&nbsp;the&nbsp;possibility&nbsp;of&nbsp;cycles&nbsp;in&nbsp;data&nbsp;structures<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;<b>if</b>&nbsp;we&nbsp;have&nbsp;seen&nbsp;this&nbsp;object&nbsp;before,&nbsp;just&nbsp;say&nbsp;"it's&nbsp;that&nbsp;object"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;it&nbsp;may&nbsp;or&nbsp;may&nbsp;not&nbsp;have&nbsp;been&nbsp;filled&nbsp;out&nbsp;yet,&nbsp;but&nbsp;<b>for</b>&nbsp;our&nbsp;purposes&nbsp;we&nbsp;are&nbsp;"done"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(objsSeen[remoteObj.objectId])&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;done(objsSeen[remoteObj.objectId]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Otherwise,&nbsp;create&nbsp;the&nbsp;object&nbsp;now&nbsp;and&nbsp;store&nbsp;it&nbsp;in&nbsp;the&nbsp;map<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;We&nbsp;will&nbsp;be&nbsp;the&nbsp;only&nbsp;person&nbsp;filling&nbsp;it&nbsp;out<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ret;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(remoteObj.subtype&nbsp;==&nbsp;'array')&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;[];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;{};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;objsSeen[remoteObj.objectId]&nbsp;=&nbsp;ret;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tracker&nbsp;=&nbsp;new&nbsp;Tracker(done,&nbsp;ret);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Runtime.getProperties",&nbsp;{&nbsp;objectId:&nbsp;remoteObj.objectId&nbsp;}).then(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;props&nbsp;=&gt;&nbsp;copyProperties(source,&nbsp;objsSeen,&nbsp;ret,&nbsp;props,&nbsp;tracker)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;);<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_COLLECT_STATE:cdp-till/plugin/js/service-worker.js
+</p>The first step is to detect and eliminate cycles by keeping track of which objects we have already recovered.  In testing, this did not get exercised, and I'm not sure it does in simple TILL programs, but it is always a good idea to protect yourself against this kind of infinite loop.  <tt>objsSeen</tt> is initialized in the top-level call above where an empty object (<tt>{}</tt>) is passed in.<br/>
+<br/>
+We then create an appropriate "destination" object - either an array if so specified, or else just a vanilla object, recording it immediately in <tt>objsSeen</tt>, guaranteeing that this is the only time it will be recovered.  Everything else is asynchronous, so we create a <tt>Tracker</tt> object which keeps track of how many properties have been requested and how many have been returned, and then request the object's properties from the API, passing the result to the <tt>copyProperties</tt> function.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;copyProperties(source,&nbsp;objsSeen,&nbsp;ret,&nbsp;props,&nbsp;tracker)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;p&nbsp;of&nbsp;props.result)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(p.isOwn)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tracker.needOne();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copyProperty(source,&nbsp;objsSeen,&nbsp;ret,&nbsp;p.name,&nbsp;p.value,&nbsp;tracker);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tracker.haveOne();<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_COLLECT_STATE:cdp-till/plugin/js/service-worker.js
+</p>The properties returned are the correct ones, but the values may be remote objects or arrays.  So we need to go through all of the properties that come back, checking each one individually and requesting to copy any remote objects or arrays that we find.  As we request each one, we bump the <tt>needOne</tt> value on the <tt>tracker</tt>; when everything is done, we state that we have asked for everything we need, and any time they are all there, the tracker can declare its work done.<br/>
+<br/>
+The final piece of this jigsaw is the <tt>copyProperty</tt> method which handles each individual property:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;copyProperty(source,&nbsp;objsSeen,&nbsp;building,&nbsp;prop,&nbsp;remote,&nbsp;tracker)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(remote.type&nbsp;==&nbsp;'string')&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;building[prop]&nbsp;=&nbsp;remote.value;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tracker.haveOne();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;(remote.type&nbsp;==&nbsp;'boolean')&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;building[prop]&nbsp;=&nbsp;remote.value;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tracker.haveOne();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;(remote.type&nbsp;==&nbsp;'number')&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(prop&nbsp;===&nbsp;'length'&nbsp;&amp;&amp;&nbsp;Array.isArray(building))&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;nothing&nbsp;to&nbsp;see&nbsp;here&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;building[prop]&nbsp;=&nbsp;remote.value;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tracker.haveOne();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;(remote.objectId)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copyObject(source,&nbsp;objsSeen,&nbsp;remote,&nbsp;have&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;building[prop]&nbsp;=&nbsp;have;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tracker.haveOne();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("how&nbsp;do&nbsp;I&nbsp;copy&nbsp;this?",&nbsp;prop,&nbsp;tracker.tracker,&nbsp;remote);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tracker.haveOne();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_COLLECT_STATE:cdp-till/plugin/js/service-worker.js
+</p>This just handles each of the cases, distinguishing between them as best it can.  In each case, once the assignment is done, the <tt>tracker</tt> is notified.  Note that in the case of the <tt>RemoteObject</tt>, the <tt>tracker</tt> is not notified until the end of the nested asynchronous call.  If you put the notification earlier than this, it is possible that the tracker could complete while still waiting for a nested property to be evaluated.<br/>
+<br/>
+Here is the code for the <tt>Tracker</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+class&nbsp;Tracker&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;constructor(done,&nbsp;result)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.done&nbsp;=&nbsp;done;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.result&nbsp;=&nbsp;result;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.need&nbsp;=&nbsp;1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.have&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;needOne()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.need++;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;haveOne()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.have++;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(this.have&nbsp;==&nbsp;this.need)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.done(this.result);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_COLLECT_STATE:cdp-till/plugin/js/service-worker.js
+</p>Note that it starts by setting <tt>need</tt> to <tt>1</tt> but <tt>have</tt> to <tt>0</tt>.  This corresponds to the extra call of <tt>haveOne</tt> that happens at the end of <tt>copyProperties</tt>.  Depending on the implementation of the remote calls, it may or may not be the case that we have called <tt>have</tt> as many times as we have called <tt>need</tt> before we have finished making all the calls: if that were the case, we would fire the callback prematurely.  By setting the initial value of <tt>need</tt> to <tt>1</tt>, we can ensure that we do not fire the callback until we have made that "final" call to <tt>haveOne</tt>.<br/>
+<br/>
+You may well ask if we could have done this same thing with promises.  I believe we could; the API appears to return a promise if you don't provide a callback.  Contrary to the views of most of the community, however, I do not find code with promises in it clear or helpful.  It seems to be a way for people to write code in a manner that is familiar to them, rather than one that says explicitly what it means.  The same could be said for the <tt>class</tt> syntactic sugar as well as the "lambda" style of callbacks, and yet I have used those.  True, but only sometimes, and much more in the code you see here - where my goal is to make the intent of my code simple, rather than precise.  The only modern JavaScript feature I consider an unquestioned good is <tt>import</tt>/<tt>export</tt>.<br/>
+<h2>Displaying this
+</h2>
+Doing a good job of displaying this nested structure is more that I want to deal with.  Let's face it, we're talking about a complex, nested tree structure.  So I'm not going to.  Instead, I'm going to use another table and unfold the first level of complexity into that, whether that is an object or an array.  Of course, if there isn't a "first level of complexity", then I will just show the object.  Below that, I'll pack things up in JSON or some such so that everything is there, albeit ugly.  I will also throw away fields I don't like.<br/>
+<br/>
+I'm not going to show it, but I have added a simple three-column table to the <tt>state</tt> table in sidepanel.html.<br/>
+<br/>
+Let's kick everything off by finishing off where we left off above, and pass the state that we had so assiduously assembled over to the sidepanel.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.evaluateOnCallFrame",&nbsp;{&nbsp;callFrameId:&nbsp;params.callFrames[0].callFrameId,&nbsp;expression:&nbsp;"state"&nbsp;}).then(state&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copyObject(source,&nbsp;{},&nbsp;state.result,&nbsp;copy&nbsp;=&gt;&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.runtime.sendMessage({&nbsp;action:&nbsp;"showState",&nbsp;state:&nbsp;copy&nbsp;});<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DISPLAY_STATE:cdp-till/plugin/js/service-worker.js
+</p>This will, of course, invoke our existing <tt>onMessage</tt> handler in <tt>sidepanel.js</tt>, so we need to add another case to that:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"showState":&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(debugMode)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;showState(request.state);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DISPLAY_STATE:cdp-till/plugin/html/js/sidepanel.js
+</p>This checks that we are currently in "debug mode" and then calls the code to show the current state in the state table.<br/>
+<br/>
+This, of course, requires us to obtain the DOM entry for the table:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;statebody&nbsp;=&nbsp;document.getElementById("display-state");<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DISPLAY_STATE:cdp-till/plugin/html/js/sidepanel.js
+</p>And then it's just a question of doing all of the mindless DOM operations.  The <tt>state</tt> is an object, i.e. a map, and we want to put the <tt>key</tt> in the first column of the table and then delegate the other two columns to an appropriate function - showing as an array, an object or JSON:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;showState(state)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;statebody.innerHTML&nbsp;=&nbsp;'';<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;keys&nbsp;=&nbsp;Object.keys(state);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;keys.sort();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;k&nbsp;of&nbsp;keys)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tr&nbsp;=&nbsp;document.createElement("tr");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;statebody.appendChild(tr);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tkey&nbsp;=&nbsp;document.createElement("td");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tkey.appendChild(document.createTextNode(k));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tr.appendChild(tkey);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;v&nbsp;=&nbsp;state[k];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(Array.isArray(v))&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;showArray(v);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;(typeof(v)&nbsp;==&nbsp;'object')&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;showObject(v);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ign&nbsp;=&nbsp;document.createElement("td");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tr.appendChild(ign);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;showJSON(tr,&nbsp;v);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DISPLAY_STATE:cdp-till/plugin/html/js/sidepanel.js
+</p>For arrays, we want to show all the members on separate rows below the key, with the <tt>var</tt> field empty, the index number in the middle column, and the value as JSON:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;showArray(arr)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;i=0;i&lt;arr.length;i++)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tr&nbsp;=&nbsp;document.createElement("tr");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;statebody.appendChild(tr);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;leave&nbsp;the&nbsp;"var"&nbsp;column&nbsp;blank<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ign&nbsp;=&nbsp;document.createElement("td");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tr.appendChild(ign);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;idx&nbsp;=&nbsp;document.createElement("td");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;idx.appendChild(document.createTextNode(i));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tr.appendChild(idx);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;showJSON(tr,&nbsp;arr[i]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DISPLAY_STATE:cdp-till/plugin/html/js/sidepanel.js
+</p>For objects, we want code suspiciously similar to <tt>showState</tt> but indented one column.  If you try and refactor <tt>showState</tt> and <tt>showObject</tt> into one piece of code, you will end up with something that basically requires the tree structure that this should really have.  It's too much work for me, but if you want to put the effort in and send me a pull request, I'll accept it with full credit.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;showObject(obj)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;keys&nbsp;=&nbsp;Object.keys(obj);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;keys.sort();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;k&nbsp;of&nbsp;keys)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tr&nbsp;=&nbsp;document.createElement("tr");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;statebody.appendChild(tr);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;leave&nbsp;the&nbsp;"var"&nbsp;column&nbsp;blank<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ign&nbsp;=&nbsp;document.createElement("td");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tr.appendChild(ign);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tidx&nbsp;=&nbsp;document.createElement("td");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tidx.appendChild(document.createTextNode(k));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tr.appendChild(tidx);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;showJSON(tr,&nbsp;obj[k]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DISPLAY_STATE:cdp-till/plugin/html/js/sidepanel.js
+</p>Finally, <tt>showJson</tt> shows the JSON representation of a value in the final column.  Note that for simple types like strings and numbers, there is no additional ceremony to JSON, so it all just comes out as you would expect.  I also take this opportunity to delete the <tt>methodCode</tt> field, since it doesn't add anything very much.  I didn't bother deleting <tt>styles</tt>, although I'm dubious about its contribution as well.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;showJSON(tr,&nbsp;v)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;I&nbsp;don't&nbsp;want&nbsp;to&nbsp;show&nbsp;"methodCode"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;delete&nbsp;v["methodCode"];<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;json&nbsp;=&nbsp;JSON.stringify(v);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;val&nbsp;=&nbsp;document.createElement("td");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;val.appendChild(document.createTextNode(json));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tr.appendChild(val);<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DISPLAY_STATE:cdp-till/plugin/html/js/sidepanel.js
+</p>As one last wheeze, we want to clear all this out as soon as we press "continue", because it will be out of date almost immediately:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;debuggerInactive()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;debugMode&nbsp;=&nbsp;false;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;breakAt.classList.remove("current-break");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;continueButton.classList.remove("available");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stepButton.classList.remove("available");<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;statebody.innerHTML&nbsp;=&nbsp;'';<br/>
+</span>}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DISPLAY_STATE:cdp-till/plugin/html/js/sidepanel.js
+</p><h2>Conclusion
+</h2>
+Yes, we can retrieve and show the machine state when we hit a breakpoint.<br/>
+<br/>
+The only thing which is truly interesting here is the call to <tt>evaluateOnCallFrame</tt>, which was the same method we used before to determine the current line number.  It was also good to see how you can copy objects (and arrays) recursively from the application tab to the service worker.<br/>
+<br/>
+Sending the state to the sidepanel and displaying it was just an exercise in DOM manipulation.<br/>

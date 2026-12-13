@@ -1,0 +1,508 @@
+Now let's switch languages, environments and attitudes and go back to our client running on Android.<br/>
+<br/>
+First off, we have a notification when we receive an APDU, but we can't see it.  Let's improve our tracing and see if it comes out - and, if so, what data we are receiving.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;byte[]&nbsp;processCommandApdu(byte[]&nbsp;apdu,&nbsp;Bundle&nbsp;extras)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;StringBuilder&nbsp;sb&nbsp;=&nbsp;new&nbsp;StringBuilder("apdu&nbsp;=&nbsp;");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(int&nbsp;i=0;i&lt;apdu.length;i++)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;int&nbsp;x&nbsp;=&nbsp;((int)apdu[i])&amp;0xff;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;String&nbsp;s&nbsp;=&nbsp;Integer.toHexString(x);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(s.length()&nbsp;&lt;&nbsp;2)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sb.append("0");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sb.append(s);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sb.append("&nbsp;");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Log.w("service",&nbsp;sb.toString());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;showNotification();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;new&nbsp;byte[]&nbsp;{&nbsp;(byte)0x90,&nbsp;0x00&nbsp;};&nbsp;//&nbsp;APDU&nbsp;"OK"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_APDU_TRACING:android_hce/app/src/main/java/com/example/android_hce/ReceiveReceiptService.java
+</p>Basically, this just takes the string of bytes, converts it into a hex string and logs it.  A bit more complicated than doing the same thing in Go :-(<br/>
+<br/>
+This does get sent to LogCat:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+apdu = 00 a4 04 00 10 f1 67 6d 6d 61 70 6f 77 65 6c 6c 2d 61 70 70 31 00 <br/>
+apdu = ff d6 11 01 16 15 57 65 6c 63 6f 6d 65 20 74 6f 20 48 65 63 73 6b 64 76 71 72 64 <br/>
+apdu = ff d6 12 01 09 03 4d 49 44 04 37 39 36 37 <br/>
+apdu = ff d6 21 01 0d 08 48 61 72 64 77 61 72 65 00 00 00 7f <br/>
+apdu = ff d6 21 02 0d 08 43 6c 6f 74 68 69 6e 67 00 00 00 49 <br/>
+apdu = ff d6 21 03 0d 08 43 6c 6f 74 68 69 6e 67 00 00 00 96 <br/>
+apdu = ff d6 22 01 05 00 00 00 00 00 <br/>
+apdu = ff d6 22 02 05 00 00 00 00 00 <br/>
+apdu = ff d6 21 04 0d 08 43 6c 6f 74 68 69 6e 67 00 00 00 68 <br/>
+apdu = ff d6 21 05 0c 07 47 72 6f 63 65 72 79 00 00 00 37 <br/>
+apdu = ff d6 31 01 0d 08 53 75 62 54 6f 74 61 6c 00 00 01 fd <br/>
+apdu = ff d6 32 01 0e 09 44 69 73 63 6f 75 6e 74 73 00 00 00 00 <br/>
+apdu = ff d6 33 01 12 0d 49 6e 63 6c 75 64 69 6e 67 20 56 41 54 00 00 00 65 <br/>
+apdu = ff d6 3f 01 0a 05 54 6f 74 61 6c 00 00 01 fd <br/>
+apdu = ff d6 41 01 0a 05 50 48 4f 4e 45 00 00 01 fd <br/>
+apdu = ff d6 51 01 0a 09 54 68 61 6e 6b 20 79 6f 75 <br/>
+apdu = ff d6 00 00 01 00 <br/>
+</span>
+</blockquote>
+This raises a lot of questions for me, and taxes my mental model generator.<br/>
+<br/>
+First off, I'm somewhat surprised to see that the first message I receive is the "SELECT AID" message.  Having said that, I think I was grateful when I first started sending messages that I received it, because otherwise I probably wouldn't have seen anything.  And when I think about it, the description of the configuration makes it plain you can handle multiple AIDs in the same service.<br/>
+<br/>
+Secondly, each of these messages are coming separately, which presumably means somewhere somebody knows what these messages are and where they "break" - what belongs to one message and what belongs to the next.  That being the case, I'm surprised that I just get "a string of bytes" and not something more structured.<br/>
+<br/>
+Thirdly, I was expecting to have some kind of session identifier, but I think that just reflects the amount of time I spend doing server software.  This kind of communication is explicitly half-duplex and a session ends with an explicit call to <tt>onDeactivated</tt>.  I believe, although I never entirely trust what I believe, that the service object itself is long-lived: that is, we can assume that the service object will exist "for all time" and certainly that it will be around for the entire length of the communication.  Thus, we can store any data we want to track on the object.<br/>
+<h2>Adding a Session
+</h2>
+So the first thing I'm going to do is to add something that handles a "Session" which is basically something that exists for the lifetime of reading one <tt>Receipt</tt>.  It's possible we could have different types of sessions (for different AIDs or whatever), so I'm going to over-architect this and define an interface <tt>SessionController</tt> and then implement this with a <tt>ReceiptSessionController</tt>.<br/>
+<br/>
+Each time <tt>processCommandApdu</tt> is called, I will start by converting the incoming bytes to an <tt>APDUCommand</tt>.  If the command is a <tt>SELECT</tt> command, an appropriate <tt>SessionController</tt> will be instantiated, and then all the subsequent APDUs will be directed to that, until such time as it says "job done", when I will clean it up, set the state back to <tt>null</tt> and issue a notification.  If <tt>onDeactivated</tt> is called before this happens, I will just clean it up and set the state back to <tt>null</tt>: any work in progress will simply be abandoned.<br/>
+<br/>
+All Clear?  Let's get started!<br/>
+<br/>
+All the "changes" here happen in <tt>ReceiveReceiptService</tt>, but it's basically a rewrite so I'll show the whole thing here:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;com.example.android_hce;<br/>
+<br/>
+<b>import</b>&nbsp;android.app.NotificationManager;<br/>
+<b>import</b>&nbsp;android.content.Context;<br/>
+<b>import</b>&nbsp;android.nfc.cardemulation.HostApduService;<br/>
+<b>import</b>&nbsp;android.os.Bundle;<br/>
+<b>import</b>&nbsp;android.util.Log;<br/>
+<br/>
+<b>import</b>&nbsp;androidx.core.app.NotificationCompat;<br/>
+<br/>
+<b>import</b>&nbsp;com.example.android_hce.apdu.APDUCommand;<br/>
+<b>import</b>&nbsp;com.example.android_hce.apdu.APDUCommandProcessor;<br/>
+<b>import</b>&nbsp;com.example.android_hce.apdu.APDUResponse;<br/>
+<b>import</b>&nbsp;com.example.android_hce.apdu.APDUSelectCommand;<br/>
+<br/>
+public&nbsp;class&nbsp;ReceiveReceiptService&nbsp;extends&nbsp;HostApduService&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;APDUCommandProcessor&nbsp;processor&nbsp;=&nbsp;new&nbsp;APDUCommandProcessor();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;SessionController&nbsp;controller&nbsp;=&nbsp;null;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;ReceiveReceiptService()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;byte[]&nbsp;processCommandApdu(byte[]&nbsp;apdu,&nbsp;Bundle&nbsp;extras)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;try&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;processor.LogInput(apdu);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;APDUCommand&nbsp;cmd&nbsp;=&nbsp;processor.parse(apdu);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(cmd&nbsp;==&nbsp;null)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;new&nbsp;byte[]&nbsp;{&nbsp;(byte)&nbsp;0x69,&nbsp;(byte)0x00&nbsp;};&nbsp;//&nbsp;APDU&nbsp;"Command&nbsp;not&nbsp;allowed"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(cmd&nbsp;instanceof&nbsp;APDUSelectCommand)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;controller&nbsp;=&nbsp;((APDUSelectCommand)cmd).initiate(this);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(controller&nbsp;==&nbsp;null)&nbsp;{&nbsp;//&nbsp;no&nbsp;current&nbsp;application&nbsp;selected&nbsp;-&nbsp;is&nbsp;there&nbsp;a&nbsp;more&nbsp;precise&nbsp;code?<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;new&nbsp;byte[]&nbsp;{&nbsp;(byte)&nbsp;0x6f,&nbsp;(byte)&nbsp;0x00&nbsp;};&nbsp;//&nbsp;APDU&nbsp;"command&nbsp;aborted&nbsp;-&nbsp;OS&nbsp;Error?"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;APDUResponse&nbsp;response&nbsp;=&nbsp;controller.dispatch(cmd);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(response.endSession())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;controller&nbsp;=&nbsp;null;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;response.asBytes();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;catch&nbsp;(Throwable&nbsp;t)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;new&nbsp;byte[]&nbsp;{&nbsp;(byte)&nbsp;0x6f,&nbsp;(byte)&nbsp;0x00&nbsp;};&nbsp;//&nbsp;APDU&nbsp;"command&nbsp;aborted&nbsp;-&nbsp;OS&nbsp;Error?"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;onDeactivated(int&nbsp;reason)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Log.w("service",&nbsp;"lost&nbsp;contact&nbsp;with&nbsp;card:&nbsp;"&nbsp;+&nbsp;reason);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(controller&nbsp;!=&nbsp;null)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;controller&nbsp;=&nbsp;null;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_APDU_DISPATCHING:android_hce/app/src/main/java/com/example/android_hce/ReceiveReceiptService.java
+</p>We start off by creating a nested <tt>APDUCommandProcessor</tt>, which is responsible for dealing with the input bytes and turning them into <tt>APDUCommand</tt> objects.  This is somewhat overkill at the moment, as we only have two commands, but as I said above, I'm over-engineering this because I can.<br/>
+<br/>
+The first thing we do on receipt of a new packet is to ask the <tt>processor</tt> to log it - this is exactly the same code we added above; I've just moved it.<br/>
+<br/>
+Then we ask the <tt>processor</tt> to try and <tt>parse</tt> the command - that is, to turn the command from a string of bytes into a usable class.  Note that the expectation is that it will read all the bytes and build a complete command, even if it does not understand what the contents of the input buffer mean.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;APDUCommand&nbsp;parse(byte[]&nbsp;apdu)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;byte&nbsp;clz&nbsp;=&nbsp;apdu[0];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;byte&nbsp;inst&nbsp;=&nbsp;apdu[1];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;APDUCommand&nbsp;ret&nbsp;=&nbsp;figureCommand(clz,&nbsp;inst);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(ret&nbsp;==&nbsp;null)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;null;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;byte&nbsp;p1&nbsp;=&nbsp;apdu[2];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;byte&nbsp;p2&nbsp;=&nbsp;apdu[3];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret.params(p1,&nbsp;p2);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;AtomicInteger&nbsp;pos&nbsp;=&nbsp;new&nbsp;AtomicInteger(4);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;byte[]&nbsp;in&nbsp;=&nbsp;null,&nbsp;out&nbsp;=&nbsp;null;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(ret.wantsInput())&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;int&nbsp;xx&nbsp;=&nbsp;readLength(apdu,&nbsp;pos);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Log.w("processor",&nbsp;"input&nbsp;length&nbsp;=&nbsp;"&nbsp;+&nbsp;xx);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;in&nbsp;=&nbsp;new&nbsp;byte[xx];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(int&nbsp;i=0;i&lt;xx;i++)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;in[i]&nbsp;=&nbsp;apdu[pos.getAndIncrement()];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(ret.wantsOutputLength())&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;int&nbsp;s&nbsp;=&nbsp;apdu[pos.getAndIncrement()];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(s&nbsp;!=&nbsp;0)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Log.w("processor",&nbsp;"allocating&nbsp;"&nbsp;+&nbsp;s&nbsp;+&nbsp;"&nbsp;bytes&nbsp;<b>for</b>&nbsp;response");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;out&nbsp;=&nbsp;new&nbsp;byte[s];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(pos.get()&nbsp;!=&nbsp;apdu.length)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;throw&nbsp;new&nbsp;RuntimeException("incorrect&nbsp;length:&nbsp;read&nbsp;"&nbsp;+&nbsp;pos.get()&nbsp;+&nbsp;"&nbsp;!=&nbsp;"&nbsp;+&nbsp;apdu.length);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret.buffers(in,&nbsp;out);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_APDU_DISPATCHING:android_hce/app/src/main/java/com/example/android_hce/apdu/APDUCommandProcessor.java
+</p>I want to be clear that I'm not at all convinced that this in completely correct.  If I wanted to be sure, I would need to read the spec in a lot more detail than I have, and obviously I would want to encase it in unit tests.  On the upside, as it is written it <i>is</i> easily testable, so if this were ever to become a serious project, that would be one of the tasks needing attention.  But for now, it appears to work based on the logging output I see.<br/>
+<br/>
+Once we have a command, we check if it is a <tt>SELECT</tt> command, in which case we ask it to <tt>initiate</tt> a new <tt>controller</tt>.  Probably, this should also check if there is already one initiated and close it, but again this is not something that should come up for now.<br/>
+<br/>
+We then call <tt>dispatch</tt> on the controller with the new <tt>command</tt>, which returns a <tt>response</tt> which contains two pieces of information: whether the session has ended, and the response bytes.  If the session has ended, we set the <tt>controller</tt> to <tt>null</tt> and finally we return the response.<br/>
+<br/>
+Note that theoretically it would be possible to have an actual response message along with the response code, but that is not the case for either of the messages we are working with here.<br/>
+<br/>
+The final class I'm going to talk through is the <tt>APDUUpdateBinaryCommand</tt>.  Each of these represents the encoded value of one line of the receipt.  If the value of <tt>p1</tt> is 0, that indicates that the receipt is complete and the controller should execute any commands it has collected together and the session should then end; otherwise, this is a line of the receipt to be processed.  We will come back to the processing and execution in the following sections.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;com.example.android_hce.apdu;<br/>
+<br/>
+<b>import</b>&nbsp;android.util.Log;<br/>
+<br/>
+<b>import</b>&nbsp;com.example.android_hce.SessionController;<br/>
+<br/>
+public&nbsp;class&nbsp;APDUUpdateBinaryCommand&nbsp;extends&nbsp;APDUBaseCommand&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;APDUUpdateBinaryCommand()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;super(true,&nbsp;false);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;APDUResponse&nbsp;dispatch(SessionController&nbsp;controller)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Log.w("select",&nbsp;"update&nbsp;binary&nbsp;on&nbsp;"&nbsp;+&nbsp;Integer.toHexString(p1)&nbsp;+&nbsp;":"&nbsp;+&nbsp;Integer.toHexString(p2));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(p1&nbsp;==&nbsp;0)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;tell&nbsp;the&nbsp;controller&nbsp;that&nbsp;we&nbsp;have&nbsp;read&nbsp;everything&nbsp;and&nbsp;are&nbsp;ready&nbsp;to&nbsp;execute&nbsp;it<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;controller.executeCommand();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;this&nbsp;is&nbsp;a&nbsp;close,&nbsp;so&nbsp;close<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;new&nbsp;APDUResponse(true,&nbsp;(byte)0x90,&nbsp;(byte)0x00);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;controller.updateBinary(p1,&nbsp;p2,&nbsp;input);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;new&nbsp;APDUResponse(false,&nbsp;(byte)0x90,&nbsp;(byte)0x00);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_APDU_DISPATCHING:android_hce/app/src/main/java/com/example/android_hce/apdu/APDUUpdateBinaryCommand.java
+</p>I don't think any of the rest of the code is really that interesting.<br/>
+<h2>Processing a Receipt
+</h2>
+The intention here is to have a clear separation between the recognition and parsing of the APDU commands and the actual logical flow of the instructions.  We have seen the individual byte streams being turned into commands and then those commands being invoked against a <tt>SessionController</tt>.  It is the job of each individual <tt>SessionController</tt> to define how the application works.<br/>
+<br/>
+In this case we have created a <tt>ReceiptSessionController</tt> and it has a method <tt>updateBinary</tt> which is called with the p1 and p2 values along with the data buffer contents embedded within an APDU <tt>UPDATE BINARY</tt> command.  It is up to the controller to decide what to do with it.  There is also an <tt>executeCommand</tt> stub which we will complete in the next section.<br/>
+<br/>
+The boilerplate needed to get to this point looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;com.example.android_hce;<br/>
+<br/>
+<b>import</b>&nbsp;android.app.NotificationManager;<br/>
+<b>import</b>&nbsp;android.content.Context;<br/>
+<br/>
+<b>import</b>&nbsp;androidx.core.app.NotificationCompat;<br/>
+<br/>
+<b>import</b>&nbsp;com.example.android_hce.apdu.APDUCommand;<br/>
+<b>import</b>&nbsp;com.example.android_hce.apdu.APDUResponse;<br/>
+<br/>
+public&nbsp;class&nbsp;ReceiptSessionController&nbsp;implements&nbsp;SessionController&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Context&nbsp;context;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;ReceiptSessionController(Context&nbsp;context)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.context&nbsp;=&nbsp;context;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;APDUResponse&nbsp;dispatch(APDUCommand&nbsp;cmd)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;cmd.dispatch(this);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;updateBinary(int&nbsp;p1,&nbsp;int&nbsp;p2,&nbsp;byte[]&nbsp;data)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;This&nbsp;needs&nbsp;to&nbsp;collect&nbsp;all&nbsp;these&nbsp;messages&nbsp;<b>for</b>&nbsp;later&nbsp;processing<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;executeCommand()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;take&nbsp;all&nbsp;the&nbsp;messages&nbsp;we&nbsp;collected&nbsp;and&nbsp;build&nbsp;a&nbsp;receipt&nbsp;in&nbsp;the&nbsp;db<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;then&nbsp;issue&nbsp;a&nbsp;notification<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;showNotification();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;void&nbsp;showNotification()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;int&nbsp;notificationId&nbsp;=&nbsp;99;&nbsp;//&nbsp;is&nbsp;this&nbsp;more&nbsp;a&nbsp;constant&nbsp;or&nbsp;more&nbsp;a&nbsp;per&nbsp;request&nbsp;ID?<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NotificationManager&nbsp;notificationManager&nbsp;=&nbsp;(NotificationManager)&nbsp;context.getSystemService(Context.NOTIFICATION_SERVICE);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NotificationCompat.Builder&nbsp;notificationBuilder&nbsp;=<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;new&nbsp;NotificationCompat.Builder(context,&nbsp;ReceiptApplication.CHANNEL_ID)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.setSmallIcon(R.drawable.credit_card)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.setContentTitle("NFC")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.setContentText("NFC&nbsp;Contact&nbsp;Made")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.setPriority(NotificationCompat.PRIORITY_HIGH)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.setCategory(NotificationCompat.CATEGORY_STATUS);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;notificationManager.notify(notificationId,&nbsp;notificationBuilder.build());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_APDU_DISPATCHING:android_hce/app/src/main/java/com/example/android_hce/ReceiptSessionController.java
+</p>(The <tt>showNotification</tt> code was moved from the <tt>ReceiveReceiptService</tt> earlier.)<br/>
+<h3>Temporarily storing the data
+</h3>
+As each record comes in, we store it in a <tt>List</tt> of <tt>WireBlock</tt>s.  If we were developing both sides in the same language, we could reuse our existing definition of <tt>WireBlock</tt>, but sadly, we aren't.  And, yes, this was a deliberate choice at the beginning of the project: I knew the phone application would have to be in Java.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;com.example.android_hce.receipt;<br/>
+<br/>
+public&nbsp;class&nbsp;WireBlock&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;final&nbsp;int&nbsp;p1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;final&nbsp;int&nbsp;p2;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;final&nbsp;byte[]&nbsp;data;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;WireBlock(int&nbsp;p1,&nbsp;int&nbsp;p2,&nbsp;byte[]&nbsp;data)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.p1&nbsp;=&nbsp;p1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.p2&nbsp;=&nbsp;p2;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.data&nbsp;=&nbsp;data;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_SESSION_STORAGE:android_hce/app/src/main/java/com/example/android_hce/receipt/WireBlock.java
+</p>And then in the session controller, we can keep a list of these as they come in:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;updateBinary(int&nbsp;p1,&nbsp;int&nbsp;p2,&nbsp;byte[]&nbsp;data)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;blocks.add(new&nbsp;WireBlock(p1,&nbsp;p2,&nbsp;data));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_SESSION_STORAGE:android_hce/app/src/main/java/com/example/android_hce/ReceiptSessionController.java
+</p><h3>SQLite
+</h3>
+We now come to the <tt>executeCommand</tt> step.  My original thought had been to just turn the receipt back into text form here and display it.  But because we can't invoke an <tt>Intent</tt> directly, it seems that the only reasonable way of doing this is to store the receipt in the database, use the unique <tt>ReceiptID</tt> as the notification ID and then have the activity that is launched by the notification pull all the information back from the database to create the text to display.<br/>
+<br/>
+Let's get started.  There is a lot of going through the motions here with regard to SQLite, and I am basically following the instructions in  <a href='https://developer.android.com/training/data-storage/sqlite#java'>the Android documentation</a>.  Because of that, and because this is really not all that related to what I'm trying to experiment with here, I will be light on details although, as I've never done any of these specific things before, I may comment on things I run into that I don't feel are adequately covered in the documentation.<br/>
+<br/>
+One thing that I will comment on is that it is very hard to test code that depends on a third-party library like this.  Depending on what your setup is, it may or may not be repeatable, for a start.  And you may or may not have the relevant libraries on your development machine.  For now, I am not going to worry about that.<br/>
+<br/>
+All in all, I want to be clear that this whole thing is a fairly non-serious solution to the problem: as one example, I use the "just delete the database and start again" approach to schema changes.  I'm not really sold on the idea of using a relational database <b>at all</b> for this application, although it is a very easy fit for the data I am receiving and storing as it is already basically in a tabular form.  My main motivation is simply that it is available.<br/>
+<br/>
+So here is my version of the "database contract":<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;com.example.android_hce.db;<br/>
+<br/>
+<b>import</b>&nbsp;android.provider.BaseColumns;<br/>
+<br/>
+public&nbsp;class&nbsp;ReceiptDatabaseContract&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;ReceiptDatabaseContract()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;static&nbsp;class&nbsp;ReceiptEntry&nbsp;implements&nbsp;BaseColumns&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;final&nbsp;static&nbsp;String&nbsp;TABLE_NAME&nbsp;=&nbsp;"receipt";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;final&nbsp;static&nbsp;String&nbsp;COLUMN_NAME_MERCHANT&nbsp;=&nbsp;"merchant";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;final&nbsp;static&nbsp;String&nbsp;COLUMN_NAME_TOTAL&nbsp;=&nbsp;"total";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;static&nbsp;class&nbsp;ReceiptLineEntry&nbsp;implements&nbsp;BaseColumns&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;final&nbsp;static&nbsp;String&nbsp;TABLE_NAME&nbsp;=&nbsp;"receipt_line";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;final&nbsp;static&nbsp;String&nbsp;COLUMN_NAME_RECEIPT&nbsp;=&nbsp;"receipt_id";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;final&nbsp;static&nbsp;String&nbsp;COLUMN_NAME_TYPE&nbsp;=&nbsp;"type";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;final&nbsp;static&nbsp;String&nbsp;COLUMN_NAME_INDEX&nbsp;=&nbsp;"index";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;static&nbsp;class&nbsp;ReceiptLineCommentEntry&nbsp;implements&nbsp;BaseColumns&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;final&nbsp;static&nbsp;String&nbsp;TABLE_NAME&nbsp;=&nbsp;"receipt_line_comments";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;final&nbsp;static&nbsp;String&nbsp;COLUMN_NAME_ENTRY&nbsp;=&nbsp;"entry_id";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;final&nbsp;static&nbsp;String&nbsp;COLUMN_NAME_TYPE&nbsp;=&nbsp;"type";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;final&nbsp;static&nbsp;String&nbsp;COLUMN_NAME_INDEX&nbsp;=&nbsp;"index";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_HCE_SQLITE:android_hce/app/src/main/java/com/example/android_hce/db/ReceiptDatabaseContract.java
+</p>and the "helper":<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;com.example.android_hce.db;<br/>
+<br/>
+<b>import</b>&nbsp;android.content.Context;<br/>
+<b>import</b>&nbsp;android.database.sqlite.SQLiteDatabase;<br/>
+<b>import</b>&nbsp;android.database.sqlite.SQLiteOpenHelper;<br/>
+<b>import</b>&nbsp;com.example.android_hce.db.ReceiptDatabaseContract.ReceiptEntry;<br/>
+<b>import</b>&nbsp;com.example.android_hce.db.ReceiptDatabaseContract.ReceiptLineEntry;<br/>
+<b>import</b>&nbsp;com.example.android_hce.db.ReceiptDatabaseContract.ReceiptLineCommentEntry;<br/>
+<br/>
+public&nbsp;class&nbsp;ReceiptDatabaseHelper&nbsp;extends&nbsp;SQLiteOpenHelper&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;static&nbsp;final&nbsp;String&nbsp;SQL_CREATE_RECEIPTS&nbsp;=<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"CREATE&nbsp;TABLE&nbsp;"&nbsp;+&nbsp;ReceiptEntry.TABLE_NAME&nbsp;+&nbsp;"&nbsp;("&nbsp;+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ReceiptEntry._ID&nbsp;+&nbsp;"&nbsp;INTEGER&nbsp;PRIMARY&nbsp;KEY,"&nbsp;+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ReceiptEntry.COLUMN_NAME_MERCHANT&nbsp;+&nbsp;"&nbsp;TEXT,"&nbsp;+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ReceiptEntry.COLUMN_NAME_TOTAL&nbsp;+&nbsp;"&nbsp;INTEGER)";<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;static&nbsp;final&nbsp;String&nbsp;SQL_DELETE_RECEIPTS&nbsp;=<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"DROP&nbsp;TABLE&nbsp;IF&nbsp;EXISTS&nbsp;"&nbsp;+&nbsp;ReceiptEntry.TABLE_NAME;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;static&nbsp;final&nbsp;String&nbsp;SQL_CREATE_ITEM_LINES&nbsp;=<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"CREATE&nbsp;TABLE&nbsp;"&nbsp;+&nbsp;ReceiptLineEntry.TABLE_NAME&nbsp;+&nbsp;"&nbsp;("&nbsp;+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ReceiptLineEntry._ID&nbsp;+&nbsp;"&nbsp;INTEGER&nbsp;PRIMARY&nbsp;KEY,"&nbsp;+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ReceiptLineEntry.COLUMN_NAME_RECEIPT&nbsp;+&nbsp;"&nbsp;INTEGER,"&nbsp;+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ReceiptLineEntry.COLUMN_NAME_INDEX&nbsp;+&nbsp;"&nbsp;INTEGER,"&nbsp;+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ReceiptLineEntry.COLUMN_NAME_TYPE&nbsp;+&nbsp;"&nbsp;INTEGER)";<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;static&nbsp;final&nbsp;String&nbsp;SQL_DELETE_ITEM_LINES&nbsp;=<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"DROP&nbsp;TABLE&nbsp;IF&nbsp;EXISTS&nbsp;"&nbsp;+&nbsp;ReceiptLineEntry.TABLE_NAME;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;static&nbsp;final&nbsp;String&nbsp;SQL_CREATE_ITEM_COMMENTS&nbsp;=<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"CREATE&nbsp;TABLE&nbsp;"&nbsp;+&nbsp;ReceiptLineCommentEntry.TABLE_NAME&nbsp;+&nbsp;"&nbsp;("&nbsp;+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ReceiptLineCommentEntry._ID&nbsp;+&nbsp;"&nbsp;INTEGER&nbsp;PRIMARY&nbsp;KEY,"&nbsp;+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ReceiptLineCommentEntry.COLUMN_NAME_ENTRY&nbsp;+&nbsp;"&nbsp;INTEGER,"&nbsp;+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ReceiptLineCommentEntry.COLUMN_NAME_INDEX&nbsp;+&nbsp;"&nbsp;INTEGER,"&nbsp;+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ReceiptLineCommentEntry.COLUMN_NAME_TYPE&nbsp;+&nbsp;"&nbsp;INTEGER)";<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;static&nbsp;final&nbsp;String&nbsp;SQL_DELETE_ITEM_COMMENTS&nbsp;=<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"DROP&nbsp;TABLE&nbsp;IF&nbsp;EXISTS&nbsp;"&nbsp;+&nbsp;ReceiptLineCommentEntry.TABLE_NAME;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;If&nbsp;you&nbsp;change&nbsp;the&nbsp;database&nbsp;schema,&nbsp;you&nbsp;must&nbsp;increment&nbsp;the&nbsp;database&nbsp;version.<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;static&nbsp;final&nbsp;int&nbsp;DATABASE_VERSION&nbsp;=&nbsp;1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;static&nbsp;final&nbsp;String&nbsp;DATABASE_NAME&nbsp;=&nbsp;"Receipts.db";<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;ReceiptDatabaseHelper(Context&nbsp;context)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;super(context,&nbsp;DATABASE_NAME,&nbsp;null,&nbsp;DATABASE_VERSION);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;onCreate(SQLiteDatabase&nbsp;db)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;db.execSQL(SQL_CREATE_RECEIPTS);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;db.execSQL(SQL_CREATE_ITEM_LINES);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;db.execSQL(SQL_CREATE_ITEM_COMMENTS);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;onUpgrade(SQLiteDatabase&nbsp;db,&nbsp;int&nbsp;oldVersion,&nbsp;int&nbsp;newVersion)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;This&nbsp;database&nbsp;is&nbsp;only&nbsp;a&nbsp;cache&nbsp;<b>for</b>&nbsp;online&nbsp;data,&nbsp;so&nbsp;its&nbsp;upgrade&nbsp;policy&nbsp;is<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;to&nbsp;simply&nbsp;to&nbsp;discard&nbsp;the&nbsp;data&nbsp;and&nbsp;start&nbsp;over<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;db.execSQL(SQL_DELETE_ITEM_COMMENTS);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;db.execSQL(SQL_DELETE_ITEM_LINES);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;db.execSQL(SQL_DELETE_RECEIPTS);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;onCreate(db);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;onDowngrade(SQLiteDatabase&nbsp;db,&nbsp;int&nbsp;oldVersion,&nbsp;int&nbsp;newVersion)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;onUpgrade(db,&nbsp;oldVersion,&nbsp;newVersion);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_HCE_SQLITE:android_hce/app/src/main/java/com/example/android_hce/db/ReceiptDatabaseHelper.java
+</p>and I added this code to the session controller to add a row for each receipt coming in:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;executeCommand()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;try&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Log.w("receipt",&nbsp;"in&nbsp;executeCommand");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;take&nbsp;all&nbsp;the&nbsp;messages&nbsp;we&nbsp;collected&nbsp;and&nbsp;build&nbsp;a&nbsp;receipt&nbsp;in&nbsp;the&nbsp;db<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;SQLiteDatabase&nbsp;db&nbsp;=&nbsp;dbHelper.getWritableDatabase();<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ContentValues&nbsp;row&nbsp;=&nbsp;new&nbsp;ContentValues();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;row.put(ReceiptDatabaseContract.ReceiptEntry.COLUMN_NAME_MERCHANT,&nbsp;"hello,&nbsp;world");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;row.put(ReceiptDatabaseContract.ReceiptEntry.COLUMN_NAME_TOTAL,&nbsp;420);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;long&nbsp;newRowId&nbsp;=&nbsp;db.insert(ReceiptDatabaseContract.ReceiptEntry.TABLE_NAME,&nbsp;null,&nbsp;row);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(newRowId&nbsp;==&nbsp;-1)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Log.e("receipt",&nbsp;"could&nbsp;not&nbsp;insert&nbsp;the&nbsp;data&nbsp;<b>for</b>&nbsp;some&nbsp;reason");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;then&nbsp;issue&nbsp;a&nbsp;notification<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;showNotification(newRowId);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;catch&nbsp;(Throwable&nbsp;t)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Log.w("receipt",&nbsp;t);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_HCE_SQLITE:android_hce/app/src/main/java/com/example/android_hce/ReceiptSessionController.java
+</p>Sadly, my first cut at this code did not work.  I had a bunch of messages that had something to do with <tt>dalvik</tt> and <tt>threadNotify</tt>, but nothing useful.  I updated the code to add more logging and to catch all <tt>Throwable</tt>s, and finally managed to get this to come out:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+android.database.sqlite.SQLiteException: near "index": syntax error (code 1 SQLITE_ERROR): , while compiling: CREATE TABLE receipt_line (_id INTEGER PRIMARY KEY,receipt_id INTEGER,index INTEGER,type INTEGER)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;at android.database.sqlite.SQLiteConnection.nativePrepareStatement(Native Method)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;at android.database.sqlite.SQLiteConnection.-$Nest$smnativePrepareStatement(Unknown Source:0)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;at android.database.sqlite.SQLiteConnection$PreparedStatementCache.createStatement(SQLiteConnection.java:1576)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;at android.database.sqlite.SQLiteConnection.acquirePreparedStatementLI(SQLiteConnection.java:1111)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;at android.database.sqlite.SQLiteConnection.acquirePreparedStatement(SQLiteConnection.java:1139)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;at android.database.sqlite.SQLiteConnection.prepare(SQLiteConnection.java:699)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;at android.database.sqlite.SQLiteSession.prepare(SQLiteSession.java:625)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;at android.database.sqlite.SQLiteProgram.&lt;init&gt;(SQLiteProgram.java:62)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;at android.database.sqlite.SQLiteStatement.&lt;init&gt;(SQLiteStatement.java:34)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;at android.database.sqlite.SQLiteDatabase.executeSql(SQLiteDatabase.java:2234)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;at android.database.sqlite.SQLiteDatabase.execSQL(SQLiteDatabase.java:2154)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;at com.example.android_hce.db.ReceiptDatabaseHelper.onCreate(ReceiptDatabaseHelper.java:49)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;at android.database.sqlite.SQLiteOpenHelper.getDatabaseLocked(SQLiteOpenHelper.java:410)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;at android.database.sqlite.SQLiteOpenHelper.getWritableDatabase(SQLiteOpenHelper.java:316)<br/>
+</span>
+</blockquote>
+Ah, yes, <tt>index</tt> is an SQL keyword; I'd forgotten that, so I'd better not use it.  (Apologies, I did a lot with SQL from 1995-2010, but I've basically been doing NoSQL since then.  I've probably forgotten more than I ever knew at this point.)<br/>
+<br/>
+Of course, now I'm in an inconsistent state, where one of the tables has been created and the other two haven't.  I think the easiest thing to do is to bump the version number on the database to 2, which will allegedly cause it to try and drop all the tables that exist and then move on.  But that seems dishonest (and avoids an opportunity to learn something), so let me see if there is a tool I can use to deal with SQLite from the host.  Based on  <a href='https://stackoverflow.com/a/37908722'>this article from StackOverflow</a>, it would seem I can clean up like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ adb shell "run-as com.example.android_hce ls /data/data/com.example.android_hce/databases"<br/>
+Receipts.db<br/>
+Receipts.db-journal<br/>
+$ adb shell "run-as com.example.android_hce rm /data/data/com.example.android_hce/databases/Receipts.db"<br/>
+$ adb shell "run-as com.example.android_hce rm /data/data/com.example.android_hce/databases/Receipts.db-journal"<br/>
+</span>
+</blockquote>
+When I run my application again, it works and sends me a notification.  I don't know, of course, that it actually "worked": did it store anything in the database?  Can I check that on the command line?<br/>
+<br/>
+<a href='https://developer.android.com/tools/sqlite3'>Allegedly, yes</a>, although unfortunately this just gives me the error "sqlite3: not found".  Oh, well.  At the end it gives an alternative strategy to read the phone db from sqlite3 on my box.  As  this is Linux, that is already installed for me.  Argh, that ends up in "permission denied".<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ adb pull /data/data/com.example.android_hce/databases/Receipts.db<br/>
+adb: error: failed to stat remote object '/data/data/com.example.android_hce/databases/Receipts.db': Permission denied<br/>
+</span>
+</blockquote>
+OK, google, help me out.  "Why don't you  <a href='https://stackoverflow.com/a/36841916'>try this?</a>". Why, thank you, Google, I will:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ adb -d shell 'run-as com.example.android_hce cat /data/data/com.example.android_hce/databases/Receipts.db' &gt; Receipts.db<br/>
+$ ls -l Receipts.db <br/>
+-rw-rw-r-- 1 gareth gareth 24576 Jan 20 14:06 Receipts.db<br/>
+$ sqlite3 Receipts.db <br/>
+SQLite version 3.44.3 2024-03-24 21:15:01<br/>
+Enter ".help" for usage hints.<br/>
+sqlite&gt; select * from Receipt;<br/>
+1|hello, world|420<br/>
+</span>
+</blockquote>
+Very good.  Things appear to be "basically" working.  Let's go back and store the correct data from the input and all the lines and comments.<br/>
+<br/>
+This is so boring I'm not even sure I can bother to show the code.  I had to go back and fix a number of things on the Go side as well which I'd forgotten or done wrong.<br/>
+<br/>
+Suffice it to say that everything is checked in as <tt>ANDROID_HCE_SQLITE_FINISHED</tt>.<br/>
+<h2>Conclusion
+</h2>
+We have successfully managed to read all the APDU on Android and store it in a SQLite database.  Now we should be able to tap on the notification and spawn an activity to display the receipt by pulling the data back out of the database.<br/>

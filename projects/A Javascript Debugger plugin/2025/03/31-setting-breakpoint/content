@@ -1,0 +1,95 @@
+<br/>
+One of the things that I'm convinced a debugger has to have - and basically has to have early - is the ability to set a breakpoint.<br/>
+<br/>
+In this episode, I'm not going to sweat actually making the program <i>stop</i> at the breakpoint; the question is just whether or not I can specify where to set a breakpoint.<br/>
+<br/>
+I'm thinking that it should be possible to have some kind of gesture (my first thought is to click on the line number) that says "I want to break here".  We then need to check that there is in fact some code there which we could break at.<br/>
+<br/>
+So we have something like the following set of tasks:<br/>
+<ul>
+  <li>Handle a click event on the table;
+  <li>Add a style to the line number if it has been selected;
+  <li>Get a copy of the compiled JSON code;
+  <li>Check whether any of the items has the line number that has been selected.
+</ul>
+<h2>Handling Events
+</h2>
+We can add an event handler to the table easily enough, and use that to toggle the class <tt>breakpoint</tt> on the appropriate line number table element, although there are a few hoops to jump through to find that.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+tbody.addEventListener('click',&nbsp;ev&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;target&nbsp;=&nbsp;ev.target;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;row&nbsp;=&nbsp;target.parentElement;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(row.tagName&nbsp;==&nbsp;'TR')&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lineNo&nbsp;=&nbsp;row.querySelector(".line-no");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;lineNo.classList.toggle("breakpoint");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_BREAKPOINT_EVENT:cdp-till/plugin/html/js/sidepanel.js
+</p><blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>.line-no.breakpoint </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;background-color</b>: red;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;color</b>: white;<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_BREAKPOINT_EVENT:cdp-till/plugin/html/css/sidepanel.css
+</p>If we click anywhere on a line row, the line number becomes a white number on a red background.  Clicking again toggles it back.<br/>
+<h2>Obtain the Compiled Code
+</h2>
+We have already done this in the service worker as an experiment, so let's just move that over here.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+fetch("http://localhost:1399/till-code").then(resp&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resp.json().then(code&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;entry&nbsp;of&nbsp;code)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(entry.LineNo)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;breakLines[entry.LineNo]&nbsp;=&nbsp;entry;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(entry.Actions)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;a&nbsp;of&nbsp;entry.Actions)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(a.LineNo)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;breakLines[a.LineNo]&nbsp;=&nbsp;a;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;})<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_BREAK_LINES:cdp-till/plugin/html/js/sidepanel.js
+</p>Then inside the callback, we can analyze all of the entries and all of the actions and, for any that have line numbers, we can say "this is a valid line to break at".  Note that we don't do this for the <tt>Rows</tt> nested within the <tt>layout</tt>, but (for now at least) we are allowing a breakpoint on the <tt>layout</tt> itself.<br/>
+<br/>
+I have (somewhat capriciously) chosen to represent this using a map of the line number to the entry or action.  I think this will come in useful later, but for sure we need to know the line numbers where we can usefully break.<br/>
+<br/>
+The documentation has dark mutterings about things "possibly going away", but I think if it does, this whole script is re-evaluated, and I don't think that anything bad can happen.  If it does, we will return to that.  I think the warning is more about if you expect state to persist when the side panel is closed and then re-opened (we may find that with our breakpoints, for example).<br/>
+<h2>Validate the Chosen Line Number
+</h2>
+Once we have these line numbers, we can use that to see if the selected line number is in the map.  There are a number of ways of obtaining the selected line number but the "easiest" is just to pull it out of the leading <tt>td</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+tbody.addEventListener('click',&nbsp;ev&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;target&nbsp;=&nbsp;ev.target;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;row&nbsp;=&nbsp;target.parentElement;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(row.tagName&nbsp;==&nbsp;'TR')&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lineNo&nbsp;=&nbsp;row.querySelector(".line-no");&nbsp;//&nbsp;this&nbsp;is&nbsp;a&nbsp;td<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lineText&nbsp;=&nbsp;lineNo.innerText;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(breakLines[Number(lineText)])&nbsp;{<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;lineNo.classList.toggle("breakpoint");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_VALIDATE_BREAKS:cdp-till/plugin/html/js/sidepanel.js
+</p>Then, if there is an entry in <tt>breakLines</tt> for that number, we can go ahead and "set" the breakpoint, otherwise not.<br/>
+<h2>Conclusion
+</h2>
+We have successfully loaded both the source and compiled code into our plugin, and we have added all the appropriate UI and UX to set a breakpoint.<br/>
+<br/>
+Of course, what we haven't done is attempted to do anything <i>with</i> that information.<br/>

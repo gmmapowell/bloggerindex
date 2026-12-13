@@ -1,0 +1,137 @@
+While you were gone, I updated the sidepanel to have a toolbar and some tabs.<br/>
+<br/>
+This was all strictly visual.  The only controls I've added for now are <i>continue</i> and <i>step</i>. Let's implement those.<br/>
+<br/>
+The idea is that once we've hit a breakpoint and are in "debug mode", we can press <i>continue</i> and it will go again until it hits the next user breakpoint.  Alternatively, we can press "step" and it will only continue until it attempts to execute the next method or action (at the moment, we don't have action breakpoints set, but I'm going to add them after this episode).<br/>
+<br/>
+Most debuggers have a "pause" or "interrupt" button, but given that our program is idle most of the time, that doesn't seem worth it.<br/>
+<br/>
+Most of the code we are going to write is boring, vanilla JavaScript with just a couple of lines of interaction with the debugger that are little different to those we've already seen.<br/>
+<h2>SidePanel Code
+</h2>
+Starting with some true boilerplate, we now need to track whether or not we are in "debug" mode so that the buttons are only effective when they should be.  We also need to find the buttons in the sidepanel DOM.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;debugMode&nbsp;=&nbsp;false;<br/>
+<br/>
+<b>var</b>&nbsp;continueButton&nbsp;=&nbsp;document.querySelector(".tool-continue");<br/>
+<b>var</b>&nbsp;stepButton&nbsp;=&nbsp;document.querySelector(".tool-step");<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_CONTINUE_STEP:cdp-till/plugin/html/js/sidepanel.js
+</p>We need to update the UI every time the debugger becomes active or inactive:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;debuggerActive()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;debugMode&nbsp;=&nbsp;true;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;breakAt.classList.add("current-break");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;continueButton.classList.add("available");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stepButton.classList.add("available");<br/>
+}<br/>
+<br/>
+function&nbsp;debuggerInactive()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;debugMode&nbsp;=&nbsp;false;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;breakAt.classList.remove("current-break");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;continueButton.classList.remove("available");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stepButton.classList.remove("available");<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_CONTINUE_STEP:cdp-till/plugin/html/js/sidepanel.js
+</p>We need handlers for the <tt>continue</tt> and <tt>step</tt> buttons:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;continueExecution(ev)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(!debugMode)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;debuggerInactive();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;askContinue(false);<br/>
+}<br/>
+<br/>
+function&nbsp;stepExecution(ev)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(!debugMode)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;debuggerInactive();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;askContinue(true);<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_CONTINUE_STEP:cdp-till/plugin/html/js/sidepanel.js
+</p>These basically do the same thing, which is to call the <tt>askContinue</tt> method with a flag indicating whether or not the continuation should be in "step" mode.  <tt>askContinue</tt> turns around and passes the request on to the service worker thread, because that is the context in which we communicate with the debugger.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;askContinue(stepMode)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;chrome.runtime.sendMessage({&nbsp;action:&nbsp;"continue",&nbsp;stepMode:&nbsp;stepMode&nbsp;}).then(resp&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("response",&nbsp;resp);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_CONTINUE_STEP:cdp-till/plugin/html/js/sidepanel.js
+</p>Having written all the code, we need to wire it up.  At the end of the script, we bind the handlers to the buttons' click events:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+continueButton.addEventListener("click",&nbsp;continueExecution);<br/>
+stepButton.addEventListener("click",&nbsp;stepExecution);<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_CONTINUE_STEP:cdp-till/plugin/html/js/sidepanel.js
+</p>And we need to make sure that when we are notified that we have hit a breakpoint, we call the <tt>debuggerActive</tt> method:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"hitBreakpoint":&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;l&nbsp;=&nbsp;request.line;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;breakAt&nbsp;=&nbsp;sourceLines[l].children[1];<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;debuggerActive();<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_CONTINUE_STEP:cdp-till/plugin/html/js/sidepanel.js
+</p>(Note that a small refactoring happened here: the toggling of the style <tt>currentBreak</tt> has been moved into the active/inactive methods (above) and removed from <tt>hitBreakpoint</tt> here.)<br/>
+<h2>Service Worker Code
+</h2>
+Meanwhile, over in the <tt>service-worker.js</tt> file, we need to interact with the debugger.  We need to keep track of two things.  First, if we are in "step" mode or "run" mode, and then, when we are notified that we have hit a breakpoint, the "source" of that event so that we can respond later.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;stepMode&nbsp;=&nbsp;false;<br/>
+<b>var</b>&nbsp;breakpointSource;<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_CONTINUE_STEP:cdp-till/plugin/js/service-worker.js
+</p>When the user presses one of the buttons, the notification comes in through the <tt>onMessage</tt> listener.  We already have a case to deal with setting breakpoints, so we just need to add another case for continue, setting <tt>stepMode</tt> appropriately:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"continue":&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;stepMode&nbsp;=&nbsp;request.stepMode;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(breakpointSource,&nbsp;"Debugger.resume").then(resp&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("resume&nbsp;response",&nbsp;resp);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_CONTINUE_STEP:cdp-till/plugin/js/service-worker.js
+</p>And then the final change is to say that we enter debug mode when we hit a classified breakpoint OR when we are in step mode.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.evaluateOnCallFrame",&nbsp;{&nbsp;callFrameId:&nbsp;params.callFrames[0].callFrameId,&nbsp;expression:&nbsp;"this.lineNo"&nbsp;}).then(resp&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lineNo&nbsp;=&nbsp;resp.result.value;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("line&nbsp;#:",&nbsp;lineNo);<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(stepMode&nbsp;||&nbsp;breakpointLines[lineNo])&nbsp;{<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;breakpointSource&nbsp;=&nbsp;source;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.runtime.sendMessage({&nbsp;action:&nbsp;"hitBreakpoint",&nbsp;line:&nbsp;lineNo&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_CONTINUE_STEP:cdp-till/plugin/js/service-worker.js
+</p>And that's it.  We can press the continue and step buttons to see what happens.<br/>
+<h2>Conclusion
+</h2>
+Continuing was never going to be difficult because we had all the pieces: it was just a question of wiring them up.  Adding more runtime breakpoints, so that we can break at each of the actions, is even more repetitious, so I'm not even going to bother writing about it, just look at <tt>CDP_ACTION_BREAKPOINTS</tt> if you're interested.<br/>

@@ -1,0 +1,404 @@
+<br/>
+As Sherlock Holmes might have said, had he lived 100 years later and been a software engineer, "once you have eliminated all the solutions that you can't get to work, whatever is left, however hacky, difficult and cumbersome, must be the right solution."<br/>
+<br/>
+I think we have reached that point.<br/>
+<br/>
+The one real avenue I have left is what the Android docs describe as  <a href='https://developer.android.com/develop/connectivity/nfc/hce'>host-based card emulation</a>.  Just the name sends me running away in fear.  When I glanced through this section before, when I was just reviewing what the various technologies were, it seemed (particularly given its placement in the manual <i>after</i> "Advanced NFC") not something I was sure I would ever be willing to contemplate.<br/>
+<br/>
+With my newfound knowledge and experience of failure, everything in this section suddenly clicks with me.  They talk about APDUs (check), they talk about AIDs (check) and how they can be selected (check).  And then it struck me: if, as a phone, I want to talk to an NFC reader, I want to <b>be</b> a card.  Or at least emulate a card.  It's only really the "host-based" that is confusing, and even that is explained fairly well in the article - it is card emulation done in software rather than a special purpose "secure" chip.<br/>
+<br/>
+Not to say that it isn't hacky, difficult and cumbersome to go down this route.  For starters, it requires us to implement an Android <i>service</i>, which, while by no means impossible, creates some significant issues for "toy" applications in communicating with a main activity that can interact with the user.<br/>
+<br/>
+And we are going to need to build a lot of infrastructure before we can get anywhere.<br/>
+<br/>
+But at least we know what we're trying to accomplish and how.  Let's get started.<br/>
+<h2>Application Outline
+</h2>
+So here's the aiming point:  the first example application I came up with was to imagine a PoS device that offered to give you your receipt on your phone by NFC.  You tap your phone and the receipt is transferred and (temporarily) displayed.  OK, sounds plausible, if hard.<br/>
+<br/>
+Since it's going to take us quite a while to build that, what should we choose as out starting point?  Well, based off the HCE documentation and the Go code we have for APDU, I want to build an application that can just say "yes" when it receives the appropriate <tt>SELECT AID</tt> action .  I'll need to write a script on the Linux side for the <tt>apdu</tt> program that just sends that across and hopes for the best.<br/>
+<h2>Building a Basic Application
+</h2>
+So I'm back into Android Studio building another "Empty Views Activity" Application - the one that allows me to build in Java, rather than Kotlin.<br/>
+<br/>
+I've checked the thing that is generated in as <tt>ANDROID_HCE_GENERATED</tt>.<br/>
+<h2>Configuring the NFC HCE Service
+</h2>
+The first thing I want to do is create the Service activity as described in the documentation:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;com.example.android_hce;<br/>
+<br/>
+<b>import</b>&nbsp;android.app.Service;<br/>
+<b>import</b>&nbsp;android.content.Intent;<br/>
+<b>import</b>&nbsp;android.nfc.cardemulation.HostApduService;<br/>
+<b>import</b>&nbsp;android.os.Bundle;<br/>
+<b>import</b>&nbsp;android.os.IBinder;<br/>
+<b>import</b>&nbsp;android.util.Log;<br/>
+<br/>
+public&nbsp;class&nbsp;ReceiveReceiptService&nbsp;extends&nbsp;HostApduService&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;ReceiveReceiptService()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;byte[]&nbsp;processCommandApdu(byte[]&nbsp;apdu,&nbsp;Bundle&nbsp;extras)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Log.w("service",&nbsp;"processApdu");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;new&nbsp;byte[]&nbsp;{&nbsp;(byte)0x90,&nbsp;0x00&nbsp;};&nbsp;//&nbsp;APDU&nbsp;"OK"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;onDeactivated(int&nbsp;reason)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Log.w("service",&nbsp;"lost&nbsp;contact&nbsp;with&nbsp;card:&nbsp;"&nbsp;+&nbsp;reason);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+This is about as minimal as I can reasonably make it.  The APDU handler is expecting a response, so I'm passing back <tt>90 00</tt> which I believe is the correct way to phrase "OK".  It's possible that I need to also pass back a leading <tt>00</tt> to say I'm not sending any data back.<br/>
+<br/>
+And then I need to configure this service in the <tt>AndroidManifest.xml</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;?xml version="1.0" encoding="utf-8"?&gt;<br/>
+&lt;manifest xmlns:android="http://schemas.android.com/apk/res/android"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;xmlns:tools="http://schemas.android.com/tools"&gt;<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;uses-feature android:name="android.hardware.nfc.hce" /&gt;<br/>
+</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;application<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:allowBackup="true"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:dataExtractionRules="@xml/data_extraction_rules"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:fullBackupContent="@xml/backup_rules"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:icon="@mipmap/ic_launcher"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:label="@string/app_name"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:roundIcon="@mipmap/ic_launcher_round"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:supportsRtl="true"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:theme="@style/Theme.AndroidHCE"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tools:targetApi="31"&gt;<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;service<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:name=".ReceiveReceiptService"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:enabled="true"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:exported="true"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:permission="android.permission.BIND_NFC_SERVICE"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;intent-filter&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE"/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/intent-filter&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;meta-data<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:name="android.nfc.cardemulation.host_apdu_service"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:resource="@xml/apduservice"/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/service&gt;<br/>
+</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;activity<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:name=".MainActivity"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:exported="true"&gt;<br/>
+&lt;!--            &lt;intent-filter&gt;--&gt;<br/>
+&lt;!--                &lt;action android:name="android.intent.action.MAIN" /&gt;--&gt;<br/>
+&lt;!--                &lt;category android:name="android.intent.category.LAUNCHER" /&gt;--&gt;<br/>
+&lt;!--            &lt;/intent-filter&gt;--&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/activity&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;/application&gt;<br/>
+<br/>
+&lt;/manifest&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_HCE_SERVICE:android_hce/app/src/main/AndroidManifest.xml
+</p>Note the fact that we are "using" the "feature" <tt>nfc.hce</tt>.<br/>
+<br/>
+Because (for now at least) we only want this app to respond to contact with a suitable terminal, I have disabled the default <tt>LAUNCHER</tt> intent filter associated with the main activity.  I should probably rename that (and may do later) but for now, I'm just trying to get <i>something</i> working.  Other than that, all I have basically done here is to copy and paste the example code from the documentation into the generated manifest with some name changes.<br/>
+<br/>
+Which in turn requires me to create an XML file <tt>apduservice.xml</tt> specifying an ID.<br/>
+<h3>Choosing an AID
+</h3>
+Most of the file <tt>apduservice.xml</tt> is again copied from the documentation.  But it does require you to select a "unique" application id (AID) and you are supposed to register these to avoid conflict.  But it occurs to me that generally these days we avoid conflict through the use of DNS (as with Java package names and using email addresses as unique identifiers), so I will just take the bytes of my base DNS name and add an "app1" on the end, hence <tt>gmmapowell-app1</tt>.<br/>
+<br/>
+The value needs to be in hex, though, so I can convert that on the command line:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ echo -n "gmmapowell-app1" | od -t x1<br/>
+0000000 67 6d 6d 61 70 6f 77 65 6c 6c 2d 61 70 70 31<br/>
+</span>
+</blockquote>
+Sadly, it's not quite that simple and there are rules: specifically, according to  <a href='https://www.freecalypso.org/pub/GSM/ISO7816/ISO_7816-4_2005.pdf'>the ISO spec</a>, the first nibble of the aid needs to be 'F' for unregistered applications. So, given that I have one byte left (one of the rules it has to be no more than 16 bytes), I'll just tack an F1 (who doesn't like grand prix motor cars?) on the front.<br/>
+<br/>
+And thus complete the $apduservice.xml file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;android:description="@string/servicedesc"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;android:requireDeviceUnlock="false"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;aid-group android:description="@string/aiddescription" android:category="other"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;aid-filter android:name="F1676D6D61706F77656C6C2D61707031"/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;/aid-group&gt;<br/>
+&lt;/host-apdu-service&gt;<br/>
+</span>
+</blockquote>
+<h3>Building from Android Studio
+</h3>
+I am slowly starting to get to grips with "the new" Android Studio (the last one I used, several years ago, was based on Eclipse, where the new one is based on IDEA and defaults to dark mode).  I think I've managed to turn the annoying spellcheck feature off (File&gt;Settings&gt;Inspections) although I think I may have turned a lot more things off besides.  And I have figured out how to build and run directly from Android Studio: there's a little picture of a bug towards the top of the screen.  Click that, and magical things happen.<br/>
+<br/>
+The application now builds and loads onto the device.  Because I disabled the <tt>LAUNCHER</tt> intent filter, nothing much <b>appears</b> to happen, but hopefully it is running in the background (yes, I know I could check).<br/>
+<h2>Sending a Notification
+</h2>
+Now I've got to the point where I believe that the application is corectly configured and should be invoked when the appropriate APDU commands are invoked.  But there are two ways I can go from here: try it and see if I can tell that it's working; or add code to alert the user that it has been contacted.  I think the latter is sufficiently easy that I'll give it a go.  Admittedly, I've added logging statements to the service, but I really don't have any great faith that they will come out after the last app produced nothing even when it was clearly running.<br/>
+<br/>
+I was thinking that I could simply send out an intent from my service and that would launch <tt>MainActivity</tt>.  Sadly, this is no longer the case.  Since Android 10 (OK, it's a <i>long</i> while since I last did Android development) it has apparently been the case that instead you need to show a notification and get the user to click on the notification before an activity is launched.<br/>
+<br/>
+In itself, this doesn't worry me unduly.  Except, looking at it, even putting a notification up seems a lot harder these days.  Oh, well, let's get started.<br/>
+<br/>
+I'm working from  <a href='https://developer.android.com/develop/ui/views/notifications/time-sensitive'>this Android documentation</a> which appears to describe exactly what I want to do, except it wants to do it in Kotlin :-(  I'm starting to feel like a dinosaur.  Except I don't see the point of learning Kotlin: if I have to learn everything all over again, why not JavaScript, Go or Rust?<br/>
+<h3>Preparing to Send Notifications
+</h3>
+So it seems the first thing we need to do is to configure our application to say that we want to send notifications.  Even this is a multi-step process.<br/>
+<br/>
+First up, we need to register that this is a permission we want in the manifest:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;?xml version="1.0" encoding="utf-8"?&gt;<br/>
+&lt;manifest xmlns:android="http://schemas.android.com/apk/res/android"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;xmlns:tools="http://schemas.android.com/tools"&gt;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;uses-feature android:name="android.hardware.nfc.hce" /&gt;<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;uses-permission android:name="android.permission.POST_NOTIFICATIONS"/&gt;<br/>
+</span><br/>
+</span>
+</blockquote>
+Then we need to give the application a <tt>name</tt> so that we can implement an <tt>Application</tt> subclass that has some setup code in it.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;application<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:allowBackup="true"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:dataExtractionRules="@xml/data_extraction_rules"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:fullBackupContent="@xml/backup_rules"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:icon="@mipmap/ic_launcher"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:label="@string/app_name"<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:name=".ReceiptApplication"<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:roundIcon="@mipmap/ic_launcher_round"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:supportsRtl="true"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:theme="@style/Theme.AndroidHCE"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tools:targetApi="31"&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_HCE_NOTIFICATIONS:android_hce/app/src/main/AndroidManifest.xml
+</p>This enables us to implement the <tt>Application</tt> subclass:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;com.example.android_hce;<br/>
+<br/>
+<b>import</b>&nbsp;android.app.Application;<br/>
+<b>import</b>&nbsp;android.app.NotificationChannel;<br/>
+<b>import</b>&nbsp;android.app.NotificationManager;<br/>
+<b>import</b>&nbsp;android.content.Context;<br/>
+<br/>
+public&nbsp;class&nbsp;ReceiptApplication&nbsp;extends&nbsp;Application&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;static&nbsp;String&nbsp;CHANNEL_ID&nbsp;=&nbsp;"gmmapowell.com:receipts/notifications";<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;onCreate()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;super.onCreate();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NotificationChannel&nbsp;channel&nbsp;=&nbsp;new&nbsp;NotificationChannel(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CHANNEL_ID,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Notifications&nbsp;<b>for</b>&nbsp;Receipts",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NotificationManager.IMPORTANCE_HIGH<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NotificationManager&nbsp;notificationManager&nbsp;=&nbsp;(NotificationManager)&nbsp;getSystemService(Context.NOTIFICATION_SERVICE);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;notificationManager.createNotificationChannel(channel);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_HCE_NOTIFICATIONS:android_hce/app/src/main/java/com/example/android_hce/ReceiptApplication.java
+</p>Since I basically just copied this out of the  <a href='https://developer.android.com/develop/ui/views/notifications/time-sensitive'>Android documentation</a>, I can't honestly say I understand what it does, except that it is preparing the way for a "notification channel" - some way in which our service can pin a notification up on the title bar.  I do understand that the <tt>CHANNEL_ID</tt> is expected to be unique so that when we use the same name later, it finds the right notification channel.<br/>
+<br/>
+But this is not enough.  We need to have the user explicitly give us the permission to send notifications, so come back <tt>MainActivity</tt>; all is forgiven.  We need to add a button to this which the user can click to set off the process for asking for permissions.<br/>
+<br/>
+We need to uncomment the <tt>intent-filter</tt> from AndroidManifest.xml:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;activity<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:name=".MainActivity"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;android:exported="true"&gt;<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;intent-filter&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;action android:name="android.intent.action.MAIN" /&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;category android:name="android.intent.category.LAUNCHER" /&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/intent-filter&gt;<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/activity&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_HCE_NOTIFICATIONS:android_hce/app/src/main/AndroidManifest.xml
+</p>And then add so much code to it that I might as well just show the whole thing as if it's from scratch:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;com.example.android_hce;<br/>
+<br/>
+<b>import</b>&nbsp;android.os.Build;<br/>
+<b>import</b>&nbsp;android.os.Bundle;<br/>
+<b>import</b>&nbsp;android.util.Log;<br/>
+<b>import</b>&nbsp;android.view.View;<br/>
+<b>import</b>&nbsp;android.widget.Button;<br/>
+<b>import</b>&nbsp;android.Manifest;<br/>
+<br/>
+<b>import</b>&nbsp;androidx.activity.EdgeToEdge;<br/>
+<b>import</b>&nbsp;androidx.activity.result.ActivityResultLauncher;<br/>
+<b>import</b>&nbsp;androidx.activity.result.contract.ActivityResultContracts.RequestPermission;<br/>
+<b>import</b>&nbsp;androidx.appcompat.app.AppCompatActivity;<br/>
+<b>import</b>&nbsp;androidx.core.graphics.Insets;<br/>
+<b>import</b>&nbsp;androidx.core.view.ViewCompat;<br/>
+<b>import</b>&nbsp;androidx.core.view.WindowInsetsCompat;<br/>
+<br/>
+public&nbsp;class&nbsp;MainActivity&nbsp;extends&nbsp;AppCompatActivity&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;boolean&nbsp;hasNotificationPermission;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;protected&nbsp;void&nbsp;onCreate(Bundle&nbsp;savedInstanceState)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;super.onCreate(savedInstanceState);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;EdgeToEdge.enable(this);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;setContentView(R.layout.activity_main);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main),&nbsp;(v,&nbsp;insets)&nbsp;-&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Insets&nbsp;systemBars&nbsp;=&nbsp;insets.getInsets(WindowInsetsCompat.Type.systemBars());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;v.setPadding(systemBars.left,&nbsp;systemBars.top,&nbsp;systemBars.right,&nbsp;systemBars.bottom);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;insets;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Button&nbsp;rp&nbsp;=&nbsp;findViewById(R.id.request_permission);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rp.setOnClickListener(new&nbsp;HandlePermissions());<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Register&nbsp;the&nbsp;permissions&nbsp;callback,&nbsp;which&nbsp;handles&nbsp;the&nbsp;user's&nbsp;response&nbsp;to&nbsp;the<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;system&nbsp;permissions&nbsp;dialog.&nbsp;Save&nbsp;the&nbsp;<b>return</b>&nbsp;value,&nbsp;an&nbsp;instance&nbsp;of<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;ActivityResultLauncher,&nbsp;as&nbsp;an&nbsp;instance&nbsp;variable.<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;ActivityResultLauncher&lt;String&gt;&nbsp;requestPermissionLauncher&nbsp;=<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;registerForActivityResult(new&nbsp;RequestPermission(),&nbsp;isGranted&nbsp;-&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(isGranted)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Permission&nbsp;is&nbsp;granted.&nbsp;Continue&nbsp;the&nbsp;action&nbsp;or&nbsp;workflow&nbsp;in&nbsp;your<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;app.<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Log.w("perms",&nbsp;"Permission&nbsp;Granted");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasNotificationPermission&nbsp;=&nbsp;true;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Explain&nbsp;to&nbsp;the&nbsp;user&nbsp;that&nbsp;the&nbsp;feature&nbsp;is&nbsp;unavailable&nbsp;because&nbsp;the<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;feature&nbsp;requires&nbsp;a&nbsp;permission&nbsp;that&nbsp;the&nbsp;user&nbsp;has&nbsp;denied.&nbsp;At&nbsp;the<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;same&nbsp;time,&nbsp;respect&nbsp;the&nbsp;user's&nbsp;decision.&nbsp;Don't&nbsp;link&nbsp;to&nbsp;system<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;settings&nbsp;in&nbsp;an&nbsp;effort&nbsp;to&nbsp;convince&nbsp;the&nbsp;user&nbsp;to&nbsp;change&nbsp;their<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;decision.<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Log.w("perms",&nbsp;"Permission&nbsp;Denied");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;class&nbsp;HandlePermissions&nbsp;implements&nbsp;View.OnClickListener&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;void&nbsp;onClick(View&nbsp;view)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(!hasNotificationPermission)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(Build.VERSION.SDK_INT&nbsp;&gt;=&nbsp;Build.VERSION_CODES.TIRAMISU)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_HCE_NOTIFICATIONS:android_hce/app/src/main/java/com/example/android_hce/MainActivity.java
+</p>Again, I hesitate to describe code I have just basically cut and pasted from the documentation (with a bit of converting Kotlin to Java),  But, in brief, in the (existing) <tt>onCreate</tt> method, we add a call to add a click handler to a button we have added to the layout.  This is implemented by the <tt>HandlePermissions</tt> nested class, which first checks if we have the permission (the use of a class-level variable seems dubious to me, but I copy what I see, and given that the whole code wasn't shown, there could be an implication of setting this in <tt>onCreate</tt>) and then if we need to ask for the permission, invokes a "permission launcher" which appears to be some kind of helper that does all the workflow of requesting permissions.<br/>
+<br/>
+And I'll leave it at that.<br/>
+<br/>
+So now we can run the application, push the button and enable the permissions.<br/>
+<h3>Sending the Notification
+</h3>
+Now we need to wire up the service to create and deliver a notification.  This obviously needs to happen in the code that processes the command APDU:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;byte[]&nbsp;processCommandApdu(byte[]&nbsp;apdu,&nbsp;Bundle&nbsp;extras)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Log.w("service",&nbsp;"processApdu");<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;showNotification();<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;new&nbsp;byte[]&nbsp;{&nbsp;(byte)0x90,&nbsp;0x00&nbsp;};&nbsp;//&nbsp;APDU&nbsp;"OK"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_HCE_NOTIFY_AID:android_hce/app/src/main/java/com/example/android_hce/ReceiveReceiptService.java
+</p>And we can easily implement this method by copying and translating the example from the Android Documentation:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;void&nbsp;showNotification()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;int&nbsp;notificationId&nbsp;=&nbsp;99;&nbsp;//&nbsp;is&nbsp;this&nbsp;more&nbsp;a&nbsp;constant&nbsp;or&nbsp;more&nbsp;a&nbsp;per&nbsp;request&nbsp;ID?<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NotificationManager&nbsp;notificationManager&nbsp;=&nbsp;(NotificationManager)&nbsp;getSystemService(Context.NOTIFICATION_SERVICE);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NotificationCompat.Builder&nbsp;notificationBuilder&nbsp;=<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;new&nbsp;NotificationCompat.Builder(this,&nbsp;ReceiptApplication.CHANNEL_ID)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.setSmallIcon(R.drawable.credit_card)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.setContentTitle("NFC")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.setContentText("NFC&nbsp;Contact&nbsp;Made")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.setPriority(NotificationCompat.PRIORITY_HIGH)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.setCategory(NotificationCompat.CATEGORY_STATUS);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;notificationManager.notify(notificationId,&nbsp;notificationBuilder.build());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_HCE_NOTIFY_AID:android_hce/app/src/main/java/com/example/android_hce/ReceiveReceiptService.java
+</p>So now, when we receive a request from the NFC reader, it should automatically invoke this code which should pop up a notification.<br/>
+<br/>
+As this starts up, I see some message about permissions and NFC but I couldn't capture it to show here, but I am going to add the relevant permission into the AndroidManifest, as I suspect the message was to tell me nothing would work without it.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;?xml version="1.0" encoding="utf-8"?&gt;<br/>
+&lt;manifest xmlns:android="http://schemas.android.com/apk/res/android"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;xmlns:tools="http://schemas.android.com/tools"&gt;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;uses-feature android:name="android.hardware.nfc.hce" /&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;uses-permission android:name="android.permission.POST_NOTIFICATIONS"/&gt;<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;uses-permission android:name="android.permission.NFC"/&gt;<br/>
+</span><br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ANDROID_HCE_NOTIFY_AID:android_hce/app/src/main/AndroidManifest.xml
+</p><h2>Invoking this from the Reader
+</h2>
+We should be able to just do a "SELECT &lt;AID&gt;" from the <tt>apdu</tt> command and everything should work.  Let's create a script with that in, which I will call <tt>launchReceipt.apdu</tt><br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+00 A4 04 00 10 F1 67 6d 6d 61 70 6f 77 65 6c 6c 2d 61 70 70 31 00<br/>
+</span>
+</blockquote>
+I would like to put this on separate lines so that it is clear what is going on, but the current Go code I have stolen does not support that, and by the time I've finished fixing it so that it does, I will be writing a complete application that won't be reading input from a script anyway.  But for clarity, this amounts to:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+# The bytes for the APDU "SELECT AID" command<br/>
+00 A4 04 00<br/>
+<br/>
+<br/>
+# The length of my AID: 16 bytes (10 hex)<br/>
+10<br/>
+<br/>
+<br/>
+#F1gmmapowell-app1<br/>
+F1 67 6d 6d 61 70 6f 77 65 6c 6c 2d 61 70 70 31 # My AID,<br/>
+<br/>
+<br/>
+# We don't expect a response<br/>
+00<br/>
+</span>
+</blockquote>
+Now let's run APDU.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&gt;&gt; 00 A4 04 00 10 F1676D6D61706F77656C6C2D61707031 00<br/>
+&lt;&lt; 9000<br/>
+</span>
+</blockquote>
+And, wow.  Just like that it all works and the notification is up on my screen, credit card icon and all.<br/>
+<br/>
+I may be speaking too soon, but I feel that "the hard bit" is over, and from here it's just a simple matter of programming(TM).<br/>
+<h2>Conclusion
+</h2>
+Having been initially deterred from even looking into "HCE mode" because it seemed to scary and gnarly, it turns out to be just what I need and not <i>too</i> hard.<br/>
+<br/>
+With this as a foundation, we can start to build both sides of our receipt app.  I really feel that all of the "hard work" of discovery is over and we can start writing code in earnest.<br/>

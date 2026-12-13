@@ -1,0 +1,211 @@
+If you're reading this, I'm going to assume that you know what a web app is.  You've probably written one or more.  If you don't, think amazon.com.<br/>
+<br/>
+If you're alive in the 21st century, you have to know what a mobile phone app is.  You may well have written - or considered writing - one of those too.<br/>
+<br/>
+If you have, in fact, written both web apps and mobile phone apps, you may have asked, "can I just do this once?" - particularly if you have written mobile phone apps for multiple platforms.<br/>
+<br/>
+The answer is yes.<br/>
+<br/>
+The technology is continually changing, but all of it essentially depends on you writing a completely client-side app - that is, you need to write your application almost entirely in JavaScript, and just communicate with the server to load data using APIs - "AJAX" as they often still confusingly call it.<br/>
+<br/>
+The latest iteration of the technology is to say "just write a client-side web app that works when connected to your server, and then <i>progressively</i> add features to enrich it".<br/>
+<br/>
+Whence <i>progressive web app</i>.<br/>
+<h2>What's the minimum I can do?
+</h2>
+Technically, the minimum you can do is to create a web app.  In keeping with tradition, we could serve up hello world from helloworld.html.  It's not my job to write HTTP servers for you, so I'm going to assume you either have one you like or can easily obtain node.js or python's SimpleHTTPServer.  If you can't, you probably want to stop reading about now.<br/>
+<br/>
+However, for my money, this doesn't actually qualify as a progressive web app because the amount of progress it has made is about zero.  So the minimum I would consider is a web app with a manifest.<br/>
+<h2>Adding a manifest
+</h2>
+Any number of programming languages have had "manifests" for as long as I can remember.  The idea comes from a "shipping manifest" (you know, one of those labels on the boxes FedEx drop off at your house): basically, it tells you what's in the box and where to go look for it.<br/>
+<br/>
+I have to say, they always seem like a bit of a hack to me.  If these things need to be known, why are they not required somewhere in the code?  Anyway, progressive web apps require a manifest, the manifest must be a JSON document your server can serve, and your HTML page needs to tell the browser that it's there.  In doing so, it notifies the browser that your web app is not just a web app, but a progressive web app and that it should trawl through it until it finds the things it needs.<br/>
+<br/>
+You might think (well, anyway, I might think) that if this thing is JSON, the minimum it could be is an empty object, so:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+{<br/>
+}<br/>
+</span>
+</blockquote>
+In order to include this in your application, you need to add a <tt>link</tt> tag in the <tt>&lt;head&gt;</tt> section of your <tt>index.html</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&lt;link&nbsp;
+rel='manifest'&nbsp;
+href='/json/manifest.json'&gt;<br/>
+</span>
+</blockquote>
+Now we can load the website using our trusty friend, python's <tt>SimpleHTTPServer</tt> (or otherwise):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+cd&nbsp;
+pwa/html<br/>
+python&nbsp;
+-m&nbsp;
+SimpleHTTPServer<br/>
+</span>
+</blockquote>
+And then the website should be visible on <tt>http://localhost:8000/</tt>.<br/>
+<br/>
+So far, so good.  You can check this out from github as &nbsp;<a href='https://github.com/gmmapowell/ignorance-may-be-strength/releases/tag/PWA_MINIMAL_ERRORS'>PWA_MINIMAL_ERRORS</a>.<br/>
+<h1>Uh, it doesn't look any different
+</h1>
+Well, no.<br/>
+<br/>
+That is what the "progressive" bit is all about.  It starts off as a completely generic website and then when you have reached a certain threshold of adding stuff, you can start doing fancy things such as working offline, adding it to the homepage and sending notifications.<br/>
+<br/>
+But we can check up on our work, though.  Assuming you are using Google Chrome, open up the developer tools and go to <tt>Application</tt>.  The top thing there, which you have probably normally ignored on your way to <tt>Cookies</tt> is a tab called <tt>Manifest</tt>.  Click on that.   You'll see a number of things there.<br/>
+<br/>
+<img border='0' src='https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEi0kUB9RSFvWbcMJVfFnatVt_IE760_xD4-tEY7SPS5CzUimRiLuuz3LAXX3mlN-Bq98-QkqJMCH-HH842L22PAw1vY27LlTCuVgD8kviUrBouzlZg6os39SDC4GWGYf5eSsHuHulEYeTc/s716/manifest.png' /><br/>
+<br/>
+First off, there is a link to the source: always useful to check that it has downloaded the most recent version of your manifest (which can be a problem as discussed later).  After that come a list of errors that Chrome helpfully describes as "instabilities".  We're going to fix those before we do anything else.<br/>
+<h1>Naming It
+</h1>
+The second message here complains that there is no "name" or "short name".  Drawing on &nbsp;<a href='https://developer.mozilla.org/en-US/docs/Web/Manifest'>Mozilla's Documentation</a> <br/>
+<br/>
+Note that for reasons best known to themselves, manifest JSON files separate words with underscores.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+{<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+"name":&nbsp;
+"First&nbsp;
+Ignorant&nbsp;
+PWA",<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+"short_name":&nbsp;
+"PWA1"<br/>
+}<br/>
+</span>
+</blockquote>
+We can reload and the error now goes away.  Scrolling down, we can now see that these fields have been added to the <tt>Identity</tt> section of the manifest information.<br/>
+<br/>
+<img border='0' src='https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEiqtnsHzQW8vF20RvpFKcHEUVkTO8uB-HlJUjv2xoX4-vLsalOBGWSKEH6foMqtDHeBuXourG6Sb6cpGgoUAN5Wzn3QbhL-f9S5p29AbvuByqIsUmdlxQ96q1zBzX6q8mS8_4qBj1loBJ4/s0/identity.png' /><br/>
+<h1>Where to Start?
+</h1>
+Going back to the first error, most websites "know" that the home page of the website is called something like <tt>index.html</tt>.  This is just a convention, of course, and you can configure a web server to point to any page on your website.  Much the same convention applies with progressive web apps, but Chrome considers it an error to take advantage of the convention and instead wants it to be made explicit, hency the warning.  By adding a <tt>start_url</tt> field to the manifest, we can identify that <tt>index.html</tt> is where we want the application to start when it is restarted locally rather than downloaded.<br/>
+<h1>What Can I Show You?
+</h1>
+The <tt>display</tt> field says how the application wants to present itself.  If you are thinking of a PWA as a webpage that just has some fancy features, you will want to go with the simplest level <tt>standalone</tt>.  But PWAs also offer the opportunity to try and become full-fledged apps on your phone or tablet.  In that case, there are additional levels of control, each providing less browser UI and depending on you to do all the work until you reach the <tt>fullscreen</tt> level of control - where your app takes up the whole screen.<br/>
+<br/>
+According to the Mozilla docs, there is also a <tt>browser</tt> option that it claims is the default.  Chrome says this is an error.  I am going to the reality that Chrome provides rather than "the way it should be".  Your mileage may vary.<br/>
+<br/>
+We, of course, are going to go for <tt>standalone</tt>, since we're not doing anything fancy at all.<br/>
+<h1>Icons
+</h1>
+Icons are the bane of my life.  Mainly because I'm not at all artistic.  But also because there are all sorts of arcane rules about what is and is not allowed - sizes, formats, etc - all of which vary between platforms.<br/>
+<br/>
+For this project, I used an &nbsp;<a href='https://favicon.io/favicon-generator/'>online icon generator</a>to generate a package of icons.  As it happens, it also generates a minimal manifest which would not be an unreasonable place to start.  But instead, I just used the icons and copied and edited the relevant sections of the manifest into my manifest.<br/>
+<br/>
+That completes a minimal manifest.  This is tagged &nbsp;<a href='https://github.com/gmmapowell/ignorance-may-be-strength/releases/tag/PWA_MINIMAL_MANIFEST'>PWA_MINIMAL_MANIFEST</a>.<br/>
+<h1>May I Be of Service?
+</h1>
+The final thing that Chrome complains about is the absence of a <i>service worker</i>.  What is one of these?  Well, it is the thing that is key to making a web app <i>progressive</i>, and it's really what we've been building up to.<br/>
+<br/>
+Web applications, like other UI applications, have a "main thread" or "UI thread" that is responsible for dealing with user interactions and handling display.  If you have done any amount of JavaScript (or other UI development), you will know that it is important to keep things simple and short on the main flow in order to keep response snappy.  If you have done quite a bit of JavaScript, you will know that because there is only one thread, it can be difficult.<br/>
+<br/>
+Workers solve this problem by offering other execution environments in which it is possible to do work that does not interfere with the main flow.  And it really is separate and does not interfere: nothing is shared between these two environments except for a message passing mechanism.  In a sense, they are like iframes without any visual component.<br/>
+<br/>
+In order to handle all the things that Progressive Web Apps need to handle without interfering with the main application rendering cycle, it is necessary for them to have at least one service worker and to identify this in the manifest.<br/>
+<br/>
+Oddly, the service worker is not declared in the manifest but rather must be created from main thread JavaScript code.  (To be honest, there is nothing odd about this at all.  It used to be declared in the manifest, but the declaration became inadequate to cover all the registration cases so has been deprecated.)<br/>
+<br/>
+So at this point we need to create two JavaScript files, which I'm calling <tt>start.js</tt> and <tt>service-worker.js</tt>.  Note, however, that <i>only</i> the <tt>start.js</tt> finds its way into a <tt>script</tt> tag in <tt>index.html</tt>.  This is because <tt>service_worker.js</tt> is not loaded into the main body of the page but into a background "page".<br/>
+<br/>
+Starting with the service worker (because it's simpler for now), all we want to do to begin with is identify that we have in fact been loaded.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+console.log("hello&nbsp;
+from&nbsp;
+the&nbsp;
+service&nbsp;
+worker");<br/>
+</span>
+</blockquote>
+All the hard work (for now) is getting that to load.<br/>
+<h2>Loading the service worker
+</h2>
+First off, not all browsers support service workers (really?  You know this is 2020?).  Well, possibly they all do now, but you can't be sure, so first test that the functionality we are going to use - the <tt>serviceWorker</tt> property of <tt>navigator</tt> - has been defined.  If it has, then add a callback when the document is loaded to try and load the service worker.  Note that while it's not <i>strictly</i> necessary to wait until the whole page is loaded, it makes sense because you will probably want to have things happen and you don't want the page to not have loaded the elements that you need.  You may also want to add other setup and configuration to this callback <i>before</i> you register, just to make sure that everything happens in the right order.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+if&nbsp;
+('serviceWorker'&nbsp;
+in&nbsp;
+navigator)&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+window.addEventListener('load',&nbsp;
+()&nbsp;
+=&gt;&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+...<br/>
+&nbsp;
+&nbsp;
+});<br/>
+}<br/>
+</span>
+</blockquote>
+The final thing we need to do in there is call the <tt>register</tt> method on the <tt>serviceWorker</tt> property of the <tt>navigator</tt>.  This needs the path to the JavaScript file to use (<tt>service-worker.js</tt>) and returns a <tt>Promise</tt> than will contain the registration if successful - or an error if not.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+navigator.serviceWorker.register('/js/service-worker.js')<br/>
+&nbsp;
+&nbsp;
+.then((registration)&nbsp;
+=&gt;&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+console.log("have&nbsp;
+registered&nbsp;
+service&nbsp;
+worker",&nbsp;
+registration);<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+registration.update().catch(ex&nbsp;
+=&gt;&nbsp;
+console.log(ex.message));<br/>
+&nbsp;
+&nbsp;
+}).catch(ex&nbsp;
+=&gt;&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+console.log("failed&nbsp;
+to&nbsp;
+register&nbsp;
+service&nbsp;
+worker",&nbsp;
+ex.message);<br/>
+});<br/>
+</span>
+</blockquote>
+While not exactly <i>idempotent</i>, the <tt>register</tt> method can be called regardless of whether there is already a service worker installed.  This may seem bizarre, but remember that PWAs can be stored locally and thus can be rerun in different scenarios.  Anyway, go ahead and call it and it will do the right thing.<br/>
+<br/>
+But what it doesn't generally do is to check whether the JavaScript is up to date.  It will generally look at the local cache and accept whatever version is there.  This is absolutely fine if you are not connected to the internet (offline working is the first benefit of using a PWA) and is OK if you are a casual user of an application.  But it is not at all good if you are actively developing.  To bypass the cache, the returned <tt>registration</tt> has an <tt>update</tt> method that says "if you can, go and check if there is a more up-to-date version out there".<br/>
+<br/>
+If all goes well, you should now see messages come out in your console.<br/>
+<br/>
+<img border='0' src='https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEiVKjjvhu0cRNy40zhB_zI5uXSurEL8xx088efEbvh2szcZw7INkJygAHnCh9kN9AHHOJORvv7i7K_2rxR4Mdqm8TO264NRNvNyD1eKU2M-EcZleGpOc6n8eZyR6-ZZ1sMPOYjKQV6RBKA/s409/serviceworker.png' /><br/>
+<br/>
+This is all available as &nbsp;<a href='https://github.com/gmmapowell/ignorance-may-be-strength/releases/tag/PWA_MINIMAL_WORKER'>PWA_MINIMAL_WORKER</a>.<br/>
+<h1>Conclusion
+</h1>
+That is pretty much as minimal as you can make a Progressive Web App.  Obviously, I have no intention of stopping there, so read some of the other posts in this thread.<br/>

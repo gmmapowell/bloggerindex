@@ -1,0 +1,165 @@
+<br/>
+The whole reason I started going down this path was because last year when I was submitting accounts, it asked me if I had prepared accounts in <tt>iXBRL</tt> format.  I hadn't of course (I hadn't "prepared" accounts as such at all), but it was enough to put me in research mode and "ah, yes, GnuCash, iXBRL, all sounds reasonable ... maybe if I have some time next year".<br/>
+<br/>
+So here we are.  As I google these things, I find a lot of things are deprecated and I should use something else instead.  Anyway, I ended up  <a href='https://github.com/cybermaggedon/ixbrl-reporter'>here</a> and started following the instructions.<br/>
+<h2>Installing
+</h2>
+So this is a python project - not my favourite, it has to be said - but I'm only using it, not trying to debug it.  Let's see what happens.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ pip3 install git+https://github.com/cybermaggedon/ixbrl-reporter<br/>
+Defaulting to user installation because normal site-packages is not writeable<br/>
+Collecting git+https://github.com/cybermaggedon/ixbrl-reporter<br/>
+&nbsp;&nbsp;Cloning https://github.com/cybermaggedon/ixbrl-reporter to /private/var/folders/sh/l33<i>974n42dd168fg2dvmp600000gn/T/pip-req-build-xz6jyy</i>o<br/>
+&nbsp;&nbsp;Running command git clone -q https://github.com/cybermaggedon/ixbrl-reporter /private/var/folders/sh/l33<i>974n42dd168fg2dvmp600000gn/T/pip-req-build-xz6jyy</i>o<br/>
+&nbsp;&nbsp;Resolved https://github.com/cybermaggedon/ixbrl-reporter to commit 0751f8b8dcba2765866350c3b4a95e29f7a8aae9<br/>
+Collecting requests<br/>
+&nbsp;&nbsp;Downloading requests-2.32.3-py3-none-any.whl (64 kB)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;████████████████████████████████| 64 kB 2.9 MB/s <br/>
+Collecting lxml<br/>
+&nbsp;&nbsp;Downloading lxml-5.4.0-cp39-cp39-macosx<i>10</i>9<i>x86</i>64.whl (4.4 MB)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;████████████████████████████████| 4.4 MB 6.7 MB/s <br/>
+Collecting piecash<br/>
+&nbsp;&nbsp;Downloading piecash-1.2.1.tar.gz (769 kB)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;████████████████████████████████| 769 kB 7.4 MB/s <br/>
+Collecting PyYAML<br/>
+&nbsp;&nbsp;Downloading PyYAML-6.0.2-cp39-cp39-macosx<i>10</i>9<i>x86</i>64.whl (184 kB)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;████████████████████████████████| 184 kB 8.7 MB/s <br/>
+Collecting SQLAlchemy&lt;1.5,&gt;=1.0<br/>
+&nbsp;&nbsp;Downloading SQLAlchemy-1.4.54-cp39-cp39-macosx<i>12</i>0<i>x86</i>64.whl (1.6 MB)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;████████████████████████████████| 1.6 MB 8.9 MB/s <br/>
+Collecting SQLAlchemy-Utils!=0.36.8<br/>
+&nbsp;&nbsp;Downloading SQLAlchemy_Utils-0.41.2-py3-none-any.whl (93 kB)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;████████████████████████████████| 93 kB 3.2 MB/s <br/>
+Collecting pytz<br/>
+&nbsp;&nbsp;Downloading pytz-2025.2-py2.py3-none-any.whl (509 kB)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;████████████████████████████████| 509 kB 8.7 MB/s <br/>
+Collecting tzlocal<br/>
+&nbsp;&nbsp;Downloading tzlocal-5.3.1-py3-none-any.whl (18 kB)<br/>
+Collecting click<br/>
+&nbsp;&nbsp;Downloading click-8.1.8-py3-none-any.whl (98 kB)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;████████████████████████████████| 98 kB 7.0 MB/s <br/>
+Collecting greenlet!=0.4.17<br/>
+&nbsp;&nbsp;Downloading greenlet-3.2.1-cp39-cp39-macosx<i>11</i>0_universal2.whl (266 kB)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;████████████████████████████████| 266 kB 7.4 MB/s <br/>
+Collecting charset-normalizer&lt;4,&gt;=2<br/>
+&nbsp;&nbsp;Downloading charset<i>normalizer-3.4.1-cp39-cp39-macosx</i>10<i>9</i>universal2.whl (197 kB)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;████████████████████████████████| 197 kB 7.7 MB/s <br/>
+Collecting certifi&gt;=2017.4.17<br/>
+&nbsp;&nbsp;Downloading certifi-2025.4.26-py3-none-any.whl (159 kB)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;████████████████████████████████| 159 kB 7.5 MB/s <br/>
+Collecting urllib3&lt;3,&gt;=1.21.1<br/>
+&nbsp;&nbsp;Downloading urllib3-2.4.0-py3-none-any.whl (128 kB)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;████████████████████████████████| 128 kB 8.3 MB/s <br/>
+Collecting idna&lt;4,&gt;=2.5<br/>
+&nbsp;&nbsp;Downloading idna-3.10-py3-none-any.whl (70 kB)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;████████████████████████████████| 70 kB 7.2 MB/s <br/>
+Building wheels for collected packages: ixbrl-reporter, piecash<br/>
+&nbsp;&nbsp;Building wheel for ixbrl-reporter (setup.py) ... done<br/>
+&nbsp;&nbsp;Created wheel for ixbrl-reporter: filename=ixbrl_reporter-1.1.2-py3-none-any.whl size=57431 sha256=104e9d08018ffde594cb2d2ebb936c0fd85cd496a3ae36892dcfa51d360f52c7<br/>
+&nbsp;&nbsp;Stored in directory: /private/var/folders/sh/l33_974n42dd168fg2dvmp600000gn/T/pip-ephem-wheel-cache-bym6oal8/wheels/87/10/24/2a312b06e54c26399ccbf71aa489be34f43f3f765f12e5c4ad<br/>
+&nbsp;&nbsp;Building wheel for piecash (setup.py) ... done<br/>
+&nbsp;&nbsp;Created wheel for piecash: filename=piecash-1.2.1-py3-none-any.whl size=64622 sha256=fd57e4966f05c66c2583990ea6102512bcef9100d64d54ba95460f1ab06ba189<br/>
+&nbsp;&nbsp;Stored in directory: /Users/gareth/Library/Caches/pip/wheels/a0/a2/06/33a71b4c4007e99f46b4e375da1ae745383c8c8495b701a392<br/>
+Successfully built ixbrl-reporter piecash<br/>
+Installing collected packages: greenlet, SQLAlchemy, urllib3, tzlocal, SQLAlchemy-Utils, pytz, idna, click, charset-normalizer, certifi, requests, PyYAML, piecash, lxml, ixbrl-reporter<br/>
+&nbsp;&nbsp;WARNING: The script normalizer is installed in '/Users/gareth/Library/Python/3.9/bin' which is not on PATH.<br/>
+&nbsp;&nbsp;Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.<br/>
+&nbsp;&nbsp;WARNING: The script piecash is installed in '/Users/gareth/Library/Python/3.9/bin' which is not on PATH.<br/>
+&nbsp;&nbsp;Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.<br/>
+Successfully installed PyYAML-6.0.2 SQLAlchemy-1.4.54 SQLAlchemy-Utils-0.41.2 certifi-2025.4.26 charset-normalizer-3.4.1 click-8.1.8 greenlet-3.2.1 idna-3.10 ixbrl-reporter-1.1.2 lxml-5.4.0 piecash-1.2.1 pytz-2025.2 requests-2.32.3 tzlocal-5.3.1 urllib3-2.4.0<br/>
+WARNING: You are using pip version 21.2.4; however, version 25.1 is available.<br/>
+You should consider upgrading via the '/Library/Developer/CommandLineTools/usr/bin/python3 -m pip install --upgrade pip' command.<br/>
+</span>
+</blockquote>
+It told me to upgrade pip, so I did.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ /Library/Developer/CommandLineTools/usr/bin/python3 -m pip install --upgrade pip<br/>
+Defaulting to user installation because normal site-packages is not writeable<br/>
+Requirement already satisfied: pip in /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/site-packages (21.2.4)<br/>
+Collecting pip<br/>
+&nbsp;&nbsp;Downloading pip-25.1-py3-none-any.whl (1.8 MB)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;████████████████████████████████| 1.8 MB 5.2 MB/s <br/>
+Installing collected packages: pip<br/>
+&nbsp;&nbsp;WARNING: The scripts pip, pip3 and pip3.9 are installed in '/Users/gareth/Library/Python/3.9/bin' which is not on PATH.<br/>
+&nbsp;&nbsp;Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.<br/>
+Successfully installed pip-25.1<br/>
+WARNING: You are using pip version 21.2.4; however, version 25.1 is available.<br/>
+You should consider upgrading via the '/Library/Developer/CommandLineTools/usr/bin/python3 -m pip install --upgrade pip' command.<br/>
+</span>
+</blockquote>
+This also wants me to upgrade pip, but since I've just done it, I have to assume that's a bug.<br/>
+<h2>Generating Accounts
+</h2>
+Following on in the instructions, it says I will need to clone the repository to obtain some configuration files.<br/>
+<br/>
+I can do that.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ git clone https://github.com/cybermaggedon/ixbrl-reporter<br/>
+Cloning into 'ixbrl-reporter'...<br/>
+remote: Enumerating objects: 1924, done.<br/>
+remote: Counting objects: 100% (225/225), done.<br/>
+remote: Compressing objects: 100% (30/30), done.<br/>
+remote: Total 1924 (delta 205), reused 198 (delta 195), pack-reused 1699 (from 1)<br/>
+Receiving objects: 100% (1924/1924), 1.62 MiB | 7.15 MiB/s, done.<br/>
+Resolving deltas: 100% (1401/1401), done.<br/>
+</span>
+</blockquote>
+And then I should be able to generate my accounts from that.  Starting with what they have given me, let's try that.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ cd ixbrl-reporter/<br/>
+$ ~/Library/Python/3.9/bin/ixbrl-reporter config.yaml report ixbrl &gt; accts.html<br/>
+$ open accts.html <br/>
+</span>
+</blockquote>
+OK, yes that works.  But everything starts to descend into hell from here.<br/>
+<h2>Customizing the Reports
+</h2>
+I was under the impression that the configuration here was all about customizing the form you wanted to generate.  And I thought that once I had my data in GnuCash, everything would be fine.  Oh, I was so wrong.<br/>
+<br/>
+Apparently all of your company data needs to be put in the configuration files.<br/>
+<br/>
+And you need to customize the years that you want the reporting to be for as well.  At some level, this is not unreasonable, but it feels like "the year you want" is a different level of option to "this is the way my accounts are structured".<br/>
+<br/>
+A whole bunch of other stuff which in my mind is "accounting" related, is also in the configuration files.<br/>
+<br/>
+Also, reading from GnuCash files directly is not supported on a Mac.  I could go to Linux, but apparently it is possible to use a CSV file.  I can export from GnuCash to CSV, but now I'm asking myself why I put so much effort into generating GnuCash XML files if I'm only using that to generate CSV files.<br/>
+<br/>
+But at the end of the day, with much hacking, I managed to generate both a set of accounts and a CT600 in iXBRL format that looked valid and similar to what I had last year.  I don't really feel that it's worth even recording the kinds of things that I did, because this is not really a scalable way to proceed.<br/>
+<h2>Submitting the Reports
+</h2>
+As I said at the top of this episode, the whole reason that I started going down this path was because I thought I could now submit these forms directly.  The accounts, yes; the tax forms, no.  Ah.<br/>
+<br/>
+It turns out that there is a further program,  <a href='https://github.com/cybermaggedon/ct600'>ct600</a> which is capable of doing something like this and working with the HMRC API.  But there are two sentences in its description which stop me going there:<br/>
+<ul>
+  <li>"This probably won't do what you want"
+  <li>"The first step is to use <tt>ct600</tt> to create what I am calling a 'form values' file"
+</ul>
+OK, so let's not do that.<br/>
+<h2>Conclusion
+</h2>
+I feel I have walked around four sides of a block trying to automatically submit my accounts and CT600 and have done endless transformations to get ... nowhere.<br/>
+<br/>
+Well, not quite nowhere.  Further on, the <tt>ct600 README</tt> suggests doing this:<br/>
+<br/>
+"See  <a href='https://www.gov.uk/company-tax-returns'>Company Tax Returns</a> and  <a href='https://www.gov.uk/government/collections/corporation-tax-online-support-for-software-developers'>Corporation Tax online: support for software developers</a>."<br/>
+<br/>
+Which makes me realize that while I have gone down a false path, not all the work I have done needs to be thrown away.<br/>
+<br/>
+I want to be clear that I haven't spent "that much" time doing all this - it's less than a week since I started and I've been working anything but full-time on it.  But I have certainly wasted time trying to integrate with GnuCash, because it is a false trail.  But it's worth pointing out that while I tried to take risks early, I should have used my "hand-built" GnuCash file to try out the <tt>ixbrl-reporter</tt> and <tt>ct600</tt> scripts sooner.  Had I done that, I would have reached this point <i>without</i> having to write all the GnuCash XML code that I found so painful.<br/>
+<h2>Next Steps
+</h2>
+On the bright side, I have done the following things that I consider useful:<br/>
+<ul>
+  <li>Collected together all my company accounts and records in a single Google Sheet;
+  <li>Used GnuCash as a model of how to build that as a reasonable set of "Account"s that can be manipulated into accounts and corporation tax filing;
+  <li>Built code to read the configuration and spreadsheet, and to calculate account values.
+</ul>
+The only time I have wasted has been on the output to GnuCash and the taffing with the ixbrl.<br/>
+<br/>
+Fortunately, I have until Dec 31 to submit my accounts and, if all else fails, I can submit them "by hand" this year (although apparently that facility is going away next year).<br/>
+<br/>
+I now need to go ahead and understand what it means to use the Government Gateway to submit these documents.  More reading ahead!<br/>

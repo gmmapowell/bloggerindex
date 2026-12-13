@@ -1,0 +1,99 @@
+I have recently been using <tt>DynamoDB</tt> and, to be frank, its API (at least in Java) is, IMHO, awful. So awful, in fact, that in wrapping the API as described below, I was forced to write a mini-wrapper to call from within the wrapper.<br/>
+<br/>
+Obviously, I was not going to put up with this. But rather than launching in and doing "something", I sat back and considered what I really wanted. If you know me or read this blog frequently, you would probably fairly rapidly come up with a list something like this:<br/>
+<ul>
+  <li>Functional or functional-leaning;<br/>
+  <li>Tell-Don't-Ask;<br/>
+  <li>Transactional;<br/>
+  <li>Asynchronous.<br/>
+</ul>
+Now, as it happens, these things are not really in conflict in this case, although I ended up with three APIs:<br/>
+<ul>
+  <li>A mini-wrapper I had to create just to tidy up the $DynamoDB$ interface;<br/>
+  <li>A low-level "tell-don't-ask" API; and<br/>
+  <li>A more transactional API with a functional feel.<br/>
+</ul>
+What I really want to talk about here is the last of these; the other two are really just stepping stones on the way, although, for full disclosure, it was only when I had used the TDA API for a while and experienced the pain of doing it, that the third API occurred to me.<br/>
+<br/>
+While I’m fully disclosing, this code didn't start here as an experiment, but grew organically out of one of my many “real life” complex and messy projects across a swathe of production code intended to support multiple databases as well as other integrated systems; for simplicity I’ve rewritten history a little and pulled out all the relevant classes for <tt>DynamoDB</tt> and assembled an example test case that steps through the basic CRUD flow using the functional API.<br/>
+<h2>What am I thinking?</h2>
+First things first. What do I even mean by a "functional" database? Almost by definition, databases are the opposite of functional.  The very way we think about - and describe - databases is CRUD: a sequence of read/update operations with occasional creation and deletion to keep life interesting.<br/>
+<br/>
+Given my long background in functional programming, a lot of things have been percolating in my brain over the decades and recently have experimented a little with (the somewhat-functional) FaunaDB (which I will eventually get around to writing up here) and in doing that I noticed something of a similarity between functional programs and how I might ideally write database logic.<br/>
+<br/>
+Here is some functional code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+top = repeat x '*'<br/>
+x = 5<br/>
+repeat 0 c = []<br/>
+repeat n c = c:repeat (n-1) c<br/>
+</span>
+</blockquote>
+Nothing particularly special here.  But there is a <i>rhythm</i> to functional programs, which can be described as "define something; use it; repeat".  I've often described writing functional programs as "do a little bit of the work now and push the rest off onto another function".<br/>
+<br/>
+On the other hand, what <i>drives</i> a functional program is the fact that somebody somewhere wants to know a result and expresses this somehow.  Generally, this either comes from a "main" method or from some kind of console or REPL.  The "top level" expression is broken down into sub-expressions which are evaluated in turn until the basic blocks are reached.<br/>
+<br/>
+(As an aside, TDA almost exactly inverts this logic: it takes all the basic blocks and says that the results should be sent to a consolidator that combines them and then promotes them to the next level until the top level handler is reached.)<br/>
+<br/>
+So the question is: how does this relate to databases?<br/>
+<h2>A "pull" model for databases</h2>
+The normal way of dealing with databases is as an imperative begin-read-write-commit loop.  But this transaction can also be viewed as a single operation in a REPL - the model used by functional programs.  In this model the transaction becomes:<br/>
+<ul>
+  <li>Decide what you want to do<br/>
+  <li>Do all the reads and transformations<br/>
+  <li>Do all the writes in a single step<br/>
+</ul>
+How is this different?  Most importantly, an important topic in standard database theory is<a href='https://jepsen.io/consistency/models/read-your-writes'>read your writes</a>which basically says that there is a choice when you have done a write in a transaction about whether when you use "the value" again - particularly if you choose to read it back from the database - whether you see the version you wrote or the one that existed before your transaction started.  By deferring all the writes until the end of the transaction, we avoid this conundrum, which is <i>exactly</i> what you would expect from a functional model, in which values <i>do not change</i> over the course of a function's evaluation.<br/>
+<br/>
+The other major change is in the way in which we describe the steps of the logic.  As with a functional program, we <i>name</i> each value that we read in; as we name it, it becomes available for other steps in the logic.  For example, a transaction which reads two values and then writes the result might ordinarily look like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+begin tx<br/>
+x = get 'A'<br/>
+y = get 'B'<br/>
+z = x + y<br/>
+put 'C' z<br/>
+end tx<br/>
+</span>
+</blockquote>
+In a functional notation, we might write something like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+tx = [Store 'C' z]<br/>
+z = x + y<br/>
+x = get db 'A'<br/>
+y = get db 'B'<br/>
+</span>
+</blockquote>
+Now, this is neither purely functional or really executable; but the idea is that we are describing the transaction rather than actually running it.<br/>
+<h2>Handling the impedance mismatch with imperative languages</h2>
+Now, while I want to use a "more functional" approach to databases, I in fact still want to do this from within Java - an imperative language.  How do I handle that?<br/>
+<br/>
+It's actually not all that hard.  Java has functions, and I can say that each of my "steps" can map to a function. I have an entry point, which kicks off the initial GET operations and identifies the logic operation (<tt>z</tt>) that I want to be invoked when both of the return values are available.  I then define <tt>z</tt> and annotate its parameter arguments to say where they come from.  Basically, the transaction becomes a <tt>state</tt> that the functions can access through the parameter annotations.  Once a value is read or calculated, it is available and any method that depends on that can now be executed.<br/>
+<h2>Handling asynchronicity</h2>
+It's obviously very important that the database access be asynchronous - the alternatives are to waste threads blocking or just to kill performance - which aren't really alternatives at all.<br/>
+<br/>
+This is done by having all the functions call into an asynchronous layer in the database and provide a central place to call back.  When they do, the current state is updated with the new value and the list of pending logic calls is examined.  Any that are now "ready" - i.e. those that were just waiting for this value to arrive - can now execute, possibly launching more <tt>GET</tt> or <tt>LOGIC</tt> requests.  Any of these that are ready to execute can be run the moment that the current method returns; others will be deferred until all their arguments are present.  Every logic method can also add to the pool of "pending writes".<br/>
+<br/>
+Eventually, all of the logic is complete and it is possible to do the writes - unless an error occurred in the transaction, in which case none of the writes will be done.<br/>
+<h2>An implementation</h2>
+The implementation (available in the  <a href='https://github.com/gmmapowell/ignorance-may-be-strength/gls'>git repository</a>) is called <tt>GLS</tt> for get-logic-set/subscribe, describing this alternative loop.<br/>
+<br/>
+Start with the simple test case (<tt>SimpleGLSUsage</tt>).  The fundamental concept here is the <tt>UnitOfWork</tt>, which is created in the test initializer <tt>initTest</tt>.  This corresponds to the conventional notion of a "transaction" (I have shied away from the word transaction in part because it is overloaded and in part because the semantics of the underlying database are unspecified; in the case of DynamoDB it is <i>not</i> transactional).<br/>
+<br/>
+Within a unit of work, it is possible to create multiple parallel <tt>Relation</tt>s.  A relation represents a thread of work going on with its own namespace - a scope, if you will, within an outer definition in a functional program.  This allows multiple lines of logic to coexist while still being part of the same "unit" - the same values are only read once, have the same value across all relations, and the unit succeeds or fails together.<br/>
+<br/>
+This simple test case is <i>not</i> a series of unit tests.  Rather, it is a "script" for executing tests.  To make this work, JUnit 5 is used along with its <tt>OrderAnnotation</tt>s.  The first test ensures that we can create a trivial object.  The <tt>enact</tt> method on the unit of work says that we have configured everything, and it is ready to go; <tt>waitForResult</tt> blocks until the unit has completed - success or failure.<br/>
+<br/>
+The second test simply attempts to read this object back in.<br/>
+<br/>
+The third test reads the object back in and then prints it.  Because Java does not treat functions as "first-class" objects, the method <tt>printHello</tt> is referenced as a string in the call to <tt>logic</tt>.  This is the name of a method in the <tt>RelationHandler</tt> class, which in this case is defined to be <tt>this</tt>, which is the current class.<br/>
+<br/>
+The fourth to sixth tests check that the greeting is what we would expect it to be, update it, and check that it has changed.  The final test cleans up the record by deleting the record (although if anything goes wrong, the whole thing will be deleted on restart).<br/>
+<br/>
+It is obviously possible to run these tests, but some setup is required: you obviously need an AWS account with a DynamoDB instance configured; you need to create a table and pass its name to the test in the <tt>test.table.name</tt> property.<br/>
+<h2>Conclusion</h2>
+The normal database paradigm fits well with imperative languages, but has the normal drawbacks of those languages - most specifically, very slow, synchronous behaviour.  It's hard in imperative languages to break out of that because of the complexity of dealing with all the asynchronous state.  Changing the metaphor - and making a central agent responsible for the state management - simplifies the code and improves reliability.<br/>
+<br/>
+Interestingly, in writing this, I can see that my actual implementation does not map perfectly onto my mental model - my implementation has turned out to be more imperative than my mental model.  My entry point is fairly close to the "bottom" of the execution stack - as it would be with a TDA implementation.  To match the mental model more closely, the "get" operations should not be invoked directly from the entry point function, but should be their own functions, and each of the functions should be named to match the "value" it produces.  Maybe I should try again and report on that experiment.<br/>

@@ -1,0 +1,30 @@
+<br/>
+I am not, at the moment, interested in distributing an extension through the marketplace, so the final step is to package the extension up so that I can include it in my "regular" version of VSCode (and share it with anybody else who is interested).<br/>
+<br/>
+Everything here is based on my reading of &nbsp;<a href='https://code.visualstudio.com/api/working-with-extensions/publishing-extension'>the Microsoft documentation</a>.<br/>
+<h2>VSCE</h2>
+All of the tasks around publishing seem to depend on a tool called <tt>vsce</tt>.  This is obtained from Microsoft via <tt>npm</tt>&nbsp;as follows:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+npm i -g vsce<br/>
+</span>
+</blockquote>
+By installing this globally, it can be run from anywhere.<br/>
+<h2>Packaging the extension</h2>
+From the package root (in my case <tt>vscode-java</tt>), simply run<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+vsce package<br/>
+</span>
+</blockquote>
+This produces a vsix file.<br/>
+<h2>Installing the extension</h2>
+From within VSCode, it is possible to select the <tt>Extensions</tt>&nbsp;tab on the sidebar (on the left hand side) and from the drop down menu it is possible to select <tt>Install from VSIX…</tt>.  When you select this, a file chooser comes up and you can find the appropriate <tt>.vsix</tt>&nbsp;file and select it.  This installs the extension in the current VSCode.<br/>
+<br/>
+You can remove the extension by selecting the "settings" icon shown by the plugin (the gear icon) and choosing "Uninstall".  It may be necessary to click on "Reload Required" to complete the uninstallation.<br/>
+<h2>Handling the Java Executable</h2>
+That, of course, would all be so easy if it weren't for the Java executable.  This is going to "move" in the process of bundling the executable and so the code that locates it needs to be able to distinguish between the "development" and "release" cases.<br/>
+<br/>
+This has two facets: first off, we need to copy it from its current build directory (in <tt>lsp-java</tt>) to the extension directory (<tt>vscode-java</tt>); then we need the <tt>extension.ts</tt>&nbsp;to look in both places and choose the development one if available, else the production version.  All of this ends up being sufficiently complicated that I created a script, <tt>package.sh</tt>, to do all the packaging.<br/>
+<h2>Conclusion</h2>
+Packaging and installing an extension for VSCode was pleasantly easy.  In fact, the whole process of dealing with extensions has been easier than I was expecting, and now I feel ready to tackle this in the real world.<br/>

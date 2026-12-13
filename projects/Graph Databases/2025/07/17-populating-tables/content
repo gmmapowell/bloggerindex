@@ -1,0 +1,328 @@
+<br/>
+Before we can do anything else, we need to start populating the dynamo tables and then linking random things together.  None of this code is that hard, but obviously it requires us to be able to use all the APIs.  I've worked with DynamoDB before (but probably not in Go), but I've never so much as touched Neptune.<br/>
+<br/>
+Let's get started!<br/>
+<h2>Populating and Cleaning DynamoDB
+</h2>
+I'm going to create two scripts, <tt>create</tt> and <tt>clean</tt> which set up the initial data and clean up all the data respectively.<br/>
+<br/>
+Because I've done it before, I'm going to start by writing code to generate some random ticker symbols (with random prices) and some unique usernames, and put all that in DynamoDB.  Then I'll add code to delete all of that.  Then we can come back and do the linking in Neptune.<br/>
+<br/>
+I'm feeling bored today, so I'm going to do this slowly and in steps.  Step 1 is just to try and get one record inserted into Dynamo, basically just getting used to the API.  I'm going to do this straight from the <tt>cmd</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"context"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/aws"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/config"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/service/dynamodb"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Stock&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Symbol&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Price&nbsp;&nbsp;int<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cfg,&nbsp;err&nbsp;:=&nbsp;config.LoadDefaultConfig(context.TODO())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;svc&nbsp;:=&nbsp;dynamodb.NewFromConfig(cfg)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tableName&nbsp;:=&nbsp;"Stocks"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stock&nbsp;:=&nbsp;Stock{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Symbol:&nbsp;"HWX2",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Price:&nbsp;&nbsp;1195,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;av,&nbsp;err&nbsp;:=&nbsp;attributevalue.MarshalMap(stock)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("Got&nbsp;error&nbsp;marshalling&nbsp;new&nbsp;movie&nbsp;item:&nbsp;%s",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;input&nbsp;:=&nbsp;&amp;dynamodb.PutItemInput{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Item:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;av,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;TableName:&nbsp;aws.String(tableName),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;err&nbsp;=&nbsp;svc.PutItem(context.TODO(),&nbsp;input)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("Got&nbsp;error&nbsp;calling&nbsp;PutItem:&nbsp;%s",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_INSERT_1:neptune/cmd/create/main.go
+</p>This feels easier than previous experiences I have had in Java, mainly on account of that <tt>MarshalMap</tt>.  Even so, I want to refactor.  To keep things simple, I'll do my first bout of refactoring in the <tt>cmd</tt> script.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Stock&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Symbol&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Price&nbsp;&nbsp;int<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;Inserter&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;svc&nbsp;*dynamodb.Client<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(ins&nbsp;*Inserter)&nbsp;Insert(table&nbsp;string,&nbsp;item&nbsp;any)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;av,&nbsp;err&nbsp;:=&nbsp;attributevalue.MarshalMap(item)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;input&nbsp;:=&nbsp;&amp;dynamodb.PutItemInput{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Item:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;av,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;TableName:&nbsp;aws.String(table),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;err&nbsp;=&nbsp;ins.svc.PutItem(context.TODO(),&nbsp;input)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewInserter()&nbsp;*Inserter&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cfg,&nbsp;err&nbsp;:=&nbsp;config.LoadDefaultConfig(context.TODO())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;Inserter{svc:&nbsp;dynamodb.NewFromConfig(cfg)}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;inserter&nbsp;:=&nbsp;NewInserter()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;inserter.Insert("Stocks",&nbsp;Stock{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Symbol:&nbsp;"HWX2",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Price:&nbsp;&nbsp;1195,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;})<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_DDB_REFACTOR:neptune/cmd/create/main.go
+</p>So now I have created an <tt>Inserter</tt> which can (try to) insert any kind of struct into any table.  As you can see, the <tt>main()</tt> function is now very short and straightforward.<br/>
+<br/>
+Turning to our other program, we want to delete all the records in the table.  This is slightly more tricky, since it involves first scanning the table, then deleting everything we find.  And scanning is the sort of operation that can "pause" halfway through, so you may have to issue another scan request with a continuation token.  On the other hand, since I started by copying the other one, it's already as factored.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"context"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/config"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/service/dynamodb"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Cleaner&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;svc&nbsp;*dynamodb.Client<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(c&nbsp;*Cleaner)&nbsp;Clean(table&nbsp;string,&nbsp;keys&nbsp;...string)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;scanner&nbsp;:=&nbsp;dynamodb.ScanInput{TableName:&nbsp;&amp;table}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;result,&nbsp;err&nbsp;:=&nbsp;c.svc.Scan(context.TODO(),&nbsp;&amp;scanner)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;it&nbsp;:=&nbsp;range&nbsp;result.Items&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;key&nbsp;:=&nbsp;make(map[string]types.AttributeValue)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;k&nbsp;:=&nbsp;range&nbsp;keys&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;key[k]&nbsp;=&nbsp;it[k]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;di&nbsp;:=&nbsp;dynamodb.DeleteItemInput{TableName:&nbsp;&amp;table,&nbsp;Key:&nbsp;key}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;err&nbsp;=&nbsp;c.svc.DeleteItem(context.TODO(),&nbsp;&amp;di)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;result.LastEvaluatedKey&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewCleaner()&nbsp;*Cleaner&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cfg,&nbsp;err&nbsp;:=&nbsp;config.LoadDefaultConfig(context.TODO())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;Cleaner{svc:&nbsp;dynamodb.NewFromConfig(cfg)}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;c&nbsp;:=&nbsp;NewCleaner()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;c.Clean("Stocks",&nbsp;"Symbol")<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CLEAN_DYNAMO:neptune/cmd/clean/main.go
+</p>And then we can move it all into its own package.  This reduces the <tt>main()</tt> function to more than I really want, but at least something reasonably sized:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Stock&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Symbol&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Price&nbsp;&nbsp;int<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;inserter,&nbsp;err&nbsp;:=&nbsp;dynamo.NewInserter()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;inserter.Insert("Stocks",&nbsp;Stock{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Symbol:&nbsp;"HWX2",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Price:&nbsp;&nbsp;1195,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;})<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_DYNAMO_PACKAGE:neptune/cmd/create/main.go
+</p>And puts the <tt>Inserter</tt> (and <tt>Cleaner</tt>, not shown) into its own file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;dynamo<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"context"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/aws"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/service/dynamodb"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Inserter&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;svc&nbsp;*dynamodb.Client<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(ins&nbsp;*Inserter)&nbsp;Insert(table&nbsp;string,&nbsp;item&nbsp;any)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;av,&nbsp;err&nbsp;:=&nbsp;attributevalue.MarshalMap(item)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;input&nbsp;:=&nbsp;&amp;dynamodb.PutItemInput{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Item:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;av,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;TableName:&nbsp;aws.String(table),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;err&nbsp;=&nbsp;ins.svc.PutItem(context.TODO(),&nbsp;input)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewInserter()&nbsp;(*Inserter,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;svc,&nbsp;err&nbsp;:=&nbsp;openDynamo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;Inserter{svc:&nbsp;svc},&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_DYNAMO_PACKAGE:neptune/internal/dynamo/insert.go
+</p>The code to connect to DynamoDB and build a service instance is extracted and shared in <tt>base.go</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;dynamo<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"context"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/config"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/service/dynamodb"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;openDynamo()&nbsp;(*dynamodb.Client,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cfg,&nbsp;err&nbsp;:=&nbsp;config.LoadDefaultConfig(context.TODO())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;dynamodb.NewFromConfig(cfg),&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_DYNAMO_PACKAGE:neptune/internal/dynamo/base.go
+</p>OK, it's starting to feel like I'm ignoring Neptune - which is, after all, the purpose of this whole exercise.<br/>
+<h2>Creating Records in Neptune
+</h2>
+Unlike Dynamo, which for all its sharp corners is a simple API, Neptune is a conglomeration of different bits and pieces bolted together.  For starters, it has two different data models you can use (<a href='https://docs.aws.amazon.com/neptune/latest/userguide/intro.html'>property graphs and RDF</a>; sorry, you have to scroll down).  There are then three different  <a href='https://docs.aws.amazon.com/neptune/latest/userguide/graph-get-started.html#graph-database-query-languages'>query languages</a>, two for property graphs (<a href='https://docs.aws.amazon.com/neptune/latest/userguide/access-graph-gremlin.html'>Gremlin</a> and  <a href='https://docs.aws.amazon.com/neptune/latest/userguide/access-graph-opencypher.html'>openCypher</a>) and one (<a href='https://docs.aws.amazon.com/neptune/latest/userguide/access-graph-sparql.html'>SparQL</a>) for RDF graphs.  Choosing between these is somewhat complicated, but I'm fairly certain that I want to go with property graphs and openCypher.<br/>
+<br/>
+This then seems to want you to use a third party library, of which  <a href='https://neo4j.com/docs/go-manual/current/'>neo4j</a> seems to be the "standard", but then there are all kinds of warnings about how the language it supports is not entirely consistent with the openCypher standard.  This then needs to be used with custom Neptune endpoints, which I don't think we even have yet.  However, digging through  <a href='https://github.com/awsdocs/aws-doc-sdk-examples/blob/main/javav2/example_code/neptune/src/main/java/com/example/neptune/database/OpenCypherExplainExample.java'>the sample code</a>, "they" use something else called <tt>neptunedata</tt> and, with a bit more digging, I managed to find  <a href='https://pkg.go.dev/github.com/aws/aws-sdk-go-v2/service/neptunedata'>the Go implementation</a> of that.  But as that is the only use of it I found, I'm pretty much on my own.  Nothing new there: that's why we're here and not in production code.<br/>
+<br/>
+So, let's get started.<br/>
+<br/>
+Remember that with Neptune, we need to build a <i>graph</i> and that means inserting both <i>nodes</i> and <i>edges</i>.  We want one node in Neptune for every <tt>Item</tt> in DynamoDB, and then we want an edge for every relationship (yet to be done, partly because we don't have any users yet).<br/>
+<br/>
+So let's add code to <tt>create/main.go</tt> to insert a node into Neptune.  The basic mechanism for interacting with openCypher is much the same as it is with a relational database using SQL: everything is a  <a href='https://docs.aws.amazon.com/neptune/latest/userguide/access-graph-opencypher-overview-getting-started.html'>query</a> and you need to know the precise syntax of the query language.  AWS provide a "cheat sheet" (i.e. documentation in their  <a href='https://github.com/aws-samples/amazon-neptune-samples/blob/master/opencypher/Cheatsheet.md'>github repo</a>) and we will be using this, e.g. to know how to  <a href='https://github.com/aws-samples/amazon-neptune-samples/blob/master/opencypher/Cheatsheet.md#create-a-node'>create a node</a>.  In order to get this to work, we need to use  <a href='https://docs.aws.amazon.com/neptune/latest/userguide/opencypher-parameterized-queries.html'>parameters</a>, which are one more poorly explained feature (in the API), so we'll have to guess.<br/>
+<br/>
+In summary, then, I've added this code to implement the <tt>NodeCreator</tt> which roughly corresponds to the <tt>Inserter</tt> we already had for Dynamo.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;NodeCreator&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;svc&nbsp;*neptunedata.Client<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(nc&nbsp;*NodeCreator)&nbsp;Insert(label&nbsp;string)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;create&nbsp;:=&nbsp;"CREATE&nbsp;(a:stock)&nbsp;{Symbol:&nbsp;$symbol}"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;params&nbsp;:=&nbsp;fmt.Sprintf(`{"name":&nbsp;"%s"}`,&nbsp;label)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;insertQuery&nbsp;:=&nbsp;neptunedata.ExecuteOpenCypherQueryInput{OpenCypherQuery:&nbsp;aws.String(create),&nbsp;Parameters:&nbsp;aws.String(params)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;err&nbsp;:=&nbsp;nc.svc.ExecuteOpenCypherQuery(context.TODO(),&nbsp;&amp;insertQuery)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewNodeCreator()&nbsp;(*NodeCreator,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;svc,&nbsp;err&nbsp;:=&nbsp;openNeptune()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;NodeCreator{svc:&nbsp;svc},&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;openNeptune()&nbsp;(*neptunedata.Client,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cfg,&nbsp;err&nbsp;:=&nbsp;config.LoadDefaultConfig(context.TODO())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;neptunedata.NewFromConfig(cfg),&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_NODE_CREATOR:neptune/cmd/create/main.go
+</p>And then we can use this from <tt>main()</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;nodeCreator,&nbsp;err&nbsp;:=&nbsp;NewNodeCreator()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;nodeCreator.Insert("HWX2")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_NODE_CREATOR:neptune/cmd/create/main.go
+</p>Does this work? Of course not.  The better question is, what is the exact error message and where should we direct our attention first?<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/07/11 07:44:06 operation error neptunedata: ExecuteOpenCypherQuery, https response error StatusCode: 0, RequestID: , request send failed, Post "https://neptune-db.us-east-1.amazonaws.com/opencypher": dial tcp: lookup neptune-db.us-east-1.amazonaws.com: no such host<br/>
+</span>
+</blockquote>
+In other words, it can't find a neptune instance to talk to.  Given that I haven't specifically created an instance, nor have I specifically created an endpoint, the fact that there isn't anything to talk to doesn't surprise me.  On top of that, even if one or the other does <b>exist</b>, I know it's in a VPC and I haven't done anything to connect to that.  In short, we have a lot of work still to do.  But we have at least written some code.<br/>
+<h2>Conclusion
+</h2>
+We have managed to write some code to populate the tables.  The Dynamo code even works and is in quite good shape.<br/>
+<br/>
+On the other hand, the Neptune code does not even work and still needs refactoring and extracting.<br/>

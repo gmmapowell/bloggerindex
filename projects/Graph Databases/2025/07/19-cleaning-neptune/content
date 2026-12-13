@@ -1,0 +1,20 @@
+<br/>
+While refactoring, I realized that I didn't have any code to clean a Neptune database, or indeed, any idea about how to go about it.  Presumably it is possible to <tt>MATCH</tt> an arbitrary node and then to say "for each such node, delete it".  Let's try that.<br/>
+<br/>
+In the  <a href='https://neo4j.com/docs/cypher-cheat-sheet/5/all/#_delete'>Cypher Cheat Sheet</a>, there is a section on <tt>DELETE</tt> and the last example is to delete the entire database.  So let's try and get that to work.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(c&nbsp;*Cleaner)&nbsp;Clean()&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clean&nbsp;:=&nbsp;`&nbsp;&nbsp;&nbsp;&nbsp;MATCH&nbsp;(n)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;DETACH&nbsp;DELETE&nbsp;n`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cleanQuery&nbsp;:=&nbsp;neptunedata.ExecuteOpenCypherQueryInput{OpenCypherQuery:&nbsp;aws.String(clean)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;err&nbsp;:=&nbsp;c.svc.ExecuteOpenCypherQuery(context.TODO(),&nbsp;&amp;cleanQuery)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CLEAN:neptune/internal/neptune/clean.go
+</p>OK, that was easy.  Can I really stop there and call this a whole episode?<br/>
+<h2>Conclusions
+</h2>
+Once you've done all the previous steps, finding the right query and just executing it seems to be fairly simple.  Always assuming, of course, that we did succeed in deleting everything in the database.<br/>

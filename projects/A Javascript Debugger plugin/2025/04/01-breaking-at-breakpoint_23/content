@@ -1,0 +1,438 @@
+Now we know the user wants to break at a certain point: but we still have to inform the browser of this.  The key thing here of course, as per the design of our language, is that there simply <i>isn't</i> any code there.  Depending on where the breakpoint was placed (a <tt>layout</tt>, the entry to a <tt>method</tt>, or an <tt>action</tt>) we know one of about six places in the code where we would want to stop (one of the many <tt>execute</tt> methods or else <tt>LayoutEngine.layout</tt>), but we wouldn't <b>always</b> want to break there: only when the object passing through that method has a <tt>lineNo</tt> which matches one of "our" breakpoints.<br/>
+<br/>
+This seems hard.<br/>
+<br/>
+Once again, let's break it down and take it one step at a time.  If we start by taking a deep breath, it won't seem so hard in a moment.<br/>
+<br/>
+First, let's figure out even <b>how</b> to set a breakpoint; then we can figure out how to set a breakpoint on the appropriate method; then if we can figure out how to "continue" from a breakpoint without user interaction we can write "conditional" code that breaks if it is "the right time" and just continues otherwise.<br/>
+<br/>
+One more thing: I don't know if we can do this from <tt>sidepanel.js</tt> or if we need to delegate to  <tt>service-worker.js</tt>.  Oh, well, let's get started.<br/>
+<h2>Attaching to the Debugger using the CDP
+</h2>
+OK, well, we've said all along that we will need to use the  <a href='https://chromedevtools.github.io/devtools-protocol/'>Chrome DevTools Protocol</a>.  So here we are.<br/>
+<br/>
+The obvious place to start is with  <a href='https://chromedevtools.github.io/devtools-protocol/tot/Debugger/#method-setBreakpoint'>Debugger.setBreakpoint</a>.  Unfortunately, this wants a  <a href='https://chromedevtools.github.io/devtools-protocol/tot/Debugger/#type-Location'>Debugger.Location</a> which we don't have.  It would seem that at the very least, we need to handle  <a href='https://chromedevtools.github.io/devtools-protocol/tot/Debugger/#event-scriptParsed'>Debugger.scriptParsed</a> events in order to obtain the necessary  <a href='https://chromedevtools.github.io/devtools-protocol/tot/Runtime/#type-ScriptId'>Runtime.ScriptId</a>s.<br/>
+<br/>
+Remember to keep taking those deep breaths.  We can do this.<br/>
+<br/>
+So, let's listen for those <tt>scriptParsed</tt> events, shall we?  From reading the documentation, these events appear to be fired in the <tt>service-worker</tt>, so we'll put our code there.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+chrome.debugger.onEvent.addListener(function(source,&nbsp;method,&nbsp;params)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(method&nbsp;==&nbsp;"Debugger.scriptParsed")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log(params.url);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DEBUG_LISTEN:cdp-till/plugin/js/service-worker.js
+</p>By itself, this will not work.  You cannot add listeners to <tt>debugger.onEvent</tt> without the <tt>debugger</tt> permission in your manifest.  So let's add that:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"manifest_version": 3,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"name": "Till Debugger",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"version": "2025.03.19",<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;"permissions": ["debugger", "sidePanel", "webRequest"],<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;"side_panel": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"default_path": "html/sidepanel.html"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"action": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"default_title": "Click to open debugger"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"background": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"service_worker": "js/service-worker.js"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DEBUG_LISTEN:cdp-till/plugin/manifest.json
+</p>But if we update the extension, nothing happens.  It turns out that by itself, even this is not enough.  Much as with a "conventional" debugger, we need to "<a href='https://developer.chrome.com/docs/extensions/reference/api/debugger#method-attach'>attach</a>" to a target.  What is a "target" in this scenario?  Apparently, there are  <a href='https://developer.chrome.com/docs/extensions/reference/api/debugger#targets'>a lot of options</a>, but we are just going to say  <a href='https://developer.chrome.com/docs/extensions/reference/api/tabs#type-Tab'>a tab</a>.  How do we find a <tt>tabid</tt>?  Well, we can  <a href='https://developer.chrome.com/docs/extensions/reference/api/tabs#method-query'>query for tabs</a> and  <a href='https://developer.chrome.com/docs/extensions/develop/concepts/match-patterns'>match</a> against their URL patterns.  Easy.<br/>
+<br/>
+Let's start by finding all the tabs that are served by <tt>localhost</tt>.  You can't explicitly match by port number, but I think we can do that when handling the response.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+chrome.tabs.query({&nbsp;url:&nbsp;"http://localhost/*"&nbsp;}).then(tabs&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;tab&nbsp;of&nbsp;tabs)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(tab.url&nbsp;==&nbsp;"http://localhost:1399/")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.attach({&nbsp;tabId:&nbsp;tab.id&nbsp;},&nbsp;"1.3");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DEBUG_ATTACH:cdp-till/plugin/js/service-worker.js
+</p>The <tt>query</tt> method returns an array of <i>all</i> the tabs that match, so we can iterate through those and find "the one" that matches the port as well (if you want to be sure you get <i>exactly</i> one, you probably want to break out of this loop; other than that, you can distinguish them later by the "source" parameter that comes with all the events).  We then call <tt>attach</tt>.  This takes the <tt>tab.id</tt> along with a debugger protocol number.  The documentation claims there is a list somewhere, but I couldn't find it.  <tt>1.3</tt> seems to be mentioned several times, so I've gone with that until I find otherwise.<br/>
+<br/>
+When I did this, it still didn't work.  But, of course, I'd forgotten about permissions.  This needs to have the <tt>tabs</tt> permission specified in order to match by, and access, the <tt>url</tt> property of the tab.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"manifest_version": 3,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"name": "Till Debugger",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"version": "2025.03.19",<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;"permissions": ["debugger", "sidePanel", "tabs", "webRequest"],<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;"side_panel": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"default_path": "html/sidepanel.html"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"action": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"default_title": "Click to open debugger"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"background": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"service_worker": "js/service-worker.js"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DEBUG_ATTACH:cdp-till/plugin/manifest.json
+</p>It <i>still</i> doesn't work?  How can that be?  Well, it turns out that <tt>attach</tt>ing the debugger is not enough; you also then need to <tt>enable</tt> the debugger.  How do you do this?<br/>
+<br/>
+It took me quite a while going through people waffling about  <a href='https://chromedevtools.github.io/devtools-protocol/tot/Debugger/#method-enable'>the debugger domain</a> before I finally grasped that this was something you needed to do with <tt>sendCommand</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+chrome.tabs.query({&nbsp;url:&nbsp;"http://localhost/*"&nbsp;}).then(tabs&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;tab&nbsp;of&nbsp;tabs)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(tab.url&nbsp;==&nbsp;"http://localhost:1399/")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.attach({&nbsp;tabId:&nbsp;tab.id&nbsp;},&nbsp;"1.3");<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand({&nbsp;tabId:&nbsp;tab.id&nbsp;},&nbsp;"Debugger.enable");<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DEBUG_ENABLE:cdp-till/plugin/js/service-worker.js
+</p>And now, finally, when I update the extension I see a string of messages coming out about the files that it is successfully loading:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+http://localhost:1399/js/till-runtime.js<br/>
+http://localhost:1399/js/repository.js<br/>
+http://localhost:1399/js/state.js<br/>
+http://localhost:1399/js/layoutengine.js<br/>
+http://localhost:1399/js/method.js<br/>
+http://localhost:1399/js/layout.js<br/>
+http://localhost:1399/js/assign.js<br/>
+http://localhost:1399/js/clear.js<br/>
+http://localhost:1399/js/enable.js<br/>
+http://localhost:1399/js/submit.js<br/>
+</span>
+</blockquote>
+For debugging purposes, I have just written out the <tt>url</tt> of the script when I see the <tt>scriptParsed</tt> event, but it does actually have  <a href='https://chromedevtools.github.io/devtools-protocol/tot/Debugger/#event-scriptParsed'>a lot more information</a> in there and we'll hopefully be using that in a bit in order to set our breakpoints.<br/>
+<h2>Finally Setting a Breakpoint
+</h2>
+What I want to do is to set a breakpoint on <tt>Method.execute</tt> and, while there is an experimental command  <a href='https://chromedevtools.github.io/devtools-protocol/tot/Debugger/#method-setBreakpointOnFunctionCall'>setBreakpointOnFunctionCall</a>, I'm not sure I can get into the position to call it, even if it works and does what I think it should.<br/>
+<br/>
+So, instead, I'm going to reverse engineer the location of <tt>Method.execute</tt> and set a breakpoint on its first line.<br/>
+<br/>
+Now, I could just look at the source and say "OK, <tt>method.js</tt>, line 45" and be done with it.  But that would not be very resilient.  So I'm not going to do that.  I have a callback providing me the <tt>scriptId</tt> and with that I can obtain ther original JavaScript code by using the <tt>Debugger.getScriptSource</tt> command.  I have already written the code to split that into lines, so I can copy that, and then I can scan through until I find the <tt>execute(</tt> line.  That's where I'll want to set my breakpoint.<br/>
+<br/>
+I don't see any booby traps here, so let's just write that in code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+chrome.debugger.onEvent.addListener(function(source,&nbsp;method,&nbsp;params)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(method&nbsp;==&nbsp;"Debugger.scriptParsed")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(params.url.endsWith("method.js"))&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.getScriptSource",&nbsp;{&nbsp;scriptId:&nbsp;params.scriptId&nbsp;}).then(src&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lines&nbsp;=&nbsp;src.scriptSource.split(/\r?\n/g);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;i=0;i&lt;lines.length;i++)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(lines[i].match(/^\s*execute\(/))&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log(i+1,&nbsp;lines[i]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("thus&nbsp;break&nbsp;at",&nbsp;i+2);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DEBUG_FIND_LINE:cdp-till/plugin/js/service-worker.js
+</p>And it duly shows me:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+44 '\texecute(state) {'<br/>
+thus break at 45<br/>
+</span>
+</blockquote>
+Very good.  I was starting to doubt my ability to write correct code first time for a while there.<br/>
+<br/>
+Now we can turn around and actually set that breakpoint:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+chrome.debugger.onEvent.addListener(function(source,&nbsp;method,&nbsp;params)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(method&nbsp;==&nbsp;"Debugger.scriptParsed")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(params.url.endsWith("method.js"))&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.getScriptSource",&nbsp;{&nbsp;scriptId:&nbsp;params.scriptId&nbsp;}).then(src&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lines&nbsp;=&nbsp;src.scriptSource.split(/\r?\n/g);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;i=0;i&lt;lines.length;i++)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(lines[i].match(/^\s*execute\(/))&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log(i+1,&nbsp;lines[i]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("thus&nbsp;break&nbsp;at",&nbsp;i+2);<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.setBreakpoint",&nbsp;{&nbsp;location:&nbsp;{&nbsp;scriptId:&nbsp;params.scriptId,&nbsp;lineNumber:&nbsp;i+1,&nbsp;columnNumber:&nbsp;0&nbsp;}}).then(brk&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("breakpoint&nbsp;at",&nbsp;brk);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SET_BREAKPOINT:cdp-till/plugin/js/service-worker.js
+</p>Note that this just uses a lineNumber of <tt>i+1</tt> rather than <tt>i+2</tt>.  This is because the API for setting breakpoints is also zero based.  So the <tt>+1</tt> that we've kept is moving on from the <tt>execute</tt> line to the <tt>for</tt> line.<br/>
+<br/>
+And it all seems to work fine:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+breakpoint at {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;actualLocation: {columnNumber: 21, lineNumber: 44, scriptId: '5300'}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;breakpointId: "4:44:0:5300"<br/>
+}<br/>
+</span>
+</blockquote>
+It's interesting to me that it reports the actual location as being at column number 21.  I'm sure that's right, but it's not what I would expect.  I believe that's just at the beginning of <tt>actions</tt>.<br/>
+<h2>What Happens Now?
+</h2>
+So we've set a breakpoint, and I would expect that it would "do something" when I hit that breakpoint.  Looking at the builtin debugger, it does not show that it sees a breakpoint there, so I don't think that debugger is going to be activated.  Let's try it.<br/>
+<br/>
+OK, my intuition is wrong.  The moment that I click on <tt>Tea</tt>, the builtin debugger activates and shows me the relevant line.  There isn't a breakpoint marker, but the token <tt>actions</tt> is highlighted - just where the <tt>actualLocation</tt> said it was.  OK.  But I know how to disable the builtin debugger - I just close the tray.<br/>
+<br/>
+But nevertheless, my TILL program does not work any more.  It is clearly halting when it hits the breakpoint.  I can use the builtin debugger to continue it, but with that open or closed, it hits the breakpoint.  I suppose this is what I should have expected.  It has probably sent me an event to say "your breakpoint has been hit" and then suspended the program until I tell it what to do.  Back to the documentation!<br/>
+<br/>
+In the "debugger domain", there is a  <a href='https://chromedevtools.github.io/devtools-protocol/tot/Debugger/#event-paused'>Debugger.paused</a> method which is "fired when the virtual machine stopped on breakpoint or exception or any other stop criteria."  That seems fairly comprehensive.  So I should be getting one of those, right?<br/>
+<br/>
+Yes, I do.  Looking at the info that I am given, it seems that <tt>reason</tt> is <tt>other</tt>, which seems weak, but there is also a <tt>hitBreakpoints</tt> array and that contains the same string <tt>id</tt> that I was given when I set my breakpoint.  Excellent.  The <tt>callFrames</tt> also looks interesting, but when I dig into that, I'm not really sure what I'm seeing, although reading the documentation suggests that I can obtain the current scopes and thus access the local (and global) variables.  Good.  We'll need that in a bit.<br/>
+<br/>
+For now, can we just pretend we <i>didn't</i> go to all that effort to set a breakpoint, and just continue?  It looks like the  <a href='https://chromedevtools.github.io/devtools-protocol/tot/Debugger/#method-resume'>Debugger.resume</a> command is what we're looking for, so let's do that.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+chrome.debugger.onEvent.addListener(function(source,&nbsp;method,&nbsp;params)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(method&nbsp;==&nbsp;"Debugger.scriptParsed")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(params.url.endsWith("method.js"))&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.getScriptSource",&nbsp;{&nbsp;scriptId:&nbsp;params.scriptId&nbsp;}).then(src&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lines&nbsp;=&nbsp;src.scriptSource.split(/\r?\n/g);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;i=0;i&lt;lines.length;i++)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(lines[i].match(/^\s*execute\(/))&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.setBreakpoint",&nbsp;{&nbsp;location:&nbsp;{&nbsp;scriptId:&nbsp;params.scriptId,&nbsp;lineNumber:&nbsp;i+1,&nbsp;columnNumber:&nbsp;0&nbsp;}}).then(brk&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("breakpoint&nbsp;at",&nbsp;brk);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;(method&nbsp;==&nbsp;"Debugger.paused")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("paused:&nbsp;",&nbsp;params.reason,&nbsp;params.hitBreakpoints,&nbsp;params.callFrames);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.resume").then(resp&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("resume&nbsp;response",&nbsp;resp);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_HANDLE_BREAKPOINTS:cdp-till/plugin/js/service-worker.js
+</p>And, yes, that all works very nicely, thank you!<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+breakpoint at {actualLocation: {…}, breakpointId: '4:44:0:5569'}<br/>
+paused:  other ['4:44:0:5569'] (2) [{…}, {…}]<br/>
+resume response {}<br/>
+paused:  other ['4:44:0:5569'] (2) [{…}, {…}]<br/>
+resume response {}<br/>
+paused:  other ['4:44:0:5569'] (2) [{…}, {…}]<br/>
+resume response {}<br/>
+paused:  other ['4:44:0:5569'] (2) [{…}, {…}]<br/>
+resume response {}<br/>
+</span>
+</blockquote>
+It's always worth checking that <i>something</i> happens when resolving a promise, but certainly the resume response is not interesting.<br/>
+<h2>Matching Against Our Breakpoints
+</h2>
+So now we have successfully worked through all the issues with the actual debugger and managed to set a breakpoint in <tt>Method.execute()</tt>.  But all we are doing is continuing when we hit it.  What we need to do is to see whether or not we are interested in this breakpoint and - if we are - highlighting the line in the sidepanel to show where we are.<br/>
+<br/>
+Again, that's easily said, but it's a string of operations and I think we will be best served taking them one at a time.<br/>
+<br/>
+So, for now, let's just see if we can recover enough state from the information we receive from the <tt>paused</tt> event that we can display the original line number <i>in our source code</i> of the exact method being executed at the moment (note that because we are only setting a breakpoint in <tt>method.js</tt>, this will only show line numbers that are on lines that say <tt>init</tt> or <tt>button</tt> - not on the individual actions).<br/>
+<br/>
+It's not entirely obvious what to do with all of the information we've been given, but I came across the  <a href='https://chromedevtools.github.io/devtools-protocol/tot/Debugger/#method-evaluateOnCallFrame'>Debugger.evaluateOnCallFrame</a> command, and that looks interesting.  Can I just write my expression - <tt>this.lineNo</tt> - as a string and send it there?  The <tt>callFrameId</tt> is easily found from the <tt>params.callFrames</tt> array I've been given.<br/>
+<br/>
+Well, that was easy:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+chrome.debugger.onEvent.addListener(function(source,&nbsp;method,&nbsp;params)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(method&nbsp;==&nbsp;"Debugger.scriptParsed")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(params.url.endsWith("method.js"))&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.getScriptSource",&nbsp;{&nbsp;scriptId:&nbsp;params.scriptId&nbsp;}).then(src&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lines&nbsp;=&nbsp;src.scriptSource.split(/\r?\n/g);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;i=0;i&lt;lines.length;i++)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(lines[i].match(/^\s*execute\(/))&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.setBreakpoint",&nbsp;{&nbsp;location:&nbsp;{&nbsp;scriptId:&nbsp;params.scriptId,&nbsp;lineNumber:&nbsp;i+1,&nbsp;columnNumber:&nbsp;0&nbsp;}}).then(brk&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("breakpoint&nbsp;at",&nbsp;brk);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;(method&nbsp;==&nbsp;"Debugger.paused")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("paused:&nbsp;",&nbsp;params.reason,&nbsp;params.hitBreakpoints,&nbsp;params.callFrames);<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.evaluateOnCallFrame",&nbsp;{&nbsp;callFrameId:&nbsp;params.callFrames[0].callFrameId,&nbsp;expression:&nbsp;"this.lineNo"&nbsp;}).then(resp&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("line&nbsp;#:",&nbsp;resp.result.value);<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.resume").then(resp&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("resume&nbsp;response",&nbsp;resp);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_RECOVER_LINENO:cdp-till/plugin/js/service-worker.js
+</p>So now it's just a question of figuring out if that's one of "our" breakpoints or not.  Sadly, that information is in the sidepanel, not in the service worker.<br/>
+<h3>Communicating breakpoints from the sidepanel
+</h3>
+In order to resolve that, we need to move information from one area to the other.  For now, I think it's easiest to send across the breakpoint information from the sidepanel to the service worker every time it is set (or cleared) and to keep the current list of breakpoints in the service worker.  There is some duplication here - the breakpoints are also maintained in the state of the <tt>&lt;td&gt;</tt> elements in the sidepanel - but that's just life.<br/>
+<br/>
+There are a number of ways of communicating this information.  One would be to put it in "local extension storage" and that has the advantage that it would be persistent, but I'm going to do the more obvious thing of communicating it using message passing.<br/>
+<br/>
+We obviously need a map on the server side to keep track of our breakpoints:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;breakpointLines&nbsp;=&nbsp;{};<br/>
+<br/>
+</span>
+</blockquote>
+This is one of these things where it's always hard to know whether to build the listener or the sender first.   Since we're in the service worker, let's add the listener:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+chrome.runtime.onMessage.addListener(function(request,&nbsp;sender,&nbsp;respondTo)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;(request.action)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"breakpoint":&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(request.enabled)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;breakpointLines[request.line]&nbsp;=&nbsp;{};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;delete&nbsp;breakpointLines[request.line];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;default:&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("message:",&nbsp;request);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_BREAKPOINTS_TO_SERVICE_WORKER:cdp-till/plugin/js/service-worker.js
+</p>It's only really possible to explain this when you've seen the sender:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+tbody.addEventListener('click',&nbsp;ev&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;target&nbsp;=&nbsp;ev.target;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;row&nbsp;=&nbsp;target.parentElement;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(row.tagName&nbsp;==&nbsp;'TR')&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lineNoTD&nbsp;=&nbsp;row.querySelector(".line-no");&nbsp;//&nbsp;this&nbsp;is&nbsp;a&nbsp;td<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lineText&nbsp;=&nbsp;lineNoTD.innerText;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lineNo&nbsp;=&nbsp;Number(lineText);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(breakLines[lineNo])&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;enabled&nbsp;=&nbsp;lineNoTD.classList.toggle("breakpoint");<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.runtime.sendMessage({&nbsp;action:&nbsp;"breakpoint",&nbsp;line:&nbsp;lineNo,&nbsp;enabled:&nbsp;enabled&nbsp;}).then(resp&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("response",&nbsp;resp);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_BREAKPOINTS_TO_SERVICE_WORKER:cdp-till/plugin/html/js/sidepanel.js
+</p>The sender sends a simple object through the channel which has an <tt>action</tt> (currently always <tt>"breakpoint"</tt>), a <tt>line</tt> where the breakpoint is set, and <tt>enabled</tt> to indicate if it is being set or cleared.  The listener looks at the <tt>action</tt>, and has exactly one case (for <tt>"breakpoint"</tt>) and if tests if the breakpoint is to be <tt>enabled</tt> or not and then makes the appropriate update to the map.<br/>
+<h3>Testing if the Breakpoint has been Set
+</h3>
+So we want to test if we've hit the right breakpoint or not.  This is basically just a question of putting the last two things together and testing if we have an entry in <tt>breakpointLines</tt> for the method <tt>lineNo</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;(method&nbsp;==&nbsp;"Debugger.paused")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("paused:&nbsp;",&nbsp;params.reason,&nbsp;params.hitBreakpoints,&nbsp;params.callFrames);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.evaluateOnCallFrame",&nbsp;{&nbsp;callFrameId:&nbsp;params.callFrames[0].callFrameId,&nbsp;expression:&nbsp;"this.lineNo"&nbsp;}).then(resp&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lineNo&nbsp;=&nbsp;resp.result.value;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("line&nbsp;#:",&nbsp;lineNo);<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(breakpointLines[lineNo])&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("actual&nbsp;breakpoint");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.resume").then(resp&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("resume&nbsp;response",&nbsp;resp);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_MATCHED_BREAKPOINT:cdp-till/plugin/js/service-worker.js
+</p>If we do, we have to stop and go into "debug mode", otherwise we carry on.  What is debug mode?  Well, quite a lot of hard work, so for now we just log a message.<br/>
+<h3>Marking the source
+</h3>
+The first thing we want to do in "debug mode" is to mark the source line that we have hit as the current line to debug.  Let's make the background a pleasant lime green.<br/>
+<br/>
+This requires the reverse of what we did above to let the service worker know about the <i>setting</i> of the breakpoint: the service worker now needs to alert the sidepanel that the breakpoint has been hit.<br/>
+<br/>
+The roles may be reversed, but the mechanism is much the same.  Here's the sender first this time:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;(method&nbsp;==&nbsp;"Debugger.paused")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("paused:&nbsp;",&nbsp;params.reason,&nbsp;params.hitBreakpoints,&nbsp;params.callFrames);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.evaluateOnCallFrame",&nbsp;{&nbsp;callFrameId:&nbsp;params.callFrames[0].callFrameId,&nbsp;expression:&nbsp;"this.lineNo"&nbsp;}).then(resp&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lineNo&nbsp;=&nbsp;resp.result.value;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("line&nbsp;#:",&nbsp;lineNo);<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(breakpointLines[lineNo])&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.runtime.sendMessage({&nbsp;action:&nbsp;"hitBreakpoint",&nbsp;line:&nbsp;lineNo&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.resume").then(resp&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("resume&nbsp;response",&nbsp;resp);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_MARK_BREAKPOINT:cdp-till/plugin/js/service-worker.js
+</p>In the sidepanel, we listen for this event and then update the currently marked line (clearing the old one if needed).  I quietly updated the code that parses the source file to track the <tt>tr</tt>s as we create them and stored that in <tt>sourceLines</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+chrome.runtime.onMessage.addListener(function(request,&nbsp;sender,&nbsp;respondTo)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;(request.action)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"hitBreakpoint":&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;l&nbsp;=&nbsp;request.line;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(breakAt)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;breakAt.classList.remove("current-break");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;breakAt&nbsp;=&nbsp;sourceLines[l].children[1];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;breakAt.classList.add("current-break");<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;default:&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("message:",&nbsp;request);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_MARK_BREAKPOINT:cdp-till/plugin/html/js/sidepanel.js
+</p>And the line gets marked as we break.  We can't do anything here yet - even continue - but that's for another time.<br/>
+<h2>Conclusions
+</h2>
+In this episode, we've broken the back of all the things we need to do.  We've used the debugger API, examined source files, set breakpoints, handled breakpoints being hit, continued and figured out how to evaluate expressions in the current context.<br/>
+<br/>
+It may not seem the same to you, but to me it feels as if I have answered almost all of the "can I?/can't I?" questions here.  Everything that follows may be things that I haven't done before, but it feels like I am onto simple coding, not investigation and experimentation.  Expect the pace to pick up again.<br/>
+<br/>
+We will have to come back to one remaining difficult question, which is whether or not we can look at the DOM in the target, which would seem to require the use of "content scripts" which I have read about but not used yet.<br/>

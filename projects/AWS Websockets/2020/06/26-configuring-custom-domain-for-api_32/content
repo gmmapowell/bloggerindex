@@ -1,0 +1,58 @@
+<br/>
+Yesterday I was trying to configure a custom domain for one of my sites working in API Gateway.  At the end of the day, everything you would expect to have to be there was there, but I found the process very hard to comprehend.  While I'm not going to directly recount my experiences - that would be too painful - this is hopefully a somewhat simplified, annotated guide to what I did.<br/>
+<h1>Route 53</h1>
+Most of the Amazon documentation about this will tell you how to do this, that and the other in Route 53 - Amazon's DNS service.  I'm sure that it all works and although I <italic>think</italic> they say that you don't have to use Route 53 I went down a deep bunnyhole trying to establish the right records on Route 53 that appears to have been completely unnecessary (on a practical level).<br/>
+<br/>
+It was, however, while I was doing this that I understood the vital piece of information that I was missing.  But, no spoilers …<br/>
+<h1>Assumptions</h1>
+First off, I'm assuming that just by reading this you know what AWS is, have an account and basically know your way around the console.  If you don't, then you probably don't want to do any of this …<br/>
+<br/>
+I'm also assuming that you know a little bit about DNS and have some provider (whether AWS or otherwise) which registers and manages domains for you and will enable you to play with their DNS records, in particular, to create an <tt>Alias</tt> or <tt>CNAME</tt> record.  If you don't know what I'm talking about, you probably don't want to do this; if it sounded plausible until you reached the <tt>CNAME</tt> bit, you probably want to look at the help pages or forums for your provider.  This is often under the set of "Advanced" or "Do Not Touch" features.<br/>
+<br/>
+Assuming you are still with me, I'm going to assume that you have configured an  <a href='https://console.aws.amazon.com/apigateway/home'>API Gateway</a> already and that you know the (so-called 'custom') domain that you want to serve it on.  I'm assuming that you have some request that "works" with the default domain.  If not, I suggest you get that to work first.<br/>
+<br/>
+Because API Gateway is secure, you need to provide a certificate through ACM (the Amazon Certificate Manager).  This (obviously) needs to be a certificate which names the domain that you wish to use.  This process is a little tricky in itself and I should have probably blogged about that when I did it a couple of weeks ago.<br/>
+<br/>
+Finally (and possibly a bit more tricky), I'm going to assume that you have considered the ramifications of "edge-optimised" vs "regional" API gateways and that you have gone with regional.  This is all a bit complicated (too complicated for me?) but basically if you have "edge-optimised" gateways, you will need to set cloudfront up across them in order to do this.  I didn't try that, so the rest of this article may or may not be relevant.  If you aren't sure, the "Endpoint type" column on the API Gateway screen says if an endpoint is <tt>Regional</tt> or <tt>Edge</tt>.<br/>
+<h1>Creating a Custom Domain Name</h1>
+The first step is to create a "Custom Domain Name" in API Gateway.  This does not work in at all the way that I would expect or match any of my mental models, so I will try and explain it from my point of view.  I would expect that the option would be called "bind to domain name" or "map domain name to stage" and would be an option on a specific stage of a specific gateway.  The functionality is <italic>exactly</italic> what I would expect, but you reach it through a completely different route.<br/>
+<br/>
+Note the ID of the gateway you want to bind (that's the string of 10 or so random alphanumerics, not the more user-friendly "Name") but <bold>do not</bold> click on it.  Instead click on the sidebar menu item "Custom domain names".<br/>
+<br/>
+This will take you to a simple screen which has a search box and a create button.  Click the create button to open up a detail window.<br/>
+<br/>
+In the "Domain name" box, put the domain name you want to bind.<br/>
+<br/>
+In the "Configuration" section, you will (probably) want to select "Regional" and "TLS 1.2".  You then need to choose the appropriate certificate from the ACM.<br/>
+<br/>
+Add any tags you want and click "Create".<br/>
+<br/>
+You could easily be forgiven for thinking that you are done at this point but <bold>you are not</bold> (I have to forgive you since this is where I went wrong).<br/>
+<br/>
+You should now be on a screen with a label "Domain name details".  It all looks pretty reasonable and like what you just specified.  But scroll down.  Keep on scrolling.  Yes, there.  The section that says "API mappings".  This is what you need to configure in order to bind this domain name to your API Gateway.<br/>
+<h2>Configure API Mappings</h2>
+Click the button that says "Configure API Mappings".  On the screen that appears, click "Add new mapping".  You now need to select the correct gateway (API) by comparing the id to the one you remembered earlier (while the name is shown it is not guaranteed to be unique) and the correct stage.  It is also possible to bind individual domains to sub-paths of API Gateway, although I personally don't have a use for that.<br/>
+<br/>
+Click "Save".  You should be returned to the "Domain name details" screen.<br/>
+<h1>Configuring DNS</h1>
+Internally, what has happened here is that API Gateway has cunningly created a new, forwarding web server with a new DNS name.  If you look down the list of configuration options you will see an "API Gateway domain name" that looks like nothing you've seen before.  All of mine start with "d-" and then have a 10-character name that is most assuredly not one I've seen before.<br/>
+<br/>
+What's cunning about this server is that if you make an HTTP request to it telling it that you want <italic>it</italic> as the 'Host', it will return that certificate.  If you tell it that the 'Host' name is your custom name, it will return <italic>that</italic> certificate (when we've finished, you can check that using <tt>curl -v</tt>, or otherwise).<br/>
+<br/>
+So now all you need to do is to point your DNS of record at this DNS name.  Exactly how you do that depends on your DNS provider.  AWS will continually push you towards using Route 53, and it seems that there instructions in that regard are correct, but given that I don't use Route 53 on a daily basis I tried to avoid that and it all worked fine.<br/>
+<br/>
+Simply set up a <tt>CNAME</tt> record (AWS, and possibly others, refer to this as an <tt>Alias</tt>).  The value of the <tt>CNAME</tt> record needs to be the API Gateway domain name quoted above with a final trailing '<tt>.</tt>'. The purpose of this final dot is to indicate that it is an absolute DNS name.  Depending on your DNS provider, it may or may not be necessary for you to actually enter it.<br/>
+<h1>Testing</h1>
+Given that you have a working API gateway, you should now be able to substitute the API Gateway domain name quoted above in place of the default domain name AND the stage (together with any prefix path you may have chosen to specify in your mapping).  This should work immediately - even before you have configured your DNS.<br/>
+<br/>
+I'm not really sure what to tell you if it doesn't - the whole reason for this blog is that I spent a good hour or more thrashing yesterday because I couldn't figure out the problem (which was that I hadn't set up a mapping from my custom domain name).<br/>
+<br/>
+Assuming that works, try using your "custom" domain name in place of the API Gateway domain name.<br/>
+<br/>
+There's a very good probability that this doesn't work.  DNS takes a while to propagate for all kinds of reasons.  If your DNS provider also offers hosting, try from one of those machines - they are "closer" to the source of the change and will see it sooner.  Otherwise your best bet is to wait for a while.<br/>
+<br/>
+You can use the tool <tt>nslookup</tt> (where available) to check whether your DNS is reporting the existence of the domain and you can use <tt>ping</tt> to see if it responds.  Or you can just try using <tt>curl</tt> or your browser until it gives in.  But seriously, it can take literal hours for DNS changes to propagate around the world so don't panic.<br/>
+<br/>
+If you see that the DNS <italic>has</italic> propagated, and it still doesn't work, then you have probably configured the <tt>CNAME</tt> incorrectly.  The most likely options are that you mistyped (or mis-copied) it and that you either didn't  - or did, depending on your provider - provide the final dot.<br/>
+<h1>Conclusion</h1>
+Configuring a custom domain for AWS API Gateway is actually quite simple but, IMHO, the interface is poorly designed and then poorly explained.  If you don't make any mistakes, the process is straightforward, but if you do any one of the steps wrong, you receive very little feedback about where the problem might be.<br/>

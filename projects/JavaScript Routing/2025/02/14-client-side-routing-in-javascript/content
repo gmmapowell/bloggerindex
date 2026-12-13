@@ -1,0 +1,541 @@
+This is a small thing that I'm just doing here so that I can nail down some issues in my own mind.  For me at least, there is nothing really "new" here, just a consolidation of things that I think I know into one place.<br/>
+<br/>
+Client-side routing is key to having "single page web applications" behave like "normal web applications" in that: they should you what you expect when you visit a URL; the URL updates as you navigate through the app; you can bookmark individual pages within the app; and the back button works in a "logical" way, if not necessarily the way in which you would expect.<br/>
+<br/>
+I don't think perfection can currently be achieved though.  In particular, annoying as it is to me, if you specify a "brand new" URL (either by typing it in the address bar or clicking on a bookmark), it seems to me that the browser takes over and will not let the current application intercept the new path within its own context.  If it turns out that I have just missed something - or if it changes - I will issue a retraction.  In the meantime, let's get on with what I do know.<br/>
+<br/>
+I have put a "live" version of this on a website,  <a href='https://jshistory.gmmapowell.com'>jshistory.gmmapowell.com</a>, which has all the versions next to each other (called <tt>v1</tt>, <tt>v2</tt>, etc.).  You can look at the examples I've shown here by visiting those pages.  If you look at the git repo, it's all in one directory, but the tag (e.g. <tt>JSHISTORY_V3</tt>) will tell you which is the corresponding version on the website.  I'm doing that somewhat manually, so hopefully it all stays in sync.<br/>
+<h2>The Basic Setup
+</h2>
+I'm not going to do anything too amazing.  In particular, when we do something to "navigate" to a "page" (by chainging the URL), the actual page layout is not going to change.  All that is going to happen is a log message is going to be put in the box in the middle of the screen.  The box should just have more and more messages in it - if it ever goes back to just <tt>application loaded</tt>, that will be because the application has been reloaded from the server, which is something we are trying to avoid.<br/>
+<br/>
+The HTML outlines our basic setup and page layout:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;<b>!DOCTYPE</b>&nbsp;html&gt;<br/>
+&lt;<b>html</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>head</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>title</b>&gt;Experiments with History and Paths&lt;<b>/title</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>link&nbsp;rel</b>="stylesheet"<b>&nbsp;type</b>="text/css"<b>&nbsp;href</b>="css/history.css"&gt;<br/>
+&nbsp;&nbsp;&lt;<b>/head</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>body</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>div&nbsp;class</b>="main"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>div&nbsp;class</b>="title"&gt;Experiments with history and paths&lt;<b>/div</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>div&nbsp;class</b>="logging"&gt;&lt;<b>/div</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/div</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>script&nbsp;src</b>="js/history.js"<b>&nbsp;type</b>="module"<b>&nbsp;charset</b>="UTF-8"&gt;&lt;<b>/script</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>/body</b>&gt;<br/>
+&lt;<b>/html</b>&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V1:jshistory/index.html
+</p>Apart from the boilerplate, this specifies that we want to load the CSS file <tt>css/history.css</tt> and the Javascript module <tt>js/history.js</tt>.  I'm not actually using modules, but I've got into the habit now.<br/>
+<br/>
+The actual HTML consists of a "main" frame, which is going to take up the whole screen and have a blue background; a title element across the top; and an inner frame with a lighter background for all the logging information to go in.<br/>
+<br/>
+The CSS is CSS and basically passes without comment, except for a few notes:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+body&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;margin:&nbsp;0px;<br/>
+}<br/>
+.main&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;width:&nbsp;100vw;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;height:&nbsp;100vh;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;background-color:&nbsp;lightblue;<br/>
+}<br/>
+.title&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;text-align:&nbsp;center;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;font-size:&nbsp;20px;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;height:&nbsp;10%;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;padding-top:&nbsp;10px;<br/>
+}<br/>
+.logging&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;position:&nbsp;relative;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;background-color:&nbsp;aliceblue;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;height:&nbsp;80%;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;margin-left:&nbsp;10%;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;margin-right:&nbsp;10%;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;padding:&nbsp;1px;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;overflow-y:&nbsp;scroll;<br/>
+}<br/>
+.message&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;margin:&nbsp;10px&nbsp;10px&nbsp;0px&nbsp;10px;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;border:&nbsp;solid&nbsp;black&nbsp;1px;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;padding:&nbsp;7px;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;font-family:&nbsp;monospace;<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V1:jshistory/css/history.css
+</p>The <tt>body</tt> of an HTML document is set by default to have a margin of <tt>16px</tt> because that gives white space around a "just text" document.  But it's ugly if you want a solid background, so it's best to override it.<br/>
+<br/>
+The <tt>logging</tt> class has a <tt>position</tt> of <tt>relative</tt>, not because we want to move it from its default position, but because we want it to become a "positioned" element so that it is the "positioned" parent of the elements we will add to it (I will explain why below).  It also has a <tt>padding</tt> of <tt>1px</tt> to avoid the  <a href='https://www.sitepoint.com/collapsing-margins/#h-key-takeaways'>collapsing margins problem</a> in which the top margin of the first nested element is applied to the outer box.  The <tt>overflow-y</tt> is set to <tt>scroll</tt> so that this box will scroll (rather than the whole page) when we have too many messages.<br/>
+<br/>
+The <tt>message</tt> class is not used directly in the HTML but is applied to the messages we generate in JavaScript.  It has a top border but not a bottom border since these will be collapsed into each other anyway, so it's better to be explicit about what we expect to happen.<br/>
+<br/>
+Turning to the JavaScript code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;logArea&nbsp;=&nbsp;document.querySelector(".logging");<br/>
+<br/>
+function&nbsp;scrollTo(elt)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;logArea.scrollTo(0,&nbsp;elt.offsetTop&nbsp;+&nbsp;elt.offsetHeight&nbsp;-&nbsp;logArea.clientHeight);<br/>
+}<br/>
+<br/>
+function&nbsp;write(msg)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;elt&nbsp;=&nbsp;document.createElement("div");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;elt.className&nbsp;=&nbsp;"message";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;elt.append(document.createTextNode(msg));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;logArea.append(elt);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;scrollTo(elt);<br/>
+}<br/>
+<br/>
+write("application&nbsp;loaded");<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V1:jshistory/js/history.js
+</p>This first makes sure that it can find the element tagged <tt>logging</tt> in order to write to it.  The <tt>scrollTo</tt> function enables us to scroll to any given element within <tt>logging</tt>.  The <tt>offsetTop</tt> returns the distance from the "inside" of the first ancestor element which is explicitly positioned (which is <tt>logging</tt> because we specified its <tt>position: relative;</tt> in the CSS above) and the <tt>offsetHeight</tt> is the height of the element.  The <tt>clientHeight</tt> of <tt>logArea</tt> is the inside height of the containing element and thus the calculation we do here should scroll the contents of the container to align the bottom of <tt>elt</tt> with the bottom of the container.<br/>
+<br/>
+The <tt>write</tt> method takes a text message, creates an element and a text node, styles the element to be of class <tt>message</tt>, and then appends it to the <tt>logArea</tt> and scrolls the <tt>logArea</tt> to ensure that it is showing.<br/>
+<br/>
+This all works fine as is, but in order to be able to specify "interesting" paths as URLs and still return the correct webapp HTML, we need to do a little monkeying.  Since I'm using Apache, this goes in the <tt>.htaccess</tt> file using the <tt>rewrite_mod</tt>.  I'm not going to explain this in detail here, but this is the file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+RewriteRule (js/.*)<tt> </tt>1 [L]<br/>
+RewriteRule (css/.*)<tt> </tt>1 [L]<br/>
+RewriteRule ^.*$ index.html<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V1:jshistory/HTACCESS
+</p>The third line is the one that says "rewrite any path to <tt>index.html</tt>", but we don't want it to be <i>any</i> file.  If the path is <tt>js/</tt> or <tt>css/</tt>, we will want to return those files specifically.  While this may seem "obvious", it's easily overlooked, and I did just that this morning and wasted half an hour trying to figure out why the mime type on my JS file was wrong and unacceptable (it wasn't, in fact, just the mime type that was wrong: it was the whole file).<br/>
+<br/>
+The first two lines handle the <tt>js/</tt> and <tt>css/</tt> paths and basically say "serve the file the user asked for" and the third line says "anything else, send back index.html".  This file goes under <tt>v1</tt>, etc. so doesn't apply to <tt>favicon.ico</tt> and is separate for each version of the webapp.  Although I've put it in the repository as <tt>HTACCESS</tt>, my deployment script renames it to <tt>.htaccess</tt>.<br/>
+<br/>
+You can check all this works properly by visiting these pages:<br/>
+<ul>
+  <li>the obvious one -  <a href='https://jshistory.gmmapowell.com/v1'>jshistory.gmmapowell.com/v1</a>
+  <li>a nested link -  <a href='https://jshistory.gmmapowell.com/v1/hello/world'>jshistory.gmmapowell.com/v1/hello/world</a>
+</ul>
+<h2>Adding Some Links
+</h2>
+So we have an application, but it isn't very interesting.  What we need is to be able to attempt to navigate around the site.  So I'm now going to add a "button bar" to the top (like a toolbar or whatever), and I'm going to put four different gadgets in it.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;!DOCTYPE&nbsp;html&gt;<br/>
+&lt;html&gt;<br/>
+&nbsp;&nbsp;&lt;head&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;title&gt;Experiments&nbsp;with&nbsp;History&nbsp;and&nbsp;Paths&lt;/title&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;link&nbsp;rel="stylesheet"&nbsp;type="text/css"&nbsp;href="css/history.css"&gt;<br/>
+&nbsp;&nbsp;&lt;/head&gt;<br/>
+&nbsp;&nbsp;&lt;body&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div&nbsp;class="main"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div&nbsp;class="title"&gt;Experiments&nbsp;with&nbsp;history&nbsp;and&nbsp;paths&lt;/div&gt;<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div&nbsp;class="buttons"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;button&nbsp;onclick="url('first')"&gt;first&lt;/button&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;button&nbsp;onclick="url('down/again')"&gt;down/again&lt;/button&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;a&nbsp;href="linkto"&gt;linkto&lt;/a&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;span&nbsp;class="likelink"&nbsp;onclick="url('textlink')"&gt;textlink&lt;/span&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/div&gt;<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div&nbsp;class="logging"&gt;&lt;/div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;/div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;script&nbsp;src="js/history.js"&nbsp;type="module"&nbsp;charset="UTF-8"&gt;&lt;/script&gt;<br/>
+&nbsp;&nbsp;&lt;/body&gt;<br/>
+&lt;/html&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V2:jshistory/index.html
+</p>Two of them are buttons, called "first" and "inner/again".  These will attempt to link to "/first" and "/inner/again".  Then I have a "regular" anchor link called "linkto".  And then I have something that looks similar, called "textlink", which is styled to make it look like a hyperlink but is actually just text, for which I have added a click event.<br/>
+<br/>
+Apart from the "regular" anchor link (<tt>linkto</tt>), these all give the appearance of working: the message appears in the logging area as you would expect.  What <b>doesn't</b> happen is that the URL does not change.  We need to fix that.  The regular anchor link causes the page to refresh and go back to just showing "application loaded".  This is always a clue we have done something "wrong".  (This needs quite a bit more effort and we will return to that later; for now, ignore it.)<br/>
+<br/>
+The CSS for this isn't interesting.  And on the JavaScript side, all I've done is added the <tt>url</tt> function, which for now just logs the message:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;url(goto)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;write(goto);<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V2:jshistory/js/history.js
+</p><h2>Introducing the History API
+</h2>
+Everybody talks about the History API as if it is some amazing thing.  It isn't, and it's very frustrating what it can't do.  I understand that this is for security reasons (it doesn't want "this app" being able to see where else the user has been) but from the perspective of a webapp developer, it would be nice if it solved that problem by only telling you about the user history <b>within</b> your application, but told you <b>everything</b> within your application.<br/>
+<br/>
+Winding back to the beginning, the History API is basically a programmatic version of the "back" and "forward" buttons on your browser.  You can call <tt>history.back()</tt> and <tt>history.forward()</tt> to <i>literally</i> simulate the pushing of those buttons.  You can also call <tt>history.go(<i>n</i>)</tt> where <i>n</i> is an integer which is negative to go back a number of pages, positive to go forward, or <tt>0</tt> to reload the current page (not something we want to do, obviously - we are trying to avoid reloads).<br/>
+<br/>
+You can also see how big the history is using <tt>history.length</tt>, but this isn't as useful as it might first appear, since you cannot see where in that you are, and any number of entries (especially at <tt>0</tt> and <tt>history.length-1</tt>) might well not be in your application.<br/>
+<br/>
+So that might all be useful in certain situations, but not for us.  The final property on <tt>history</tt> is called <tt>state</tt> and by default is <tt>null</tt>.  We will look at how to set it in a moment, and it may be useful to see the current state to decide on a course of action.  What you can't do is see the <tt>state</tt> or <tt>url</tt> for any other page in the history stack.<br/>
+<br/>
+But you can manipulate the stack.  You can add items to it by calling <tt>pushState</tt> and change the current top item using <tt>replaceState</tt>.  Because of the lack of transparency from the API (even in the debugger), it's hard to tell exactly what happens when you do these, however, and I don't feel  <a href='https://developer.mozilla.org/en-US/docs/Web/API/History/pushState'>the documentation</a> makes it as clear as it could.  But hopefully we can experiment and attempt to characterize the API.  For example, when we push a new state, does it insert it or clear the rest of the stack and replace that with the new entry?<br/>
+<br/>
+So let's make the <tt>url</tt> function we are already calling using <tt>pushState</tt> to try and update the URL (we should see the URL in the address bar change) and report on that and the new length of the stack.  We'll also get it to store something in the <tt>state</tt> variable: an auto-incrementing ID that we can then read back.  This will also appear in the tracing.<br/>
+<br/>
+There are complications in JavaScript around dealing with relative paths and resolving them which I don't want to get into yet (although I may come back to it).  So to avoid that, I am going to build an explicit path.  To do that, I need to first figure out which version you are using, so I added this to the top of my JavaScript:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;pushid&nbsp;=&nbsp;1;<br/>
+<b>var</b>&nbsp;version&nbsp;=&nbsp;figureVersion(window.location.pathname);<br/>
+<br/>
+function&nbsp;figureVersion(path)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;idx&nbsp;=&nbsp;path.indexOf('/',&nbsp;1);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(idx&nbsp;==&nbsp;-1)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;path;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;path.substring(0,&nbsp;idx);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V3:jshistory/js/history.js
+</p>This is my first attempt to implement <tt>url</tt>, and I was a little surprised at what happened:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;url(goto)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;url&nbsp;=&nbsp;window.location;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;url.pathname&nbsp;=&nbsp;version&nbsp;+&nbsp;'/'&nbsp;+&nbsp;goto;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;write("pushing&nbsp;"&nbsp;+&nbsp;pushid&nbsp;+&nbsp;"&nbsp;to&nbsp;"&nbsp;+&nbsp;goto&nbsp;+&nbsp;":&nbsp;url&nbsp;=&nbsp;"&nbsp;+&nbsp;url);<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V3:jshistory/js/history.js
+</p>You can try it for yourself by visiting  <a href='https://jshistory.gmmapowell.com/v3'>jshistory.gmmapowell.com/v3</a> and clicking on first.  That's right.  The page reloads, which, as I've said before, is always a losing lottery ticket in the single-page webapp game.<br/>
+<br/>
+The reason, of course, is that assigning to <tt>window.location</tt> forces a refresh.  And even though I'd assigned <tt>window.location</tt> to another variable, it isn't what you call it that matters, but what value it has.  It looks like a URL, but it's actually a more active thing, a <tt>Location</tt>.  So let's try that again.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;url(goto)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;url&nbsp;=&nbsp;new&nbsp;URL(window.location.href);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;url.pathname&nbsp;=&nbsp;version&nbsp;+&nbsp;'/'&nbsp;+&nbsp;goto;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;write("pushing&nbsp;"&nbsp;+&nbsp;pushid&nbsp;+&nbsp;"&nbsp;to&nbsp;"&nbsp;+&nbsp;goto&nbsp;+&nbsp;":&nbsp;url&nbsp;=&nbsp;"&nbsp;+&nbsp;url&nbsp;+&nbsp;";&nbsp;stack&nbsp;=&nbsp;"&nbsp;+&nbsp;window.history.length);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;window.history.pushState({unique:&nbsp;pushid++},&nbsp;null,&nbsp;url);<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V4:jshistory/js/history.js
+</p>That's better.  By copying the URL before we attempt to write to it, we have detached it from the <tt>Location</tt> object.  We can now set the URL in the address bar by calling <tt>pushState</tt>.  And we are done:  all the buttons (except the anchor link) work in the way we expect and report an ever-increasing stack size.<br/>
+<br/>
+Not that we're done yet.<br/>
+<br/>
+(If you're wondering, the <tt>null</tt> middle argument to <tt>pushState</tt> is a weird beast.  It is described as <tt>title</tt> but is not used as the window title.  In fact, it doesn't seem to be used at all.  So I always set it to null.)<br/>
+<h2>Handling the Page Load
+</h2>
+There are two things we need to consider on the initial page load.  Recording where we are, and putting something on the stack to go back to.<br/>
+<br/>
+In some ways, everything we're doing here is a classic "synchronization" or "caching" problem.  We have two things that need to be kept in sync, but they are independent, and we need to make sure that we know which has changed and then change the other.  Above, we looked at what happened when our app wanted to change the current route: and then we updated the address bar to follow suit.  Here, we are looking at when the app first loads with a specific route set; then we need to update our app accordingly.  We are just going to log a message about where we are, but a "real" application would obviously need to show the desired content for the specified route.<br/>
+<br/>
+If the user selects a route "within" our app, it is perfectly possible that they would then expect that "going back" would take us somewhere else in our app (they might also expect to go back exactly where they came from; it's hard to know what users expect).  We will assume that they want us to completely take over and have "back" go back to our home page.  This means we need to put an extra element into the history stack, "below" as it were, the one that we're at.  You can't actually do that, so what we are going to do is to "replace" this one with our home url, and then push the current url, and log both of these actions.<br/>
+<br/>
+Of course, if a user selects the home page of our app, we just log that and we're done.<br/>
+<br/>
+On the upside, there is no problem knowing when the page has loaded: it is the only time when it runs through all of our initialization JavaScript (which is why the "Application Loaded" message only comes out once).<br/>
+<br/>
+Clear?  Then let's begin by adding a new method call at the end to our "initialization" phase:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+write("application&nbsp;loaded:&nbsp;"&nbsp;+&nbsp;version);<br/>
+handleLoad(window.location.origin,&nbsp;window.location.pathname.substring(version.length));<br/>
+</span>
+</blockquote>
+On loading, we disassemble the <tt>window.location</tt> and pass the origin (<tt>https://jshistory.gmmapowell.com/</tt>) and the path (shorn of the version identifier) to a new method <tt>handleLoad</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;handleLoad(origin,&nbsp;route)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(route&nbsp;==&nbsp;"/")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;write("loaded&nbsp;with&nbsp;root;&nbsp;setting&nbsp;state&nbsp;to&nbsp;"&nbsp;+&nbsp;pushid&nbsp;+&nbsp;";&nbsp;stack&nbsp;=&nbsp;"&nbsp;+&nbsp;window.history.length);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;window.history.replaceState({unique:&nbsp;pushid++},&nbsp;null);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;nested&nbsp;=&nbsp;new&nbsp;URL(window.location.href);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;root&nbsp;=&nbsp;new&nbsp;URL(window.location.href);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;root.pathname&nbsp;=&nbsp;version&nbsp;+&nbsp;"/";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;write("loaded&nbsp;with&nbsp;route&nbsp;"&nbsp;+&nbsp;route&nbsp;+&nbsp;";&nbsp;replacing&nbsp;with&nbsp;"&nbsp;+&nbsp;root&nbsp;+&nbsp;"&nbsp;as&nbsp;"&nbsp;+&nbsp;pushid&nbsp;+&nbsp;";&nbsp;stack&nbsp;=&nbsp;"&nbsp;+&nbsp;window.history.length);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;window.history.replaceState({unique:&nbsp;pushid++},&nbsp;null,&nbsp;root);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;window.history.pushState({unique:&nbsp;pushid},&nbsp;null,&nbsp;nested);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;write("pushing&nbsp;"&nbsp;+&nbsp;nested&nbsp;+&nbsp;"&nbsp;as&nbsp;"&nbsp;+&nbsp;pushid&nbsp;+&nbsp;";&nbsp;stack&nbsp;=&nbsp;"&nbsp;+&nbsp;window.history.length);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;pushid++;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V5:jshistory/js/history.js
+</p>This divides into two main cases: has the user asked for the "root" of the application (the home page, as it were) or a nested page?<br/>
+<br/>
+Not much needs doing if this was the root page: we replace the state with a state object (in lieu of the default <tt>null</tt>) but the path stays the same.<br/>
+<br/>
+On the other hand, if the user has selected a nested page, we want to <i>replace</i> the current state AND url with an appropriate state and the "root" url; and then <i>push</i> a new state and the requested url.  I want to repeat that this is <i>a choice</i>: we could just update the state or we could push multiple in-between urls representing "the most common way" of getting to the request url.  This is only really possible to determine in the context of both the application and the intended user experience.<br/>
+<br/>
+One point of note: the moment you replace the state (or push a new one), the value of <tt>window.location</tt> is automatically updated, so it is possible to capture the value of <tt>nested</tt> <i>before</i> we perform the call to <tt>replaceState</tt>.<br/>
+<br/>
+I also made a couple of minor changes to try and make the value of <tt>pushid</tt> always line up with the message displayed in the box.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;url(goto)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;url&nbsp;=&nbsp;new&nbsp;URL(window.location.href);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;url.pathname&nbsp;=&nbsp;version&nbsp;+&nbsp;'/'&nbsp;+&nbsp;goto;<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;window.history.pushState({unique:&nbsp;pushid},&nbsp;null,&nbsp;url);<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;write("pushing&nbsp;"&nbsp;+&nbsp;pushid&nbsp;+&nbsp;"&nbsp;to&nbsp;"&nbsp;+&nbsp;goto&nbsp;+&nbsp;":&nbsp;url&nbsp;=&nbsp;"&nbsp;+&nbsp;url&nbsp;+&nbsp;";&nbsp;stack&nbsp;=&nbsp;"&nbsp;+&nbsp;window.history.length);<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;pushid++;<br/>
+</span>}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V5:jshistory/js/history.js
+</p><h2>Handling that Pesky &lt;a&gt; Link
+</h2>
+It is, of course, possible to build your complete application without using any explicit <tt>&lt;a&gt;</tt> links.  It is also possible to do it with them, and it would be good if our application could cope with that choice.  Since we have an <tt>&lt;a&gt;</tt> link which doesn't currently work, let's try and wire it up.<br/>
+<br/>
+Once processing of an <tt>&lt;a&gt;</tt> link has started, it's too late and there's basically nothing we can do to bring ourselves back from the brink.  Instead, we need to target all the <tt>&lt;a&gt;</tt> links in the document and make sure that they call <b>our</b> function, not exhibit the default behaviour.  We can do this by adding a <tt>click</tt> event handler onto the document, and then checking if it's a local <tt>&lt;a&gt;</tt> link.  The code is not that hard:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;captureLocalAHref(origin)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;document.addEventListener('click',&nbsp;(ev)&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;t&nbsp;=&nbsp;ev.target;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(t.tagName&nbsp;===&nbsp;'A'&nbsp;&amp;&amp;&nbsp;t.origin&nbsp;===&nbsp;origin)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ev.preventDefault();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;url(t.pathname.substring(version.length+1));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V6:jshistory/js/history.js
+</p>The listener checks that the link being clicked is an <tt>&lt;a&gt;</tt>, and that the origin in the referenced URL matches our origin (if it doesn't, we can't handle the link locally).  If both these criteria are met, <tt>preventDefault</tt> is called on the event to make sure that the link is not automatically followed, and then our <tt>url</tt> method is called to perform the local routing.<br/>
+<br/>
+We install this handler at the end of the script:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+captureLocalAHref(window.location.origin);<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V6:jshistory/js/history.js
+</p><h2>Can I Just Go Back?
+</h2>
+If you try pushing the back button on your browser, you should see the URL in the address bar change and, magically, the page does not reload.  Once you've gone back, you should be able to go forward, and everything should behave just as you wanted it to.  At least, as far as the address bar goes.  But the logging area is not being updated.  Since this is a proxy for updating the content on the screen, this means that while back and forward update the URL, they would not cause the content on the screen to change.  Not ideal.<br/>
+<br/>
+Let's fix that.<br/>
+<br/>
+There is a <tt>window</tt> event called <tt>popstate</tt> which we can capture to handle this.  We can add a handler at the end of our script like so:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+capturePopstate();<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V7:jshistory/js/history.js
+</p>This will then add the event handler onto the window, like so:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;capturePopstate()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;window.addEventListener("popstate",&nbsp;(ev)&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ev.preventDefault();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;moveTo(new&nbsp;URL(window.location.href),&nbsp;ev.state);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V7:jshistory/js/history.js
+</p>The event handler stops the "default" back action from happening, and then calls the <tt>moveTo</tt> function:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;moveTo(url,&nbsp;state)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;write("moved&nbsp;to&nbsp;"&nbsp;+&nbsp;state.unique&nbsp;+&nbsp;"&nbsp;at&nbsp;"&nbsp;+&nbsp;url&nbsp;+&nbsp;";&nbsp;stack&nbsp;=&nbsp;"&nbsp;+&nbsp;window.history.length);<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V7:jshistory/js/history.js
+</p>Note that this is a <i>new</i> function, not the <tt>url</tt> function we have been using up until now.  In the real world, these two functions will have a lot in common that should be extracted (in fact, <tt>moveTo</tt> might well be the extraction).  Specifically, the <tt>url</tt> function wants to change the <tt>History</tt> stack; <tt>moveTo</tt> does not - it just wants to use it.  Our implementation simply logs another message that it has moved up or down the stack and reports the unique id it found there along with the <i>current</i> url (which is passed in from <tt>window.location</tt>).  It also reports the current length of the stack, which should never be different from what it was before the method was called.<br/>
+<br/>
+(It is at this point where you are frustrated that you cannot see more information, even just how many frames are above and below you in the stack, let alone whether they are part of your app or not.  The <tt>unique</tt> id in this example is intended as a proxy for that, and I think it could be extended to keep track of where you are in the stack if you were that way inclined.)<br/>
+<br/>
+This is worth playing around with for a while, because it's really quite instructive. <a href='https://jshistory.gmmapowell.com/v7'>Start here</a> and click on a couple of the links.  You should see the URLs and unique numbers pop up.  Press back a couple of times and check that the unique numbers match the same URLs as they did going up.  Now press a link and then back.  You'll notice that a gap has now appeared in the unique numbers, and that the stack size has gone down.  "Forward" history is destroyed when you click on a new link.<br/>
+<h2>Suppressing History
+</h2>
+There are occasions when you don't actually want all of your history to be present.  As an example, if you are in a "shopping cart" experience, you want the different pages to be available while you are making your selections, etc. but once you have finished with the cart you want the whole thing to be suppressed and erased from history and just be left with a confirmation screen.  While I'm not going to change the overall shape of the application, I'm going to add another row of buttons that shows how this could work.<br/>
+<br/>
+You can see this  <a href='https://jshistory.gmmapowell.com/v9'>here</a>. (For full disclosure, this is pointing to the fully working version, so that I don't lock up your browser.  But  <a href='https://jshistory.gmmapowell.com/v8'>v8 does exist</a> if you want to look at that as well; but it will lock up on <tt>confirm</tt>.)<br/>
+<br/>
+The idea here is that you push the <tt>cart</tt> button (on the main row) when you want to enter the cart experience.  To make it somewhat realistic, it is only when you do this that the second row of buttons light up.  You can then go between the <tt>details</tt>, <tt>pay</tt>ment and <tt>review</tt> steps to your heart's content, and back works all the way through this.  But when you push the <tt>confirm</tt> button, all of those steps are collapsed and you can't get back to any of the intermediate steps.  Pushing the back button takes you back to where you were when you pushed <tt>cart</tt>.<br/>
+<br/>
+How does this work?  Well, it all ends up being a little complicated.  Certainly more complicated than I had expected.<br/>
+<br/>
+Part of that complication is due to the fact that I want the buttons to light up and turn off at the appropriate moments, but part of it is because of the History api.<br/>
+<br/>
+Let's start with the UI:  we can add the extra buttons to the HTML:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>div&nbsp;class</b>="buttons"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>button&nbsp;onclick</b>="url('first')"&gt;first&lt;<b>/button</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>button&nbsp;onclick</b>="url('down/again')"&gt;down/again&lt;<b>/button</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>a&nbsp;href</b>="linkto"&gt;linkto&lt;<b>/a</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>span&nbsp;class</b>="likelink"<b>&nbsp;onclick</b>="url('textlink')"&gt;textlink&lt;<b>/span</b>&gt;<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>button&nbsp;onclick</b>="launchCart()"<b>&nbsp;class</b>='launch-cart'&gt;cart&lt;<b>/button</b>&gt;<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/div</b>&gt;<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>div&nbsp;class</b>="cart&nbsp;buttons"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>button&nbsp;onclick</b>="cartStep('details')"&nbsp;disabled&gt;details&lt;<b>/button</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>button&nbsp;onclick</b>="cartStep('pay')"&nbsp;disabled&gt;pay&lt;<b>/button</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>button&nbsp;onclick</b>="cartStep('review')"&nbsp;disabled&gt;review&lt;<b>/button</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>button&nbsp;onclick</b>="cartStep('confirm')"&nbsp;disabled&gt;confirm&lt;<b>/button</b>&gt;<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/div</b>&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V8:jshistory/index.html
+</p>When the <tt>cart</tt> button on the original row is pressed, the <tt>launchCart</tt> method is invoked:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;launchCart()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cartStep("details");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;s&nbsp;=&nbsp;window.history.state;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s.launchCart&nbsp;=&nbsp;true;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;window.history.replaceState(s,&nbsp;null);<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V8:jshistory/js/history.js
+</p>This does two things: first it "moves" to the cart step <tt>details</tt>, and then it marks this step as being the first one of the "cart experience" by adding the <tt>launchCart</tt> property to the history <tt>state</tt> and then replacing the state.  This will (hopefully) enable us to identify the start of the cart experience when we come to leave the cart later.<br/>
+<br/>
+<tt>cartStep</tt> is the function which responds to the buttons on the second row (as well as being called from <tt>launchCart</tt>).  It handles moving to the relevant URL and making sure that the cart buttons are either enabled or disabled.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;cartStep(path)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(path&nbsp;!=&nbsp;"confirm")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;url(path);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cartEnabled(true);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;replaceConfirm();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cartEnabled(false);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V8:jshistory/js/history.js
+</p>The <tt>confirm</tt> button is fundamentally different from the other three.  The first three all just push a new state by calling our old friend <tt>url</tt>, and then make sure the cart buttons are enabled.  The <tt>confirm</tt> button squashes the stack, replacing the existing entries with <tt>/confirm</tt>, and then makes sure the cart buttons are <i>disabled</i>, thus moving back into the non-cart mode.<br/>
+<br/>
+The <tt>cartEnabled</tt> method is just vanilla monkeying with DOM:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;cartEnabled(enable)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;cartButtons&nbsp;=&nbsp;document.querySelectorAll(".cart.buttons&nbsp;button");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;b&nbsp;of&nbsp;cartButtons)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(enable)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b.removeAttribute("disabled");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b.setAttribute("disabled",&nbsp;"");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;launchBtn&nbsp;=&nbsp;document.querySelector(".buttons&nbsp;.launch-cart");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(enable)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;launchBtn.setAttribute("disabled",&nbsp;"");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;launchBtn.removeAttribute("disabled");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V8:jshistory/js/history.js
+</p>At the end of the file, we have to wire up the <tt>launchCart</tt> and <tt>cartStep</tt> methods so that we can reference them in the HTML:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+window.launchCart&nbsp;=&nbsp;launchCart;<br/>
+window.cartStep&nbsp;=&nbsp;cartStep;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V8:jshistory/js/history.js
+</p>All this just leaves us needing the <tt>replaceConfirm</tt> method.  Here's my first cut, which is what is in v8 (again, beware, this hangs the browser window):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;replaceConfirm()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;url&nbsp;=&nbsp;new&nbsp;URL(window.location.href);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;url.pathname&nbsp;=&nbsp;version&nbsp;+&nbsp;'/confirm';<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;while&nbsp;(true)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;top&nbsp;=&nbsp;window.history.state.launchCart;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;prev&nbsp;=&nbsp;window.history.state.unique;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;window.history.replaceState({&nbsp;unique:&nbsp;pushid&nbsp;},&nbsp;null,&nbsp;url);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;write("cart&nbsp;confirmed&nbsp;at&nbsp;"&nbsp;+&nbsp;prev&nbsp;+&nbsp;"&nbsp;replaced&nbsp;with&nbsp;"&nbsp;+&nbsp;pushid&nbsp;+&nbsp;"&nbsp;<b>for</b>&nbsp;confirmation:&nbsp;"&nbsp;+&nbsp;url&nbsp;+&nbsp;";&nbsp;stack&nbsp;=&nbsp;"&nbsp;+&nbsp;window.history.length);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;pushid++;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;window.history.back();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(top)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V8:jshistory/js/history.js
+</p>I'm not very happy with it anyway (<tt>while (true) { ... if (...) break; }}</tt> never sits well with me), but the real kicker here is that <tt>window.history.back()</tt> does not take <i>immediate</i> effect.  It only "does its thing" when it gets back to the event loop.  That means that this code is tricky (impossible?) to debug.  The moment you put it in the debugger, the event loop takes over and <tt>back()</tt> happens.  So what's the problem?  But the moment you let it rip, it hangs, just complaining that it's stuck in a loop.<br/>
+<br/>
+On top of that, the moment we call <tt>back()</tt>, we are setting up for our <tt>popstate</tt> event handler to be called.  This is not something we want on this occasion.  So let's go back to the drawing board.<br/>
+<h2>A More Complicated replaceConfirm()
+</h2>
+We don't need to throw the baby out with the bathwater, but we do need to have <tt>replaceConfirm</tt> collaborate with <tt>popstate</tt>.  That requires us to introduce a new (global) variable to track the fact that <tt>popstate</tt> needs to do something special.<br/>
+<br/>
+After some monkeying around, I decided that the most general thing I could do would be to introduce a function variable.  If <tt>null</tt>, we do the normal thing; if not <tt>null</tt>, we reset it to null and then call the function.<br/>
+<br/>
+So here's the variable:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;popMode&nbsp;=&nbsp;null;<br/>
+</span>
+</blockquote>
+And here is the update <tt>popstate</tt> handler:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;capturePopstate()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;window.addEventListener("popstate",&nbsp;(ev)&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ev.preventDefault();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(popMode)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;popFn&nbsp;=&nbsp;popMode;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;popMode&nbsp;=&nbsp;null;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;popFn();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;moveTo(new&nbsp;URL(window.location.href),&nbsp;ev.state);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V9:jshistory/js/history.js
+</p>Ironically, this now makes <tt>replaceConfirm</tt> <i>simpler</i>, mainly because all the loop stuff has gone:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;replaceConfirm()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;url&nbsp;=&nbsp;new&nbsp;URL(window.location.href);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;url.pathname&nbsp;=&nbsp;version&nbsp;+&nbsp;'/confirm';<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;atTop&nbsp;=&nbsp;window.history.state.launchCart;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;prev&nbsp;=&nbsp;window.history.state.unique;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;window.history.replaceState({&nbsp;unique:&nbsp;pushid&nbsp;},&nbsp;null,&nbsp;url);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;write("cart&nbsp;confirmed&nbsp;at&nbsp;"&nbsp;+&nbsp;prev&nbsp;+&nbsp;"&nbsp;replaced&nbsp;with&nbsp;"&nbsp;+&nbsp;pushid&nbsp;+&nbsp;"&nbsp;<b>for</b>&nbsp;confirmation:&nbsp;"&nbsp;+&nbsp;url&nbsp;+&nbsp;";&nbsp;stack&nbsp;=&nbsp;"&nbsp;+&nbsp;window.history.length);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pushid++;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(!atTop)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;popMode&nbsp;=&nbsp;replaceConfirm;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;window.history.back();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JSHISTORY_V9:jshistory/js/history.js
+</p>This function behaves in exactly the same way regardless of whether it is being called from the code processing the <tt>confirm</tt> button, or repeatedly from the <tt>popstate</tt> event handler.  Because the event handler automatically sets the <tt>popMode</tt> back to null, it only needs to consider setting it (to itself) if we have not reached the first step of the cart experience.<br/>
+<h2>One Last Wrinkle
+</h2>
+There's one last wrinkle which I tried to fix but failed.  Pressing <tt>confirm</tt> goes back a few items in the history and, on each occasion, sets the URL to be <tt>/confirm</tt>.  It seems to me that it should be possible to delete all the "forward history" at this point.  But when I tried calling <tt>pushState</tt>, which I felt would do that, it didn't.  I don't know why, although I suspect it has to do with JavaScript trying to protect you (the user) from me deleting your future history without you actively pushing a button.  I may revisit this at some point.<br/>
+<br/>
+It bugs me, but at the end of the day, it is "just" an elegance thing.  If the user wants to go "back" from the confirmation screen, they will get back where they expect to be.  They <i>can</i> go forward if they want; while it doesn't make any intuitive sense, all they will see are more confirmation screens: they won't ever end up in an inconsistent state, or have the option to confirm the same transaction again.<br/>
+<h2>Conclusion
+</h2>
+I came here primarily to nail down what all the steps and cases are to handle client side routing using the History API.  That being the case, it seems important to write down what I established:<br/>
+<ul>
+  <li>There are boring methods to move between the various pages in the history: <tt>back()</tt>, <tt>forward()</tt> and <tt>go()</tt>.
+  <li>You can't tell where in the history you are, or how much of it "stays" within this app, but you can see how much total history there is using <tt>history.length</tt>.
+  <li>You can see the state object associated with the current URL using <tt>history.state</tt>.
+  <li>When first loading the app, you may need to use <tt>replaceState</tt> and <tt>pushState</tt> to put in place the expected behaviour when the user attempts to go "back" from a nested page.
+  <li>At all other times, the navigation should be controlled within the app and there should be a single <tt>pushState</tt> and a corresponding change in screen layout.
+  <li>It is possible to add a document-level <tt>click</tt> handler to intercept "standard" <tt>&lt;a&gt;</tt> links and treat them the same as buttons within the app.
+  <li>When the user pushes the back or forward buttons, a new state will be selected and returned through the <tt>popstate</tt> event handler.  In this case, there needs to be a change in screen layout corresponding to the selected URL, but <tt>pushState</tt> should <i>not</i> be called.  (Depending on your application, you may want to call <tt>replaceState</tt>).
+  <li>Because the History API is so weak, you may want to use the <tt>state</tt> object to track where you are in the stack.  A technique similar to our <tt>unique</tt> flag could indicate where you are and link to a data structure in your webapp which keeps track of which pages have been visited.  This can be used in <tt>popstate</tt> to see how far you have travelled.
+  <li>It is possible to use <tt>replaceState</tt> to change the URLs at previous locations, provided you set up a loop between your rewriting method and the <tt>popstate</tt> event handler.  This makes it possible to eliminate unwanted "temporary" states.
+</ul>

@@ -1,0 +1,293 @@
+My background (long, long ago) is in functional programming.&nbsp; Back in the 80s and early 90s, there were no monads, but there was a lot of research into how to make state easier to deal with in functional programs.&nbsp; I did some of that research.<br />
+<br />
+After I had left University and gone out into the real world, my supervisor sent me a couple of Phil Wadler's papers introducing the idea of monads.&nbsp; The idea seemed genius, but the presentation put me off.&nbsp; Because I've not really done anything more with pure functional languages over the years, I've never really wrangled with monads.&nbsp; And thus I've never really understood them.&nbsp; I've even regretted over the years not studying Category Theory when I was an undergraduate, on the grounds that that might have helped.<br />
+<br />
+A friend recently pointed out that maybe I was just all too theoretical on the subject and maybe I should just try and "use" monads.&nbsp; I demurred, on the grounds that I like to understand what it is I'm doing, but then I went to Liam Griffin-Jowett's talk on "<a href="https://www.eventbrite.com/e/lambdalounge-april-2019-the-bank-kata-in-haskell-tickets-59851831439">the bank kata in Haskell</a>" and realized that he was just assuming practical knowledge of monads in order to solve a problem.&nbsp; And in following along, I felt I learnt a lot about monads - but not enough.<br />
+<br />
+So, here, now, I'm going to try and put two and two together for the first time, and I'm going to do it by winding back the clock to 1990, declaring that monads don't exist and building a cafe loyalty card in a pure functional language.&nbsp; I'm going to use Haskell rather than Miranda, because that's what we do these days, and it will make the transition easier.<br />
+<br />
+First off, make sure you have&nbsp;<a href="https://ignorancemaybestrength.blogspot.com/2019/05/installing-haskell-on-mac.html">Haskell installed</a>.
+<br />
+<br />
+Secondly, if you want to follow along with code, you'll want my code which can be downloaded from github:
+<br />
+<br />
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">$ git clone git@github.com:gmmapowell/ignorance-may-be-strength.git</span><br />
+<br />
+OK, let's get started.
+<br />
+<h2>
+A simple, purely functional, loyalty card</h2>
+Let's consider a simple loyalty card - you know, the ones that you collect in coffee shops and have 10 pictures of coffee beans on them.&nbsp; Every time you go, you receive one stamp.&nbsp; When the card is full, you can have a free coffee and start again.
+<br />
+<br />
+In Haskell, we can represent such a card quite simply:<br />
+<br />
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">data Loyalty = Card Int</span>
+<br />
+<br />
+And we can fairly easily represent the act of stamping a card like so:
+<br />
+<br />
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">stamp (Card n)</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">&nbsp;| stamped &lt; 10 = ("You have " ++ (show stamped) ++ " stamps", Card stamped)</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">&nbsp;| otherwise<span class="Apple-converted-space">&nbsp; &nbsp; </span>= ("You have earned a free beverage", Card 0)</span></div>
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">&nbsp;where</span>
+<br />
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">&nbsp;&nbsp;stamped = n+1</span>
+<br />
+<br />
+This takes a card and returns a pair - a message about the new state of the card and either an updated card, or a brand new one if the free beverage was earned.
+<br />
+<br />
+So far, so good.
+<br />
+<h2>
+Visiting more than Once</h2>
+Assume that Adam and I go for coffee and he collects both stamps.&nbsp; Using the definition above, that's easy, right?&nbsp; We just do:<br />
+<br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">stamp (stamp (Card 0))</span><br />
+<br />
+Except when we do this, we see the following:<br />
+<br />
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><b>&nbsp; &nbsp;• Couldn't match expected type ‘Loyalty’</b></span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><b>&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;with actual type ‘([Char], Loyalty)’</b></span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><b>&nbsp; &nbsp;• In the first argument of ‘stamp’, namely ‘(stamp (Card 0))’</b></span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><b>&nbsp; &nbsp; &nbsp;In the expression: stamp (stamp (Card 0))</b></span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><b>&nbsp; &nbsp; &nbsp;In an equation for ‘it’: it = stamp (stamp (Card 0))</b></span></div>
+<br />
+The problem here is that we are returning both a message and the "current card" but when we go to apply the second stamp, <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">stamp</span> is only expecting a card to be passed in. We can work around this by pulling apart the pair and then returning a list of messages together with the final card, but this is starting to look ugly.<br />
+<br />
+<div class="p1">
+<span class="s1"><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">stampTwice c =</span></span></div>
+<div class="p1">
+<span class="s1"><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">&nbsp; ([msg1, msg2], card)</span></span></div>
+<div class="p1">
+<span class="s1"><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">&nbsp; &nbsp; where</span></span></div>
+<div class="p1">
+<span class="s1"><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">&nbsp; &nbsp; &nbsp; (msg1, tmp) = stamp c</span></span></div>
+<div class="p1">
+<span class="s1"><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">&nbsp; &nbsp; &nbsp; (msg2, card) = stamp tmp</span></span></div>
+<br />
+Fundamentally, this is a problem of <i>composition</i>.&nbsp; What we want to be able to do is to create a function <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">stampTwice</span> which can either be defined intuitively as the earlier (failing) example or using the compose operator as<br />
+<br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">stampTwiceC = stamp . stamp</span><br />
+<br />
+I know function signatures can quickly get out of hand, and never more so than when composing functions, but let's look at this in a bit of detail.&nbsp; The simplest function signature is always <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">a-&gt;b</span>, and thus the simplest signature for compose is going to be <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">(b-&gt;c)-&gt;(a-&gt;b)-&gt;(a-&gt;c)</span>.<br />
+<br />
+In (almost) plain English, this is a function which takes two functions and returns a function.&nbsp; The input of the returned function is the same as that accepted by the second function (which is actually applied first); its return type will be the same as that of the first function; and the return type of the second function must match the input type of the first function.&nbsp; Again, so far, so good.<br />
+<br />
+Our problem here is with that last clause.&nbsp; Our first function is returning the tuple <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">(String, Card)</span> and the second function is expecting just a <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">Card</span>.&nbsp; We somehow need to use sleight of hand to pass the card from one invocation to the next while collecting up the messages.
+<br />
+<br />
+<style type="text/css">
+.figure {
+  width: 180px;
+  height: 259px;
+  position: relative;
+  border: 1px solid black
+}
+.state {
+  position: absolute;
+  width: 60px;
+  height: 20px;
+  background: yellow;
+  border: 1px solid black;
+  border-radius: 7px;
+  padding: 7px 5px 4px;
+  text-align: center;
+}
+.stamp {
+  position: absolute;
+  width: 40px;
+  height: 12px;
+  border: 1px solid black;
+  padding: 1px 5px 8px 5px;
+  text-align: center;
+}
+.msg {
+  position: absolute;
+  width: 60px;
+  height: 12px;
+  border: 1px solid black;
+  padding: 1px 4px 8px 4px;
+  text-align: center;
+}
+.line {
+  position: absolute;
+  border: 1px solid black;
+}
+.p1 {
+  left: 100px;
+  top: 10px;
+}
+.l1 {
+  top: 43px;
+  height: 21px;
+  left: 137px;
+  width: 0px;
+}
+.s1 {
+  left: 110px;
+  top: 65px;
+}
+.l2 {
+  top: 88px;
+  height: 23px;
+  left: 137px;
+  width: 0px;
+}
+.h1 {
+  top: 76px;
+  height: 0px;
+  left: 80px;
+  width: 29px;
+}
+.m1 {
+  left: 10px;
+  top: 65px;
+}
+.p2 {
+  left: 100px;
+  top: 112px;
+}
+.l3 {
+  top: 145px;
+  height: 21px;
+  left: 137px;
+  width: 0px;
+}
+.s2 {
+  left: 110px;
+  top: 167px;
+}
+.l4 {
+  top: 190px;
+  height: 23px;
+  left: 137px;
+  width: 0px;
+}
+.h2 {
+  top: 178px;
+  height: 0px;
+  left: 80px;
+  width: 29px;
+}
+.m2 {
+  left: 10px;
+  top: 167px;
+}
+.p3 {
+  left: 100px;
+  top: 214px;
+}
+</style>
+
+<br />
+<div class="figure">
+<div class="state p1">
+Card/0
+  </div>
+<div class="line l1">
+</div>
+<div class="stamp s1">
+stamp
+  </div>
+<div class="line l2">
+</div>
+<div class="line h1">
+</div>
+<div class="msg m1">
+1 stamp
+  </div>
+<div class="state p2">
+Card/1
+  </div>
+<div class="line l3">
+</div>
+<div class="stamp s2">
+stamp
+  </div>
+<div class="line h2">
+</div>
+<div class="msg m2">
+2 stamps
+  </div>
+<div class="line l4">
+</div>
+<div class="state p3">
+Card/2
+  </div>
+</div>
+<br />
+<h2>
+A Composition Function of our Own</h2>
+Of course, as any good computer scientist would tell you, there's more than one way to break down a problem - and more than one way to hide the complexity.<br />
+<br />
+For me, one of the great things about Functional Languages has always been the cunning use of nested functions, helper functions, scopes and recursion to keep on moving the complexity off until it turns out it was never there in the first place: it's just a graph of obvious and simple steps.<br />
+<br />
+But we have the ability here to shunt off some of the complexity by extracting stamp from the definition above.&nbsp; Quietly doing a small amount of concomitant renaming, we suddenly have:<br />
+<br />
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">composeState :: (c -&gt; (b, d)) -&gt; (a -&gt; (b, c)) -&gt; (a -&gt; ([b], d))</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">composeState f g x =</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><span class="Apple-converted-space">&nbsp; </span>([r1,r2], state)</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><span class="Apple-converted-space">&nbsp; &nbsp; </span>where</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><span class="Apple-converted-space">&nbsp; &nbsp; &nbsp; </span>(r1, tmp) = g x</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><span class="Apple-converted-space">&nbsp; &nbsp; &nbsp;&nbsp;</span>(r2, state) = f tmp</span></div>
+<div class="p1">
+<span class="s1"><br /></span></div>
+This appears very similar to the above, but is in fact a composition function that takes two arbitrary functions which return tuples; the first element of the two tuples must be composable in a list, and the second arguments follow the same pattern as compose.<br />
+<br />
+Applying this more general function to <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">stamp</span> and <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">stamp</span> behaves like so:<br />
+<br />
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">*Main&gt; composeState stamp stamp (Card 0)</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">(["You have 1 stamps","You have 2 stamps"],Card 2)</span></div>
+<h2>
+Monads are all about Composition</h2>
+Avid monad spotters will by now have noticed what we've done (of course, I wouldn't expect an avid monad spotter to be reading a basic introduction to the topic like this).&nbsp; We've recreated the State monad, albeit in a weird, limited and ugly form.<br />
+<br />
+This is in fact, the very purpose of a monad.&nbsp; Monads are all about composition.&nbsp; Monads exist precisely to solve problems like this by wrapping up and "hiding" some ugly portion of the processing while allowing the "user" code to focus on the desired interactions - in this case the action of stamping cards and informing users how their rewards are stacking up.<br />
+<br />
+So let's have a quick look at how we would do this in Haskell using the real State monad.<br />
+<br />
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">stampm :: State Loyalty String</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">stampm = do</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">&nbsp; card &lt;- get</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">&nbsp; let (msg, next) = stamp card</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">&nbsp; put next</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">&nbsp;&nbsp;return msg</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><br /></span></div>
+<div class="p1">
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">*Main&gt; evalState ((++) &lt;$&gt; stampm &lt;*&gt; stampm) (Card 0)</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">"You have 1 stampsYou have 2 stamps"</span></div>
+<div class="p1">
+<span class="s1"><br /></span></div>
+</div>
+You are probably thinking right now, "that looks pretty complicated and what does half of it mean?"; and you'd be right.&nbsp; But that's often the way with computer science solutions: for a simple example, the more general solution is more complex than a more specific solution.&nbsp; The payback comes as the system grows and you are only interested in the interactions, not the plumbing.<br />
+<br />
+In future episodes, we'll come back (again and again) to the topic of monads, exploring what this means, what you can do and why it all works.

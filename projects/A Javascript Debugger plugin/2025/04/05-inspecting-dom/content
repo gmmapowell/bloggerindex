@@ -1,0 +1,274 @@
+The final thing I want to do in this extension is to check that I fully understand how to inspect the DOM.<br/>
+<br/>
+TILL programs have a grid of squares.  It would be good if, for each member of that grid, we could list out the label and all the styles that have been applied.<br/>
+<br/>
+So, again, for cheapness' sake, I'm going to use a table.  Column 1 is the row number; Column 2 shows the column number; Column 3 has the label and Column 4 has the list of styles.<br/>
+<br/>
+It's easy enough to put that table in place in the HTML, so I've gone ahead and done that.  Now, when we hit a breakpoint, we want to scrape the HTML and render that in the table in the side panel.<br/>
+<br/>
+I don't think any of this is that complicated, but there are a couple of things I haven't done before.<br/>
+<h2>Gathering the Styles and Text on Break
+</h2>
+The biggest issue as far as I can see is deciding on a strategy.  My immediate thought was to use a content script to scrape the HTML and use message passing from the debugger to the content script to trigger the action, then another message from the content script to the sidepanel in order to display it.<br/>
+<br/>
+But then it occurred to me that we could also use "the DOM domain" from the service worker thread and then send the results directly to the side panel.<br/>
+<br/>
+I considered this from different angles and I <i>think</i> I like the content script angle better, but let's give the DOM domain approach a go anyway.<br/>
+<br/>
+Time passes ...<br/>
+<br/>
+If you want to look at where I got to, you can check out the tag <tt>CDP_BROKEN_FIND_DOM</tt>.  I made quite a bit of progress, but I didn't like the way the code was shaping up with lots of asynchronicity, but the killer problem would seem to be that the "DOM domain" does not have a function to recover the text of the node. The method  <a href='https://chromedevtools.github.io/devtools-protocol/tot/DOM/#method-requestChildNodes'>requestChildNodes</a> does not seem to return <i>text</i> nodes, or maybe I just wasn't using it correctly. Other than that, I could have made it work, just stopped.<br/>
+<br/>
+In particular, I found myself in one of those "variable capture" scenarios that always make you break your code up more than you really want to, and I didn't want to either fix it or present "broken" and "hard to understand" code here, so I just gave up.<br/>
+<br/>
+I turned to the content script approach and managed to get something working quite quickly that I actually liked.  I'm not going to present that either, because when I say I manged to get something working quite quickly, what I didn't appreciate for a long while was that the content script will only look at the incoming message <i>when the code continues from the breakpoint</i>.  Which, for me, is completely useless.<br/>
+<br/>
+I tried to re-orient this using a function and then call that using the debugger domain's <tt>evaluateAtCallFrame</tt> method, but that claimed it could not see the function I had defined in my content script, which seemed plausible, but it seemed unfair that it treated the content script as "part of" the main window when that was unhelpful to me, but then didn't when <i>that</i> was unhelpful to me.<br/>
+<br/>
+Again, I feel there is something I <i>should</i> be able to do, but could not figure it out.<br/>
+<br/>
+What to do in this situation?  Walk away and Google things.<br/>
+<br/>
+I had probably seen the  <a href='https://chromedevtools.github.io/devtools-protocol/tot/DOM/#method-getOuterHTML'>getOuterHTML</a> method in the DOM domain before, but I don't want the outer html, with all its markup, but the inner text, with no markup.<br/>
+<br/>
+But beggars can't be choosers.<br/>
+<br/>
+So, I pulled my dead first attempt back from the brink, added code to get the outer html, fixed all the asynchronicity issues using a <tt>Tracker</tt> object like I used when recovering the state, and then dragged in the display code I had added for my content script approach when I thought it was working and ... more or less, everything worked.<br/>
+<h3>What I Finally Did
+</h3>
+So I'm now going to present the code that worked as if it was what I originally thought of, which it absolutely was not.  As I say, if you want to look at the false trails, they are there, but I don't want you (or AI) blindly copying those as if they work.<br/>
+<br/>
+So one of the bigger problems in using asynchronous APIs like the debugger and DOM domains is that you can't be quite sure how things come back.  You can, of course, use <tt>async</tt> and <tt>await</tt> to linearize things, but you need to understand that, indeed, that will <i>linearize</i> things and you (may) pay a significant performance hit.<br/>
+<br/>
+So, I built a <tt>Collector</tt> object like the <tt>Tracker</tt> object I built last time to collect all the DOM entries.  It works in the same way: before you make a request, tell me what you are expecting back, and I will prepare the ground for it.  When it all comes back, we can send the final response.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+class&nbsp;RowCollector&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;constructor()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.rows&nbsp;=&nbsp;[];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.need&nbsp;=&nbsp;1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.have&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ready(nrows)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.need&nbsp;+=&nbsp;nrows;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;i=0;i&lt;nrows;i++)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.rows[i]&nbsp;=&nbsp;{&nbsp;rowNum:&nbsp;i,&nbsp;rowInfo:&nbsp;[]&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.sendWhenComplete();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;rowHas(row,&nbsp;ncols)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.need&nbsp;+=&nbsp;ncols&nbsp;*&nbsp;2;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;cs&nbsp;=&nbsp;this.rows[row].rowInfo;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;i=0;i&lt;ncols;i++)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cs[i]&nbsp;=&nbsp;{&nbsp;colNum:&nbsp;i&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.sendWhenComplete();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;attrs(row,&nbsp;col,&nbsp;attrs)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.rows[row].rowInfo[col].styles&nbsp;=&nbsp;attrs;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.sendWhenComplete();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;html(row,&nbsp;col,&nbsp;html)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.rows[row].rowInfo[col].outer&nbsp;=&nbsp;html;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.sendWhenComplete();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sendWhenComplete()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.have++;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("need",&nbsp;this.need,&nbsp;"have",&nbsp;this.have);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(this.need&nbsp;==&nbsp;this.have)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("sending&nbsp;collected&nbsp;dom",&nbsp;this.rows);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.runtime.sendMessage({&nbsp;action:&nbsp;"present-dom",&nbsp;info:&nbsp;this.rows&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DOM_DOMAIN_RECOVERY:cdp-till/plugin/js/service-worker.js
+</p>Hopefully what this does will become clear as I explain each of the methods and how it calls this.  As before, there is an intentional "asymmetry" (or symmetry, perhaps) between initializing <tt>need</tt> as <tt>1</tt> and then calling <tt>sendWhenComplete</tt> at the end of <tt>ready()</tt>, which increments <tt>have</tt> before testing if we <tt>have</tt> all the entries we <tt>need</tt>.  As before, it's important to make sure that all the functions here <i>increment</i> <tt>need</tt> before calling <tt>sendWhenComplete</tt> so that it can never fire too soon.  <tt>sendWhenComplete</tt> is called at the end of each of the setup methods both to increment <tt>have</tt> and to cover the case that a given array is empty: in that case its "inner" methods will never be called and it is possible that we are complete already.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(stepMode&nbsp;||&nbsp;breakpointLines[lineNo])&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;breakpointSource&nbsp;=&nbsp;source;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.runtime.sendMessage({&nbsp;action:&nbsp;"hitBreakpoint",&nbsp;line:&nbsp;lineNo&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"Debugger.evaluateOnCallFrame",&nbsp;{&nbsp;callFrameId:&nbsp;params.callFrames[0].callFrameId,&nbsp;expression:&nbsp;"state"&nbsp;}).then(state&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copyObject(source,&nbsp;{},&nbsp;state.result,&nbsp;copy&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.runtime.sendMessage({&nbsp;action:&nbsp;"showState",&nbsp;state:&nbsp;copy&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ret&nbsp;=&nbsp;new&nbsp;RowCollector();<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(source,&nbsp;"DOM.getDocument",&nbsp;{}).then(doc&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;findRows(ret,&nbsp;doc.root.nodeId)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DOM_DOMAIN_RECOVERY:cdp-till/plugin/js/service-worker.js
+</p>When we hit a breakpoint, in addition to notifying the side panel and collecting the state, we now want to get the document using the  <a href='https://chromedevtools.github.io/devtools-protocol/tot/DOM/#method-getDocument'>DOM.getDocument</a> method in the DOM domain.<br/>
+<br/>
+This doesn't actually obtain the whole document of course; it just returns an opaque handle to a <tt>document</tt> object.  Within this is <tt>root</tt> which is the "document element".  The main feature of each of the <tt>Node</tt> objects returned by this API is the <tt>nodeId</tt> which is an integer identifying each of the nodes on the far side.  We can then interact with those using other methods in the DOM domain.  To avoid issues with variable capture, all of these interactions are in a pair of very small methods.<br/>
+<br/>
+<tt>findRows</tt> scans the document (using  <a href='https://chromedevtools.github.io/devtools-protocol/tot/DOM/#method-querySelectorAll'>querySelectorAll</a>), looking for the <tt>.row</tt> elements, and calls the <tt>collector</tt> with the number of rows returned.  As you can see above, that then initializes the return array with the relevant number of rows, assigning each one its number.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;findRows(collector,&nbsp;nodeId)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(breakpointSource,&nbsp;"DOM.querySelectorAll",&nbsp;{&nbsp;nodeId:&nbsp;nodeId,&nbsp;selector:&nbsp;".row"&nbsp;}).then(rows&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;collector.ready(rows.nodeIds.length);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;findColumns(collector,&nbsp;rows.nodeIds);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DOM_DOMAIN_RECOVERY:cdp-till/plugin/js/service-worker.js
+</p>Here, we delegate finding the columns to a nested method:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;findColumns(collector,&nbsp;rows)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;rowNum&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;rowNum=0;rowNum&lt;rows.length;rowNum++)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;collectRow(collector,&nbsp;rowNum,&nbsp;rows[rowNum]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DOM_DOMAIN_RECOVERY:cdp-till/plugin/js/service-worker.js
+</p>Which then uses <tt>collectRow</tt> to capture the <tt>rowNum</tt> correctly and dispatch the async method:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;collectRow(collector,&nbsp;rowNum,&nbsp;row)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(breakpointSource,&nbsp;"DOM.querySelectorAll",&nbsp;{&nbsp;nodeId:&nbsp;row,&nbsp;selector:&nbsp;".cell"&nbsp;}).then(cols&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;collector.rowHas(rowNum,&nbsp;cols.nodeIds.length);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;findCells(collector,&nbsp;rowNum,&nbsp;cols.nodeIds);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DOM_DOMAIN_RECOVERY:cdp-till/plugin/js/service-worker.js
+</p>Here the collector is told about the contents of the <tt>row</tt>, and it initializes the <tt>rowInfo</tt> structure while adding two to <tt>need</tt> for each cell, since we will be obtaining both styles and test asynchronously.<br/>
+<br/>
+And then the pattern repeats trying to collect the cell within each column:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;findCells(collector,&nbsp;rowNum,&nbsp;cols)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;colNum&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;colNum=0;colNum&lt;cols.length;colNum++)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;collectCell(collector,&nbsp;rowNum,&nbsp;colNum,&nbsp;cols[colNum]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DOM_DOMAIN_RECOVERY:cdp-till/plugin/js/service-worker.js
+</p>Which then uses <tt>collectCell</tt> to capture the <tt>colNum</tt> correctly and dispatch the async methods to obtain the styles and the outer html:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;collectCell(collector,&nbsp;rowNum,&nbsp;colNum,&nbsp;c)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(breakpointSource,&nbsp;"DOM.getAttributes",&nbsp;{&nbsp;nodeId:&nbsp;c&nbsp;}).then(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;attrs&nbsp;=&gt;&nbsp;collector.attrs(rowNum,&nbsp;colNum,&nbsp;attrs.attributes[1])<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(breakpointSource,&nbsp;"DOM.querySelector",&nbsp;{&nbsp;nodeId:&nbsp;c,&nbsp;selector:&nbsp;".cell-text"&nbsp;}).then(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;res&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand(breakpointSource,&nbsp;"DOM.getOuterHTML",&nbsp;{&nbsp;nodeId:&nbsp;res.nodeId&nbsp;}).then(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;html&nbsp;=&gt;&nbsp;collector.html(rowNum,&nbsp;colNum,&nbsp;html.outerHTML)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;);<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DOM_DOMAIN_RECOVERY:cdp-till/plugin/js/service-worker.js
+</p>Note that collecting the cell text involves two steps: one is finding the <tt>div</tt> with class <tt>cell-text</tt>, and the other is finding the "outer html" for that cell.  Even so, no additional counting is required in the collector, because these two balance out and the collector is not involved.<br/>
+<br/>
+Note that both these methods tell the collector the explicit row and column numbers so that it can put the entry in the right place; the earlier methods made sure that all the arrays were already in place and populated.<br/>
+<br/>
+Finally, when we have gathered together all of the DOM information, <tt>sendWhenComplete</tt> <i>is</i> complete, and we send the finished array to the side panel.<br/>
+<h2>Displaying the Results
+</h2>
+Displaying the results is really nothing different to what we've done twice before, which is to populate a table.  And I've tried to make it easy by preparing the data to be in the most amenable form.<br/>
+<br/>
+What I had tried to do on my dead branch was to present the text and styles "cleanly", but given the fact that I can't recover the simple text now, that isn't possible anymore, so I'm just going to show the outer html and <b>all</b> of the styles (by definition, they all have <tt>cell</tt>, which isn't really a <i>style</i> so much as a marker).<br/>
+<br/>
+We need to get the table body:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;dombody&nbsp;=&nbsp;document.getElementById("display-dom");<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DOM_DOMAIN_RECOVERY:cdp-till/plugin/html/js/sidepanel.js
+</p>In the <tt>onMessage</tt> handler, we need to handle the <tt>present-dom</tt> method:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+chrome.runtime.onMessage.addListener(function(request,&nbsp;sender,&nbsp;respondTo)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;(request.action)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"hitBreakpoint":&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;l&nbsp;=&nbsp;request.line;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;breakAt&nbsp;=&nbsp;sourceLines[l].children[1];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;debuggerActive();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"showState":&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(debugMode)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;showState(request.state);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"present-dom":&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(debugMode)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;presentDom(request.info);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;default:&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("message:",&nbsp;request);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DOM_DOMAIN_RECOVERY:cdp-till/plugin/html/js/sidepanel.js
+</p>Which calls <tt>presentDom</tt>, which is just basic table construction much like when we did the <tt>state</tt> table:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function&nbsp;presentDom(dom)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;dombody.innerHTML&nbsp;=&nbsp;'';<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;r&nbsp;of&nbsp;dom)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;c&nbsp;of&nbsp;r.rowInfo)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;text&nbsp;=&nbsp;c.outer;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;presentDomRow(r.rowNum,&nbsp;c.colNum,&nbsp;text,&nbsp;c.styles);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+function&nbsp;presentDomRow(row,&nbsp;col,&nbsp;label,&nbsp;styles)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tr&nbsp;=&nbsp;document.createElement("tr");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;dombody.appendChild(tr);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;presentCell(tr,&nbsp;row);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;presentCell(tr,&nbsp;col);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;presentCell(tr,&nbsp;label);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;presentCell(tr,&nbsp;styles);<br/>
+}<br/>
+<br/>
+function&nbsp;presentCell(tr,&nbsp;str)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;td&nbsp;=&nbsp;document.createElement("td");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;td.appendChild(document.createTextNode(str));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tr.appendChild(td);<br/>
+}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_DOM_DOMAIN_RECOVERY:cdp-till/plugin/html/js/sidepanel.js
+</p>And there we have it (at long last)<br/>
+<h2>Conclusions
+</h2>
+I can't believe that this was as complicated as it turned out to be.  I'm also very confused whether it is my incompetence, lack of clarity in the documentation, or lack of consideration of this case which caused me to have so many problems.  In particular, the fact that there doesn't seem to be a way of obtaining text nodes in the DOM domain seems implausible to me.  Likewise the fact that content scripts are "isolated" from the main document JS environment, but nevertheless won't run when it has hit a breakpoint.<br/>
+<br/>
+Am I missing something?  If so, please let me know.<br/>
+<br/>
+That notwithstanding, we did manage to scrape the DOM for styles and HTML, and we could have done anything we wanted if I had been prepared to put in the effort (and hack stuff), but it really wasn't that important to me and I'd used up my "discretionary" time bucket going around in circles.  But maybe, at the end of the day, it was more instructive than just being successful first time.<br/>

@@ -1,0 +1,117 @@
+Way back in the day, I used to draw diagrams with a tool called <tt>pic</tt>.  This only worked with <tt>troff</tt>.  Then I used <tt>fig</tt> when I was working with <tt>latex</tt>.  Since the early '90s, I've been forced into hideously painful WYSIWYG diagram editors (<tt>Powerpoint</tt> is only the worst example; <tt>Visio</tt>, <tt>Framemaker</tt>, <tt>Illustrator</tt> and the like are all painful).<br/>
+<br/>
+I was reminiscing earlier this week with a colleague who has similar values and a need to produce documentation on a large system he is building.  I discussed <tt>pic</tt> and <tt>fig</tt> and how much easier it was back in the day, although at the same time noted the many issues these tools had.  And how I would pay good money for a tool that made it easy again.<br/>
+<br/>
+After we'd finished talking, I realized how what I'd described matched exactly the sort of problem I like to tackle … and furthermore the sort of problem I like to tackle here.  So here goes.<br/>
+<br/>
+Because in the interim the world has gone Web, my default output is going to be for the Web, so I'm going to build everything in JavaScript.  Because I want a lot of flexibility, I'm going to go straight for a <tt>Canvas</tt> model and draw everything by hand.<br/>
+<br/>
+So, as always(?), I want to start by building something that approaches "the whole application" so that we can see the overall picture and then fill in the details as they emerge.  In this case, before we start getting fancy, I basically want to have a <tt>div</tt> with a couple of tabs: one with a text area to enter the description, and one with a canvas to show the "final" diagram (we will return to the notion of how many diagrams, later).  So this requires a simple HTML file and a bunch of stubbed JavaScript in <tt>main.js</tt>. For those playing at home, this is checked in with the tag <tt>DIAGRAM_TOOL_FIRST_STEP</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;html&gt;<br/>
+&nbsp;&nbsp;&lt;head&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;title&gt;Diagrammer&lt;/title&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;script type="text/javascript" src="js/main.js"&gt;&lt;/script&gt;<br/>
+&nbsp;&nbsp;&lt;/head&gt;<br/>
+&nbsp;&nbsp;&lt;body onload="initialize()"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div class="toolbar"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;button class="toolbar-update"&gt;Update&lt;/button&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div class="tabbed-window"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div class="tabs-row"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div class="input-tab"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div class="tab-title"&gt;Input&lt;/div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;textarea class="text-input"&gt;&lt;/textarea&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div class="output-tab"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div class="tab-title"&gt;Output&lt;/div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;canvas class="diagram"&gt;&lt;/canvas&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;/div&gt;<br/>
+&nbsp;&nbsp;&lt;/body&gt;<br/>
+&lt;/html&gt;<br/>
+</span>
+</blockquote>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function initialize() {<br/>
+&nbsp;&nbsp;var updateButton = document.getElementsByClassName("toolbar-update")[0];<br/>
+&nbsp;&nbsp;updateButton.addEventListener("click", pipeline);<br/>
+}<br/>
+<br/>
+function pipeline(ev) {<br/>
+&nbsp;&nbsp;var model = new DiagramModel();<br/>
+&nbsp;&nbsp;readText("text-input", parser(model));<br/>
+&nbsp;&nbsp;var portfolio = new Portfolio();<br/>
+&nbsp;&nbsp;model.partitionInto(portfolio);<br/>
+&nbsp;&nbsp;tabModel("tabs-row", ensureTabs(portfolio));<br/>
+&nbsp;&nbsp;portfolio.each((graph, tab) =&gt; graph.layout(d =&gt; d.drawInto(tab)));<br/>
+}<br/>
+<br/>
+// TODO: everything below here needs to broken out into modules<br/>
+<br/>
+// jstda.js<br/>
+function readText(label, processor) {<br/>
+&nbsp;&nbsp;var input = document.getElementsByClassName(label)[0];<br/>
+&nbsp;&nbsp;processor(input.value);<br/>
+}<br/>
+<br/>
+function tabModel(label, processor) {<br/>
+&nbsp;&nbsp;var tabrow = document.getElementsByClassName(label)[0];<br/>
+&nbsp;&nbsp;processor(tabrow);<br/>
+}<br/>
+<br/>
+function ensureTabs(portfolio) {<br/>
+&nbsp;&nbsp;return function(tabrow) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;portfolio.ensureTabs(tabrow);<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+// parser.js<br/>
+function parser() {<br/>
+&nbsp;&nbsp;return function(text) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;console.log(text);<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+// model.js<br/>
+class DiagramModel {<br/>
+&nbsp;&nbsp;partitionInto(c) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;console.log("partition model into", c);<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+// portfolio.js<br/>
+class Portfolio {<br/>
+&nbsp;&nbsp;ensureTabs(tabrow) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;console.log("need to ensure tabs");<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;each(f) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;console.log("iterate over graphs and provide tabs");<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+As always, the output from that is unpleasant on the eye and really needs some <tt>CSS</tt> to make it palatable.  I'll come back to that, but for now, let's consider what that pipeline means.<br/>
+<br/>
+First off, as regular readers know, I'm a TDA (tell-don't-ask) enthusiast.  Mainly this stems from doing TDD with complex systems in Java; the mock support is not as good in JavaScript, but my brain remains wired up the same way - if it can't be functional, let it be TDA.  And you never know, I may get around to actually writing some tests this time!<br/>
+<br/>
+Consequently, everything is coupled up in <tt>pipeline</tt> and that's the only function I'm going to talk about.  Almost everything else is plumbing that is just there so that the pipeline doesn't throw any errors.<br/>
+<br/>
+There are four "phases" to the pipeline:<br/>
+<ul>
+<li>We convert the input text into a model of the graph in memory;
+<li>We split the graph into connected chunks (if the graph is completely connected, there will only be one such chunk) and build a <tt>Diagram</tt> for each chunk which are collected in a <tt>Portfolio</tt>;
+<li>We make sure that there is a tab and a canvas for each <tt>Diagram</tt>;
+<li>We go through each <tt>Diagram</tt> in the portfolio, first laying it out and then rendering it into the canvas.
+</ul>
+What could be simpler?<br/>

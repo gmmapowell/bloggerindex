@@ -1,0 +1,185 @@
+<br/>
+We are currently popping up our sidepanel everywhere in Chrome.  It seems that it should only be an option when there is a TILL file loaded into the current tab.  How can we control that?<br/>
+<br/>
+In the documentation, Google offers  <a href='https://developer.chrome.com/docs/extensions/reference/api/sidePanel#by-site'>an example</a> of how to control the sidepanel based on the URL.  While this is not <i>exactly</i> what we want to do, the example makes it clear that you can control whether or not the sidepanel shows based on "the current tab".  Let's see what we can do with that.<br/>
+<br/>
+It says to add a listener to the <tt>tabs.onUpdated</tt> event source, like so:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+chrome.tabs.onUpdated.addListener(async&nbsp;(tabId,&nbsp;info,&nbsp;tab)&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(tab.url&nbsp;==&nbsp;"http://localhost:1399/")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;await&nbsp;chrome.sidePanel.setOptions({<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tabId,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;path:&nbsp;'html/sidepanel.html',<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;enabled:&nbsp;true<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;await&nbsp;chrome.sidePanel.setOptions({<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tabId,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;enabled:&nbsp;false<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+});<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SIDEPANEL_URL:cdp-till/plugin/js/service-worker.js
+</p>But this appears to make no difference at all.<br/>
+<br/>
+It turns out, upon reading  <a href='https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onUpdated'>the Mozilla documentation</a> that this is concerned with any updates <i>within</i> a tab.  So this will cover us when we use navigation <i>within</i> a tab, but not when we switch to different tabs.<br/>
+<br/>
+It would seem for that, we need to call the  <a href='https://developer.chrome.com/docs/extensions/reference/api/sidePanel#method-setOptions'>sidePanel setOptions</a> method directly.  By default, we want to say that the sidepanel is "off" and then just turn it on for qualifying tabs.<br/>
+<br/>
+So, at the top:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+chrome.sidePanel<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.setPanelBehavior({&nbsp;openPanelOnActionClick:&nbsp;true&nbsp;})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;.catch((error)&nbsp;=&gt;&nbsp;console.error(error));<br/>
+<br/>
+chrome.sidePanel<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;.setOptions({&nbsp;enabled:&nbsp;false,&nbsp;path:&nbsp;"html/sidepanel.html"&nbsp;})<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;.catch((error)&nbsp;=&gt;&nbsp;console.error(error));<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SIDEPANEL_URL:cdp-till/plugin/js/service-worker.js
+</p>And then when we query the tabs and find a matching tab, turn it on:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+chrome.tabs.query({&nbsp;url:&nbsp;"http://localhost/*"&nbsp;}).then(tabs&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;tab&nbsp;of&nbsp;tabs)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(tab.url&nbsp;==&nbsp;"http://localhost:1399/")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.sidePanel<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.setOptions({&nbsp;enabled:&nbsp;true,&nbsp;path:&nbsp;"html/sidepanel.html",&nbsp;tabId:&nbsp;tab.id&nbsp;})<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.catch((error)&nbsp;=&gt;&nbsp;console.error(error));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.attach({&nbsp;tabId:&nbsp;tab.id&nbsp;},&nbsp;"1.3");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand({&nbsp;tabId:&nbsp;tab.id&nbsp;},&nbsp;"Debugger.enable");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SIDEPANEL_URL:cdp-till/plugin/js/service-worker.js
+</p>And we still have the listener if the user navigates to a TILL application within a tab.<br/>
+<h2>What is a TILL application?
+</h2>
+However, I'm not really happy with this solution.  I can see how using a URL might be a good solution if you are deploying a specific website; but for a technology like this, I want to say "if the features I want are there".  I don't want a long list of all possible websites.<br/>
+<br/>
+So I want to look for something "on the page" that will tell me I'm dealing with a TILL app.  The obvious thing, of course, is the <tt>till-runtime.js</tt> script.  So I want to enable the extension if and only if the selected tab has a <tt>&lt;script&gt;</tt> tag whose <tt>src</tt> attribute ends with <tt>/till-runtime.js</tt>.  It's not perfect, since a page may have a file with that name which is nothing to do with us, but choosing this approach does two didactic things for me:<br/>
+<ul>
+  <li>It forces me to interrogate the actual page content without using the debugger;
+  <li>It forces me to look at the DOM (before we come back and look at that in more detail next time).
+</ul>
+As I understand it, in order to do this, we need to communicate with the page.  Now, since we are actually writing the code on the page, we could add a message handler there, and, indeed, that might be the more reliable way to proceed.  But from the point of view of trying something new, we are going to add a  <a href='https://developer.chrome.com/docs/extensions/develop/concepts/content-scripts'>content script</a>.<br/>
+<br/>
+Content Scripts are pieces of JavaScript that, rather than running in the background or in the sidepanel are "attached to" the actual page.  Imagine, if you will, that your extension has been able to add an extra <tt>&lt;script&gt;</tt> tag into the <tt>&lt;head&gt;</tt> portion of the HTML on the page.  They run in the context of the page and have the ability to see what is going on there (with the usual caveat that these days almost everything is in a module so you have to be able to <tt>import</tt> anything you want to see, and even then you might see a duplicate, not the original).<br/>
+<br/>
+But this is good enough for us to see if the runtime is embedded in the <tt>&lt;head&gt;</tt>.<br/>
+<br/>
+So, let us write a content script that sends a message to the service worker when it loads, <i>if</i> the <tt>&lt;head&gt;</tt> has a script ending in <tt>/till-runtime.js</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;scripts&nbsp;=&nbsp;document.head.querySelectorAll("script");<br/>
+<b>for</b>&nbsp;(var&nbsp;s&nbsp;of&nbsp;scripts)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(s.src.endsWith("/till-runtime.js"))&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.runtime.sendMessage({&nbsp;action:&nbsp;"haveTill"&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SIDEPANEL_TILL:cdp-till/plugin/content/find-script.js
+</p>Allegedly, we can get this to load by adding it to the manifest:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"manifest_version": 3,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"name": "Till Debugger",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"version": "2025.04.02",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"permissions": ["debugger", "sidePanel", "webRequest"],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"side_panel": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"default_path": "html/sidepanel.html"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"action": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"default_title": "Click to open debugger"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"background": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"service_worker": "js/service-worker.js"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;"content_scripts": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"matches": ["&lt;all_urls&gt;"],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"js": ["content/find-script.js"]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+</span>}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SIDEPANEL_TILL:cdp-till/plugin/manifest.json
+</p>But when I update the plugin, nothing happens.  If I try adding tracing, it doesn't come out.  The content script seems to be being ignored.  It doesn't seem I need any permissions, and I don't seem to be obviously doing anything wrong.<br/>
+<br/>
+Fortunately, I came across  <a href='https://stackoverflow.com/questions/70581339/chrome-extension-content-script-not-loading#comments-70581339'>this comment</a> on StackOverflow, which made it clear what the problem was, although it probably should have been obvious to me: I need to <i>reload</i> the page as well as updating the plugin.  Presumably content scripts are only pulled into the webpage when the page is loaded.  Now, everything works and it sends its message.<br/>
+<br/>
+OK, so it would be good if someone were listening on the other end.  Of course, someone is <i>listening</i> already, they are just ignoring the message.  So let's add another case to <tt>onMessage</tt> in the service worker:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"haveTill":&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(!tabsWithTill.includes(sender.tab.id))&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tabsWithTill.push(sender.tab.id);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.attach({&nbsp;tabId:&nbsp;sender.tab.id&nbsp;},&nbsp;"1.3");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.debugger.sendCommand({&nbsp;tabId:&nbsp;sender.tab.id&nbsp;},&nbsp;"Debugger.enable");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chrome.sidePanel.setOptions({<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tabId:&nbsp;sender.tab.id,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;path:&nbsp;'html/sidepanel.html',<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;enabled:&nbsp;true<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SIDEPANEL_TILL:cdp-till/plugin/js/service-worker.js
+</p>The main thing this does is to update a list <tt>tabsWithTill</tt> (I added this as an empty array at the top of the script).  This is the list we will check before allowing the sidepanel to open.  Meanwhile, I have also (temporarily) moved the code to enable the debugger here and, of course, enabled the sidepanel.<br/>
+<br/>
+All of the code that queried the tabs and enabled the debugger has now just been deleted - that depended on the URLs in its entirety.  Meanwhile, I have updated the code we just added to check on tabs being updated to say that when a new URL is loaded, we want to disable the TILL sidepanel until such time as the newly loaded page asks us to enable it.  I think there is probably a race condition here, but I have no idea how to handle it.  What I did notice was that you receive multiple events, one of which is <tt>loading</tt> and one of which is <tt>complete</tt> and in my loose testing, the message came through between these two.  Thus, I only removed the tab id when it was a <tt>loading</tt> event with a valid <tt>url</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+chrome.tabs.onUpdated.addListener(async&nbsp;(tabId,&nbsp;info,&nbsp;tab)&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(info.status&nbsp;!=&nbsp;'loading')&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(!info.url)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;i=0;i&lt;tabsWithTill.length;i++)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(tabsWithTill[i]&nbsp;==&nbsp;tabId)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tabsWithTill.splice(i,&nbsp;1);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;await&nbsp;chrome.sidePanel.setOptions({<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tabId,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;enabled:&nbsp;false<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SIDEPANEL_TILL:cdp-till/plugin/js/service-worker.js
+</p><h2>Waiting for the SidePanel
+</h2>
+I feel that still isn't good enough for what I want.<br/>
+<br/>
+I had to move the code to enable the debugger, but I wasn't happy with where I'd moved it.  That code was intended to say that the sidepanel <i>could</i> open; I only want the debugger to function when the sidepanel <i>is</i> open.  It seems to me that someone should receive an event when the sidepanel opens and then I can hook onto that to enable the debugger (and presumably disable it when the sidepanel closes).<br/>
+<br/>
+Amazingly, it seems that there is not.  It would seem it may be part of future work, but in the meantime  <a href='https://github.com/GoogleChrome/chrome-extensions-samples/issues/998#issuecomment-2173084134'>this</a> appears to be the best answer out there.<br/>
+<br/>
+Experimenting with the plugin suggests that it is possible to see when the sidepanel <i>opens</i> simply by adding code to <tt>sidepanel.js</tt>: when the sidepanel opens, the HTML page loads and this loads and executes <tt>sidepanel.js</tt>.  But there doesn't seem to be a corresponding <i>close</i> notification, so I'm not sure how much benefit this offers.<br/>
+<br/>
+I can think of a number of hacks, but I'm not really that interested in hacking things here, so I'm just going to chalk this one up as "can't be done" and move on.<br/>
+<h2>Conclusions
+</h2>
+We managed to make it so that the sidepanel (and the debugger) are only operative on web pages that link in the <tt>till-runtime.js</tt> script.<br/>
+<br/>
+To my surprise, we were not able to restrict the debugger to only run when the sidepanel was open, because we could not figure out when the sidepanel closed.<br/>

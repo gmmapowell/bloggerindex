@@ -1,0 +1,35 @@
+The next step in our plan is to allow the cones to be moved backwards and forwards along the <i>z</i>-axis.<br />
+<h2>
+A Quick Refactoring</h2>
+<div>
+Although it was perfectly adequate for what we were trying to achieve, the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">rot</span> method in the previous post in fact bundled two responsibilities: one was the actual rotation, based on mouse position, and the other was to update the matrix based on the current rotation.</div>
+<div>
+<br /></div>
+<div>
+In order to incorporate the new event, we need to split those responsibilities.&nbsp; So let's create a new <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">update</span> function at the top level and call that from within our <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">rot</span> function.</div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">function update(comp) {<br />&nbsp; var m = comp.matrix;<br />&nbsp; m.id();<br />&nbsp; m.$rotateXYZ(comp.rotation.x, comp.rotation.y, comp.rotation.z);<br />&nbsp; m.$translate(comp.position.x, comp.position.y, comp.position.z);<br />&nbsp; m.$scale(comp.scale.x, comp.scale.y, comp.scale.z);<br />
+}<br />
+</span>
+</blockquote>
+<h2>
+The Event Handler</h2>
+The next step is to track the scroll events and remember how far in or out of the screen the cones currently are.&nbsp; We can do this by adding an event handler for <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">onMouseWheel</span> in the same way that the moon example did, and then tracking the current depth and updating both cones.<br />
+<br />
+At the outermost scope within the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">loadConics()</span> function, we can declare a current depth, i.e. how far the cones are in or out.&nbsp; Note that it is very important to initialize this variable because otherwise the mathematics that depends upon it will fail and nothing will render.<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+var depth = 0;</span></blockquote>
+And then in the events section, we can add the handler that updates it:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+onMouseWheel: function(e) {<br />&nbsp; e.stop();<br />&nbsp; depth -= e.wheel;<br />&nbsp; update(top);<br />&nbsp; update(bottom);<br />}</span></blockquote>
+Finally, we need to use this value in our update method.&nbsp; Going back to what we said about order of operations in the last post, it's very important that this translation is the <i>last</i>&nbsp;thing that is done.&nbsp; How do we manage that while at the same time insisting that the <i>y</i>&nbsp;translation is done before the rotation?&nbsp; Well, quite simply, we are allowed to call translate (and indeed any of the operations) multiple times.&nbsp; We invoke translate twice, once for the <i>y</i>&nbsp;translation and once for the <i>z</i>&nbsp;translation.&nbsp; Of course, these are still written "backwards", so we end up with this:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+function update(comp) {<br />&nbsp; var m = comp.matrix;<br />&nbsp; m.id();<br />&nbsp; m.$translate(0, 0, depth);<br />&nbsp; m.$rotateXYZ(comp.rotation.x, comp.rotation.y, comp.rotation.z);<br />&nbsp; m.$translate(comp.position.x, comp.position.y, comp.position.z);<br />&nbsp; m.$scale(comp.scale.x, comp.scale.y, comp.scale.z);<br />
+}</span></blockquote>
+Now we can move the cones in and out of the screen.&nbsp; This is tagged <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">MOVE_CONES_BACKWARDS_FORWARDS</span>.<br />
+<h2>
+Summary</h2>
+With a small refactoring, we have been easily able to move the cones in and out of the screen.

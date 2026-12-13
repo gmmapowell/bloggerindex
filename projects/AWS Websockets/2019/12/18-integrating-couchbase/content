@@ -1,0 +1,85 @@
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/using-api-gateway-with-java.html"><i>Go to the Table of Contents for the Java API Gateway</i></a><br />
+<br />
+At this point, most authors use DynamoDB, for the very simple reason that it's easy, provisioned and you don't really need to think about it.<br />
+<br />
+For various reasons, I want to use Couchbase, so I'm going to do that here and just apologize if that makes your life more difficult.&nbsp; By all means, follow along and apply the same "principles" but using DynamoDB; it's certainly possible.<br />
+<br />
+The code for this is in the repository tagged <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">API_GATEWAY_COUCHBASE</span>.<br />
+<h3>
+Getting started</h3>
+<div>
+The overall arc that we are going to follow is to have an entry in Couchbase that holds an array of <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">connectionId</span>s.&nbsp; We want to add to that on <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">$connect</span> and remove on <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">$disconnect</span>&nbsp;and be able to iterate that list at will.&nbsp; All of that is too much to bite off in one post, however, so we will start by just getting Couchbase integrated into our Lambda so that we could, theoretically, do something with it.</div>
+<div>
+<br /></div>
+<div>
+It all starts with libraries, so we need to download the Couchbase client library and its dependencies in <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">package.sh</span>.</div>
+<div>
+<br /></div>
+<div>
+We then want to make sure we have a connection to a bucket established in the lambda.&nbsp; To do this, we need to provide some parameters: a cluster endpoint, a bucket name, a username and a password.&nbsp; These are going to be passed to our creation and update scripts as environment variables which are then turned into parameters for the JSON.</div>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">aws cloudformation create-stack \
+  --stack-name 'ignorant-gateway' \
+  --capabilities CAPABILITY_IAM \
+  --parameters \
+    "ParameterKey=BUCKET,ParameterValue=$BUCKET" \
+    "ParameterKey=COUCHBASE,ParameterValue=$COUCHBASE" \
+    "ParameterKey=CBUSER,ParameterValue=$CBUSER" \
+    "ParameterKey=CBPASSWD,ParameterValue=$CBPASSWD" \
+    "ParameterKey=CBBUCKET,ParameterValue=$CBBUCKET" \
+  --template-body "`cat src/main/resources/gateway-cf.json`"
+</code></pre>
+<div>
+Because we now have so many arguments, I have broken the one command out onto multiple lines.</div>
+<br />
+<div>
+The parameters are handled near the top of the configuration JSON:</div>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">"Parameters": {
+  "BUCKET": { "Type": "String" },
+  "COUCHBASE": { "Type": "String" },
+  "CBUSER": { "Type": "String" },
+  "CBPASSWD": { "Type": "String" },
+  "CBBUCKET": { "Type": "String" }
+}
+</code></pre>
+<div>
+And are then passed in to the lambda as environment variables again</div>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">  "COUCHBASE": { "Ref": "COUCHBASE" },
+  "CBUSER": { "Ref": "CBUSER" },
+  "CBPASSWD": { "Ref": "CBPASSWD" },
+  "CBBUCKET": { "Ref": "CBBUCKET" }
+</code></pre>
+Now we can go and write some code.<br />
+<br />
+The initial connection obviously wants to be in our central repository of things for the lambda, so that it is covered under the same "static initialization" policy we came up with before.&nbsp; At the same time, we don't want too much conflation of concerns, so we will delegate to its own class:<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">private CouchbaseEnvironment couchbase = new CouchbaseEnvironment();
+</code></pre>
+<div>
+Ignoring all the boilerplate, this basically comes down to a constructor which opens the Couchbase bucket identified in the parameters:</div>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public CouchbaseEnvironment() {
+  Builder builder = new DefaultCouchbaseEnvironment.Builder();
+  builder.connectTimeout(10000);
+  builder.kvTimeout(10000);
+  builder.retryStrategy(BestEffortRetryStrategy.INSTANCE);
+  DefaultCouchbaseEnvironment env = builder.build();
+
+  String server = System.getenv("COUCHBASE");
+  CouchbaseCluster cluster = CouchbaseCluster.fromConnectionString(env, server);
+  String cbuser = System.getenv("CB_USER");
+  String cbpasswd = System.getenv("CB_PASSWD");
+  PasswordAuthenticator authenticator = new PasswordAuthenticator(cbuser, cbpasswd);
+  cluster.authenticate(authenticator);
+  String testBucket = System.getenv("CB_BUCKET");
+  bucket = cluster.openBucket(testBucket, 15, TimeUnit.SECONDS);
+}
+</code></pre>
+Obviously, we also need code to provide for injecting this into handlers.&nbsp; Other than to say that there is an interface WithCouchbase which handlers can implement, I'm just going to put that code in the repository for you to find.<br />
+<h3>
+Conclusion</h3>
+<div>
+This post has not really advanced "the state of the world".&nbsp; It is just a technical post that allows us to have a bucket to hand to record things in.</div>
+<div>
+<br /></div>
+<div>
+Now we need to capture the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">connectionId</span>s on connect and store them in Couchbase for later use.<br />
+<br />
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/handling-connect-and-disconnect-events.html">Next: Handling connections and disconnections</a></div>

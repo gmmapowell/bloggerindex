@@ -1,0 +1,63 @@
+<br/>
+Now that we have support for multiple routes and we can choose one of them, it's important to be able to remember which one we've chosen so that we can show it the moment the widget is selected.  Monkey C provides  <a href='https://developer.garmin.com/connect-iq/api-docs/Toybox/Application/Storage.html'>Device Storage</a> for this, so let's use that now to store the value of <tt>currRoute</tt>.<br/>
+<br/>
+This is a basic singleton class that essentially has methods for  <a href='https://developer.garmin.com/connect-iq/api-docs/Toybox/Application/Storage.html#getValue-instance_function'>getting</a> and  <a href='https://developer.garmin.com/connect-iq/api-docs/Toybox/Application/Storage.html#setValue-instance_function'>setting</a> values in the application storage.  As you might expect, <tt>getValue</tt> returns <tt>null</tt> if the information is not there.<br/>
+<br/>
+So we can easily add <tt>setValue</tt> to our <tt>next</tt> and <tt>previous</tt> methods:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function previousRoute() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.currRoute --;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (self.currRoute &lt; 0) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;self.currRoute = self.routes.size()-1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Storage.setValue("currRoute", currRoute);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;reset();<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;function nextRoute() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.currRoute ++;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (self.currRoute &gt;= self.routes.size()) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;self.currRoute = 0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Storage.setValue("currRoute", currRoute);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;reset();<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+</span>
+</blockquote>
+And then in the constructor we can retrieve it.  If it isn't there, we default to <tt>0</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function initialize(routes as Array&lt;Route&gt;) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.showWait = true;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.routes = routes;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var stored = Storage.getValue("currRoute");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (stored) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;self.currRoute = stored;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;} else {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;self.currRoute = 0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;View.initialize();<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+That's checked in as <tt>METROLINK_MC_ROUTE_STORAGE</tt> and it's time to deploy to the watch again.<br/>
+<h2>On the Main View
+</h2>
+So this works in the way in which I designed it, but one thing I can do on the watch that I haven't yet been able to do in the simulator is "leave" the nested view (I push the physical button).  I notice that when I do this, it "forgets" the selected route and goes back to the route it was previously thinking of.  Looking at the code, presumably the <tt>initialize</tt> method is not called again when a view is "popped", but <tt>onShow</tt> is.  So the simple fix is to move the recovery of <tt>currRoute</tt> into <tt>onShow</tt>.  It's also necessary to make sure that the query is fired again, since the data we have on hand may be out of date (it would probably be possible to get the child to pass back its current data, but I'm not sure I'm up to that).<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function onShow() as Void {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var stored = Storage.getValue("currRoute");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (stored) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;self.currRoute = stored;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;} else {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;self.currRoute = 0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.timer = null;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.showWait = true;<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+This is then tagged in as <tt>METROLINK_MC_CURRROUTE_ONSHOW</tt>.<br/>

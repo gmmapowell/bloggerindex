@@ -1,0 +1,159 @@
+<br/>
+Having included the <tt>etree</tt> package in order to use its canonicalization function, it makes sense to replace all of our hokey XML handling with <tt>etree.Element</tt>.  This is the smallest refactoring I can do, keeping the same basic structure of functions in <tt>xml.go</tt> but changing the return types.  These types then propagate through the rest of the code, along with any necessary modifications.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;govtalk<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"reflect"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/unix-world/smartgoext/xml-utils/etree"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;addElements(to&nbsp;*etree.Element,&nbsp;elts&nbsp;[]etree.Token)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;e&nbsp;:=&nbsp;range&nbsp;elts&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;!reflect.ValueOf(e).IsNil()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;to.AddChild(e)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ElementWithNesting(tag&nbsp;string,&nbsp;elts&nbsp;...etree.Token)&nbsp;*etree.Element&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env&nbsp;:=&nbsp;etree.NewElement(tag)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;addElements(env,&nbsp;elts)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;env<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ElementWithText(tag,&nbsp;value&nbsp;string,&nbsp;elts&nbsp;...etree.Token)&nbsp;*etree.Element&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env&nbsp;:=&nbsp;etree.NewElement(tag)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env.AddChild(env.CreateText(value))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;addElements(env,&nbsp;elts)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;env<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ContentFromFile(filename&nbsp;string)&nbsp;*etree.Element&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fp,&nbsp;err&nbsp;:=&nbsp;os.Open(filename)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("Could&nbsp;not&nbsp;read&nbsp;%s:&nbsp;%v",&nbsp;filename,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;fp.Close()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;doc&nbsp;:=&nbsp;etree.NewDocument()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;err&nbsp;=&nbsp;doc.ReadFrom(fp)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("Could&nbsp;not&nbsp;read&nbsp;%s:&nbsp;%v",&nbsp;filename,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;doc.Element.ChildElements()[0]<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;MakeGovTalkMessage(nesting&nbsp;...etree.Token)&nbsp;*etree.Element&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;etree.NewElement("GovTalkMessage")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Key:&nbsp;"xmlns",&nbsp;Value:&nbsp;"http://www.govtalk.gov.uk/CM/envelope"},&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"xsi",&nbsp;Value:&nbsp;"http://www.w3.org/2001/XMLSchema-instance"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;addElements(ret,&nbsp;nesting)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;MakeIRenvelopeMessage(nesting&nbsp;...etree.Token)&nbsp;*etree.Element&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;etree.NewElement("IRenvelope")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Key:&nbsp;"xmlns",&nbsp;Value:&nbsp;"http://www.govtalk.gov.uk/taxation/CT/5"},&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"xsi",&nbsp;Value:&nbsp;"http://www.w3.org/2001/XMLSchema-instance"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;addElements(ret,&nbsp;nesting)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;MakeCompanyTaxReturn(ty&nbsp;string,&nbsp;nested&nbsp;...etree.Token)&nbsp;*etree.Element&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;etree.NewElement("CompanyTaxReturn")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Key:&nbsp;"ReturnType",&nbsp;Value:&nbsp;ty})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;addElements(ret,&nbsp;nested)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;Key(ty,&nbsp;value&nbsp;string)&nbsp;*etree.Element&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;etree.NewElement("Key")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Key:&nbsp;"Type",&nbsp;Value:&nbsp;ty})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.AddChild(ret.CreateText(value))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_REFACTOR_ETREE:accounts/internal/ct600/govtalk/xml.go
+</p>And when I run it again, it still works (although I can't guarantee that will continue forever).<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2026/01/20 10:35:10 Qualifier: acknowledgement<br/>
+2026/01/20 10:35:10 Function: submit<br/>
+2026/01/20 10:35:10 CorrelationID: 73350F413E2546D4B84ECC988508A2CD<br/>
+2026/01/20 10:35:10 ResponseEndPoint PollInterval: 10<br/>
+2026/01/20 10:35:10 ResponseEndPoint: https://test-transaction-engine.tax.service.gov.uk/poll<br/>
+2026/01/20 10:35:20 &lt;?xml version="1.0" encoding="UTF-8"?&gt;<br/>
+&lt;GovTalkMessage xmlns="http://www.govtalk.gov.uk/CM/envelope"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;EnvelopeVersion&gt;2.0&lt;/EnvelopeVersion&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;Header&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;MessageDetails&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Class&gt;HMRC-CT-CT600&lt;/Class&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Qualifier&gt;acknowledgement&lt;/Qualifier&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Function&gt;submit&lt;/Function&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;TransactionID&gt;&lt;/TransactionID&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;CorrelationID&gt;73350F413E2546D4B84ECC988508A2CD&lt;/CorrelationID&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;ResponseEndPoint PollInterval="10"&gt;https://test-transaction-engine.tax.service.gov.uk/poll&lt;/ResponseEndPoint&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;GatewayTimestamp&gt;2026-01-20T10:35:20.157&lt;/GatewayTimestamp&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/MessageDetails&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;SenderDetails/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;/Header&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;GovTalkDetails&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Keys/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;/GovTalkDetails&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;Body/&gt;<br/>
+&lt;/GovTalkMessage&gt;<br/>
+</span>
+</blockquote>
+<h2>Simplifying the Logic
+</h2>
+In doing this refactoring, I had to duplicate the <tt>placeBefore</tt> method, because it ended up in two different packages.  This is a code smell - on this occasion that <tt>submission/generate.go</tt> is in the wrong package and should be with <tt>govtalk</tt>.<br/>
+<br/>
+But while I'm here, I'm not really happy with the way in which <tt>placeBefore</tt> is used.  We start off with abstract objects, then we generate XML, then we format that and then we edit the formatted XML.  Except we don't.  We use the <tt>placeBefore</tt> method in three places: once to add a "blank" line where the <tt>&lt;IRmark&gt;</tt> is going to go; once to insert the <tt>&lt;IRmark&gt;</tt>, and then once to insert the body into the <tt>&lt;GovTalkMessage&gt;</tt> envelope.  And none of this is really clear from the structure (and names) of <tt>Generate</tt>.  I know this, because I keep struggling to find anything.<br/>
+<br/>
+So, I'm going to move <tt>Generate</tt> from <tt>submission</tt> to <tt>govtalk</tt> to be with all the other like-minded things, and then I can share the <tt>placeBefore</tt> method.  And then I'm going to simplify that by straightening out the canonicalizing of the body.  And thus I end up with this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;Generate(file&nbsp;string,&nbsp;runlint&nbsp;bool,&nbsp;conf&nbsp;*config.Config,&nbsp;options&nbsp;*EnvelopeOptions)&nbsp;(io.Reader,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gtxml,&nbsp;err&nbsp;:=&nbsp;assembleGovTalkXML(conf,&nbsp;options)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gtbs&nbsp;:=&nbsp;writeXML(gtxml)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;options.IncludeBody&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;bd&nbsp;:=&nbsp;makeBody(options.IRenvelope)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;canonicaliseBody(bd)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;body,&nbsp;err&nbsp;:=&nbsp;insertIRmark(bs)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;gtbs,&nbsp;err&nbsp;=&nbsp;attachBodyTo(gtbs,&nbsp;body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;gtbs&nbsp;=&nbsp;[]byte(string(gtbs)&nbsp;+&nbsp;"\n")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;file&nbsp;!=&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;checkAgainstSchema(file,&nbsp;runlint,&nbsp;gtbs)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;bytes.NewReader(gtbs),&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_REFACTOR_GENERATE:accounts/internal/ct600/govtalk/generate.go
+</p>And everything continues working in the same flip-floppy way.<br/>
+<h2>Conclusion
+</h2>
+I have managed to re-work the code to use the <tt>etree</tt> library which comes with the canonicalization library we are now using.  This makes everything significantly simpler and clearer.  I've taken the opportunity to tidy up some of the other code smells.<br/>

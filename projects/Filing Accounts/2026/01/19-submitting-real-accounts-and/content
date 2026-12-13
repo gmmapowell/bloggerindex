@@ -1,0 +1,76 @@
+<br/>
+So now, I have some fake accounts I generated from <a href='microaccounts.uk'>microaccounts.uk</a>, and I have some real accounts, computations and a tax return that I submitted last year, which all appears to be ixbrl.<br/>
+<br/>
+I can therefore break this up into pieces and include the relevant portions in the relevant spots in the submission, right?<br/>
+<br/>
+Breaking it up was easy enough.  I now have two files called <tt>accounts-section.xml</tt> and <tt>comps-section.xml</tt> (you can't see these because, again, it has private information in it).  I can put these files in the relevant spots in the <tt>IRenvelope</tt> struct and then, hopefully, everything will work.<br/>
+<br/>
+Sadly not.  In our pursuit of trying to get something to work, we have only worked with the <tt>Accounts</tt> attachment, so now we need to allow both computations and accounts to be submitted, and, what's more, we need to submit them in that order (which seems backwards to me) in order to match the schema.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(ire&nbsp;*IRenvelope)&nbsp;AsXML()&nbsp;any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ire.NoAccountsReason&nbsp;==&nbsp;""&nbsp;&amp;&amp;&nbsp;ire.AccountsIXBRL&nbsp;==&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("Must&nbsp;give&nbsp;accounts&nbsp;or&nbsp;a&nbsp;reason&nbsp;not&nbsp;to")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ire.NoAccountsReason&nbsp;!=&nbsp;""&nbsp;&amp;&amp;&nbsp;ire.AccountsIXBRL&nbsp;!=&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("Must&nbsp;EITHER&nbsp;give&nbsp;accounts&nbsp;OR&nbsp;a&nbsp;reason&nbsp;not&nbsp;to")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ire.NoComputationsReason&nbsp;==&nbsp;""&nbsp;&amp;&amp;&nbsp;ire.ComputationIXBRL&nbsp;==&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("Must&nbsp;give&nbsp;computations&nbsp;or&nbsp;a&nbsp;reason&nbsp;not&nbsp;to")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ire.NoComputationsReason&nbsp;!=&nbsp;""&nbsp;&amp;&amp;&nbsp;ire.ComputationIXBRL&nbsp;!=&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("Must&nbsp;EITHER&nbsp;give&nbsp;computations&nbsp;OR&nbsp;a&nbsp;reason&nbsp;not&nbsp;to")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;keys&nbsp;:=&nbsp;ElementWithNesting("Keys",&nbsp;Key("UTR",&nbsp;ire.UTR))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pe&nbsp;:=&nbsp;ElementWithText("PeriodEnd",&nbsp;ire.PeriodEnd)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;dc&nbsp;:=&nbsp;ElementWithText("DefaultCurrency",&nbsp;"GBP")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;manifest&nbsp;:=&nbsp;ElementWithNesting("Manifest",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting("Contains",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting("Reference",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Namespace",&nbsp;"http://www.govtalk.gov.uk/taxation/CT/5"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("SchemaVersion",&nbsp;"2022-v1.99"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("TopElementName",&nbsp;"CompanyTaxReturn"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;irh&nbsp;:=&nbsp;ElementWithNesting("IRheader",&nbsp;keys,&nbsp;pe,&nbsp;dc,&nbsp;manifest)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;irh.Elements&nbsp;=&nbsp;append(irh.Elements,&nbsp;ElementWithText("Sender",&nbsp;ire.Sender))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ci&nbsp;:=&nbsp;ElementWithNesting("CompanyInformation",&nbsp;companyInfo(ire.Business,&nbsp;ire.UTR,&nbsp;ire.PeriodStart,&nbsp;ire.PeriodEnd))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;summary&nbsp;:=&nbsp;ElementWithNesting("ReturnInfoSummary",&nbsp;ire.accounts(),&nbsp;ire.computations())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;turnover&nbsp;:=&nbsp;ElementWithNesting("Turnover",&nbsp;ElementWithText("Total",&nbsp;fmt.Sprintf("%.2f",&nbsp;ire.Turnover)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;calc&nbsp;:=&nbsp;ElementWithNesting("CompanyTaxCalculation",&nbsp;ire.taxCalc())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;too&nbsp;:=&nbsp;ElementWithNesting("CalculationOfTaxOutstandingOrOverpaid",&nbsp;ire.cotoo())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;decl&nbsp;:=&nbsp;ElementWithNesting("Declaration",&nbsp;decl())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;attachments&nbsp;:=&nbsp;ire.figureAttachments()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;attach&nbsp;any<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;attachments&nbsp;!=&nbsp;nil&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;attach&nbsp;=&nbsp;ElementWithNesting("AttachedFiles",&nbsp;attachments)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ctr&nbsp;:=&nbsp;MakeCompanyTaxReturn(ire.ReturnType,&nbsp;ci,&nbsp;summary,&nbsp;turnover,&nbsp;calc,&nbsp;too,&nbsp;decl,&nbsp;attach)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;MakeIRenvelopeMessage(irh,&nbsp;ctr)<br/>
+}<br/>
+</span>
+</blockquote>
+Here, we removed the <tt>XBRLsubmission</tt> element, because that is now part of the <tt>attachments</tt> element returned from <tt>figureAttachments</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(ire&nbsp;*IRenvelope)&nbsp;figureAttachments()&nbsp;[]any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;[]any{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ire.ComputationIXBRL&nbsp;!=&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cxml&nbsp;:=&nbsp;ElementWithNesting("Computation",&nbsp;ElementWithNesting("Instance",&nbsp;ContentFromFile("InlineXBRLDocument",&nbsp;ire.ComputationIXBRL)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;append(ret,&nbsp;cxml)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ire.AccountsIXBRL&nbsp;!=&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;acxml&nbsp;:=&nbsp;ElementWithNesting("Accounts",&nbsp;ElementWithNesting("Instance",&nbsp;ContentFromFile("InlineXBRLDocument",&nbsp;ire.AccountsIXBRL)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;append(ret,&nbsp;acxml)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;[]any{ElementWithNesting("XBRLsubmission",&nbsp;ret)}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_SUBMIT_IXBRL:accounts/internal/ct600/govtalk/irenvelope.go
+</p>This now creates two parallel attachments, one for the computations (which has the tag <tt>Computation</tt> for some reason) and one for the accounts.<br/>
+<br/>
+And a little taffing later, that submits successfully (with the usual caveat that it flip-flops backwards and forwards between whether it does submit or not).<br/>
+<h2>Conclusion
+</h2>
+Inserting the appropriate iXBRL was relatively easy once you have the submission process sorted out.<br/>

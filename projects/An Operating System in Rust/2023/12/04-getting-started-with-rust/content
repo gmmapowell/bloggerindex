@@ -1,0 +1,314 @@
+<br/>
+I haven't really thought through where this blog post is going, but it will probably just be a duplicate of 2,000 others out there (including the official documentation) which say "get started with Rust by …".  But this is my living memory of doing it.<br/>
+<br/>
+I am working from  <a href='https://www.waterstones.com/book/the-rust-programming-language-2nd-edition/steve-klabnik/carol-nichols/9781718503106'>The Rust Programming Language</a> (2nd Edition), which I will hereafter refer to as "the book".<br/>
+<br/>
+I've just acquired a new Linux box, and apart from the obvious setup that you always need to do on a new box (installing Chrome, logging in, etc [on this occasion installing a new kernel to get the WiFi to work]), I've not doing anything with it yet.  So the first thing I'm going to do is install Rust.<br/>
+<br/>
+According to the book, I need to type this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+%&nbsp;curl&nbsp;--proto&nbsp;'=https'&nbsp;--tlsv1.3&nbsp;https://sh.rustup.rs&nbsp;-sSf&nbsp;|&nbsp;sh<br/>
+</span>
+</blockquote>
+I have never used the <tt>--proto</tt> option before, but both that and the <tt>--tlsv1.3</tt> options seem like overkill to me.  Maybe they offer some level of protection against MITM attacks; I don't know.  Curl usually seems pretty good to me about mismatched certificates and the like.  Before passing it directly to <tt>sh</tt>, I did decide to look at the script.  Hmm, pretty hairy.<br/>
+<br/>
+So, let's go and run it.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+info:&nbsp;downloading&nbsp;installer<br/>
+Welcome&nbsp;to&nbsp;Rust!<br/>
+This&nbsp;will&nbsp;download&nbsp;and&nbsp;install&nbsp;the&nbsp;official&nbsp;compiler&nbsp;for&nbsp;the&nbsp;Rust<br/>
+programming&nbsp;language,&nbsp;and&nbsp;its&nbsp;package&nbsp;manager,&nbsp;Cargo.<br/>
+Rustup&nbsp;metadata&nbsp;and&nbsp;toolchains&nbsp;will&nbsp;be&nbsp;installed&nbsp;into&nbsp;the&nbsp;Rustup<br/>
+home&nbsp;directory,&nbsp;located&nbsp;at:<br/>
+&nbsp;&nbsp;/home/gareth/.rustup<br/>
+This&nbsp;can&nbsp;be&nbsp;modified&nbsp;with&nbsp;the&nbsp;RUSTUP_HOME&nbsp;environment&nbsp;variable.<br/>
+The&nbsp;Cargo&nbsp;home&nbsp;directory&nbsp;is&nbsp;located&nbsp;at:<br/>
+&nbsp;&nbsp;/home/gareth/.cargo<br/>
+This&nbsp;can&nbsp;be&nbsp;modified&nbsp;with&nbsp;the&nbsp;CARGO_HOME&nbsp;environment&nbsp;variable.<br/>
+The&nbsp;cargo,&nbsp;rustc,&nbsp;rustup&nbsp;and&nbsp;other&nbsp;commands&nbsp;will&nbsp;be&nbsp;added&nbsp;to<br/>
+Cargo's&nbsp;bin&nbsp;directory,&nbsp;located&nbsp;at:<br/>
+&nbsp;&nbsp;/home/gareth/.cargo/bin<br/>
+This&nbsp;path&nbsp;will&nbsp;then&nbsp;be&nbsp;added&nbsp;to&nbsp;your&nbsp;PATH&nbsp;environment&nbsp;variable&nbsp;by<br/>
+modifying&nbsp;the&nbsp;profile&nbsp;files&nbsp;located&nbsp;at:<br/>
+&nbsp;&nbsp;/home/gareth/.profile<br/>
+&nbsp;&nbsp;/home/gareth/.bashrc<br/>
+You&nbsp;can&nbsp;uninstall&nbsp;at&nbsp;any&nbsp;time&nbsp;with&nbsp;rustup&nbsp;self&nbsp;uninstall&nbsp;and<br/>
+these&nbsp;changes&nbsp;will&nbsp;be&nbsp;reverted.<br/>
+Current&nbsp;installation&nbsp;options:<br/>
+&nbsp;&nbsp;&nbsp;default&nbsp;host&nbsp;triple:&nbsp;x86_64-unknown-linux-gnu<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;default&nbsp;toolchain:&nbsp;stable&nbsp;(default)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;profile:&nbsp;default<br/>
+&nbsp;&nbsp;modify&nbsp;PATH&nbsp;variable:&nbsp;yes<br/>
+1)&nbsp;Proceed&nbsp;with&nbsp;installation&nbsp;(default)<br/>
+2)&nbsp;Customize&nbsp;installation<br/>
+3)&nbsp;Cancel&nbsp;installation<br/>
+</span>
+</blockquote>
+I'd been advised that it may ask for my password, but actually the first thing it does is ask if I want to proceed, customize or cancel the installation.  I presume I want to proceed since I don't know (yet) what customizations I might want and cancelling seems somewhat self-defeating.<br/>
+<br/>
+It then goes off and downloads a lot of things<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&gt;1<br/>
+info:&nbsp;profile&nbsp;set&nbsp;to&nbsp;'default'<br/>
+info:&nbsp;default&nbsp;host&nbsp;triple&nbsp;is&nbsp;x86_64-unknown-linux-gnu<br/>
+info:&nbsp;syncing&nbsp;channel&nbsp;updates&nbsp;for&nbsp;'stable-x86_64-unknown-linux-gnu'<br/>
+info:&nbsp;latest&nbsp;update&nbsp;on&nbsp;2023-10-05,&nbsp;rust&nbsp;version&nbsp;1.73.0&nbsp;(cc66ad468&nbsp;2023-10-03)<br/>
+info:&nbsp;downloading&nbsp;component&nbsp;'cargo'<br/>
+&nbsp;&nbsp;7.8&nbsp;MiB&nbsp;/&nbsp;&nbsp;&nbsp;7.8&nbsp;MiB&nbsp;(100&nbsp;%)&nbsp;&nbsp;&nbsp;2.5&nbsp;MiB/s&nbsp;in&nbsp;&nbsp;2s&nbsp;ETA:&nbsp;&nbsp;0s<br/>
+info:&nbsp;downloading&nbsp;component&nbsp;'clippy'<br/>
+info:&nbsp;downloading&nbsp;component&nbsp;'rust-docs'<br/>
+&nbsp;13.8&nbsp;MiB&nbsp;/&nbsp;&nbsp;13.8&nbsp;MiB&nbsp;(100&nbsp;%)&nbsp;&nbsp;&nbsp;3.2&nbsp;MiB/s&nbsp;in&nbsp;&nbsp;4s&nbsp;ETA:&nbsp;&nbsp;0s<br/>
+info:&nbsp;downloading&nbsp;component&nbsp;'rust-std'<br/>
+&nbsp;24.7&nbsp;MiB&nbsp;/&nbsp;&nbsp;24.7&nbsp;MiB&nbsp;(100&nbsp;%)&nbsp;&nbsp;&nbsp;3.8&nbsp;MiB/s&nbsp;in&nbsp;&nbsp;7s&nbsp;ETA:&nbsp;&nbsp;0s<br/>
+info:&nbsp;downloading&nbsp;component&nbsp;'rustc'<br/>
+&nbsp;61.6&nbsp;MiB&nbsp;/&nbsp;&nbsp;61.6&nbsp;MiB&nbsp;(100&nbsp;%)&nbsp;&nbsp;&nbsp;3.4&nbsp;MiB/s&nbsp;in&nbsp;21s&nbsp;ETA:&nbsp;&nbsp;0s<br/>
+info:&nbsp;downloading&nbsp;component&nbsp;'rustfmt'<br/>
+info:&nbsp;installing&nbsp;component&nbsp;'cargo'<br/>
+info:&nbsp;installing&nbsp;component&nbsp;'clippy'<br/>
+info:&nbsp;installing&nbsp;component&nbsp;'rust-docs'<br/>
+&nbsp;13.8&nbsp;MiB&nbsp;/&nbsp;&nbsp;13.8&nbsp;MiB&nbsp;(100&nbsp;%)&nbsp;&nbsp;&nbsp;6.5&nbsp;MiB/s&nbsp;in&nbsp;&nbsp;1s&nbsp;ETA:&nbsp;&nbsp;0s<br/>
+info:&nbsp;installing&nbsp;component&nbsp;'rust-std'<br/>
+&nbsp;24.7&nbsp;MiB&nbsp;/&nbsp;&nbsp;24.7&nbsp;MiB&nbsp;(100&nbsp;%)&nbsp;&nbsp;12.4&nbsp;MiB/s&nbsp;in&nbsp;&nbsp;1s&nbsp;ETA:&nbsp;&nbsp;0s<br/>
+info:&nbsp;installing&nbsp;component&nbsp;'rustc'<br/>
+&nbsp;61.6&nbsp;MiB&nbsp;/&nbsp;&nbsp;61.6&nbsp;MiB&nbsp;(100&nbsp;%)&nbsp;&nbsp;14.2&nbsp;MiB/s&nbsp;in&nbsp;&nbsp;4s&nbsp;ETA:&nbsp;&nbsp;0s<br/>
+info:&nbsp;installing&nbsp;component&nbsp;'rustfmt'<br/>
+info:&nbsp;default&nbsp;toolchain&nbsp;set&nbsp;to&nbsp;'stable-x86_64-unknown-linux-gnu'<br/>
+&nbsp;&nbsp;stable-x86_64-unknown-linux-gnu&nbsp;installed&nbsp;-&nbsp;rustc&nbsp;1.73.0&nbsp;(cc66ad468&nbsp;2023-10-03)<br/>
+Rust&nbsp;is&nbsp;installed&nbsp;now.&nbsp;Great!<br/>
+To&nbsp;get&nbsp;started&nbsp;you&nbsp;may&nbsp;need&nbsp;to&nbsp;restart&nbsp;your&nbsp;current&nbsp;shell.<br/>
+This&nbsp;would&nbsp;reload&nbsp;your&nbsp;PATH&nbsp;environment&nbsp;variable&nbsp;to&nbsp;include<br/>
+Cargo's&nbsp;bin&nbsp;directory&nbsp;($HOME/.cargo/bin).<br/>
+To&nbsp;configure&nbsp;your&nbsp;current&nbsp;shell,&nbsp;run:<br/>
+source&nbsp;"$HOME/.cargo/env"<br/>
+</span>
+</blockquote>
+Very good, so let's run the <tt>.cargo/env</tt> script ... seems fine.<br/>
+<br/>
+We can now check that we have a rust compiler installed.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;rustc&nbsp;--version<br/>
+rustc&nbsp;1.73.0&nbsp;(cc66ad468&nbsp;2023-10-03)<br/>
+</span>
+</blockquote>
+OK, so let's try creating a project.  I tend to put personal projects in a "Projects" directory, but that isn't there yet because (did I mention this?) this is a brand new machine.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;mkdir&nbsp;Projects<br/>
+$&nbsp;cd&nbsp;Projects<br/>
+$&nbsp;cargo&nbsp;new&nbsp;hello_rust<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Created&nbsp;binary&nbsp;(application)&nbsp;`hello_rust`&nbsp;package<br/>
+$&nbsp;find&nbsp;hello_rust&nbsp;-type&nbsp;f&nbsp;-name&nbsp;\*&nbsp;-print&nbsp;-o&nbsp;-name&nbsp;.git&nbsp;-prune<br/>
+hello_rust/Cargo.toml<br/>
+hello_rust/src/main.rs<br/>
+hello_rust/.gitignore<br/>
+</span>
+</blockquote>
+So far, so good.  We have a new project with a git repo, a cargo file and a main source file.  We should be able to compile this, right?<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;cd&nbsp;hello_rust/<br/>
+$&nbsp;cargo&nbsp;build<br/>
+&nbsp;&nbsp;&nbsp;Compiling&nbsp;hello<i>rust&nbsp;v0.1.0&nbsp;(/home/gareth/Projects/hello</i>rust)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Finished&nbsp;dev&nbsp;[unoptimized&nbsp;+&nbsp;debuginfo]&nbsp;target(s)&nbsp;in&nbsp;0.17s<br/>
+$&nbsp;cargo&nbsp;run<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Finished&nbsp;dev&nbsp;[unoptimized&nbsp;+&nbsp;debuginfo]&nbsp;target(s)&nbsp;in&nbsp;0.00s<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Running&nbsp;`target/debug/hello_rust`<br/>
+Hello,&nbsp;world!<br/>
+</span>
+</blockquote>
+I'm not wild about chatty compilers.  Get on with your job, I'm a client, not your manager.  But otherwise, that's fine.<br/>
+<h2>VSCode
+</h2>
+OK.  I used to develop code with just <tt>vi</tt> or <tt>Emacs</tt> (looking back, I realize that I was actually a fairly early adopter of Emacs, but it didn't seem that way at the time), but this is the 21st Century, and we use IDEs.  The book suggests that I should be able to use <tt>VSCode</tt> with Rust, so let's try that.<br/>
+<br/>
+First, I need to install VSCode on this new machine.  I'm not even sure how to do that on a Linux box.  Is it in a repo, or do I need to download something?  Going to the VisualStudio site, it offers me a <tt>.deb</tt> download, but doesn't suggest adding a repo and linking to that.  So I will download that and try and install it.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;sudo&nbsp;apt&nbsp;install&nbsp;~/Downloads/code*<br/>
+[sudo]&nbsp;password&nbsp;for&nbsp;gareth:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+Reading&nbsp;package&nbsp;lists...&nbsp;Done<br/>
+Building&nbsp;dependency&nbsp;tree...&nbsp;Done<br/>
+Reading&nbsp;state&nbsp;information...&nbsp;Done<br/>
+Note,&nbsp;selecting&nbsp;'code'&nbsp;instead&nbsp;of&nbsp;'/home/gareth/Downloads/code<i>1.83.1-1696982868</i>amd64.deb'<br/>
+The&nbsp;following&nbsp;NEW&nbsp;packages&nbsp;will&nbsp;be&nbsp;installed<br/>
+&nbsp;&nbsp;code<br/>
+0&nbsp;to&nbsp;upgrade,&nbsp;1&nbsp;to&nbsp;newly&nbsp;install,&nbsp;0&nbsp;to&nbsp;remove&nbsp;and&nbsp;4&nbsp;not&nbsp;to&nbsp;upgrade.<br/>
+Need&nbsp;to&nbsp;get&nbsp;0&nbsp;B/95.7&nbsp;MB&nbsp;of&nbsp;archives.<br/>
+After&nbsp;this&nbsp;operation,&nbsp;386&nbsp;MB&nbsp;of&nbsp;additional&nbsp;disk&nbsp;space&nbsp;will&nbsp;be&nbsp;used.<br/>
+Get:1&nbsp;/home/gareth/Downloads/code<i>1.83.1-1696982868</i>amd64.deb&nbsp;code&nbsp;amd64&nbsp;1.83.1-1696982868&nbsp;[95.7&nbsp;MB]<br/>
+Selecting&nbsp;previously&nbsp;unselected&nbsp;package&nbsp;code.<br/>
+(Reading&nbsp;database&nbsp;...&nbsp;607240&nbsp;files&nbsp;and&nbsp;directories&nbsp;currently&nbsp;installed.)<br/>
+Preparing&nbsp;to&nbsp;unpack&nbsp;.../code<i>1.83.1-1696982868</i>amd64.deb&nbsp;...<br/>
+Unpacking&nbsp;code&nbsp;(1.83.1-1696982868)&nbsp;...<br/>
+Setting&nbsp;up&nbsp;code&nbsp;(1.83.1-1696982868)&nbsp;...<br/>
+Processing&nbsp;triggers&nbsp;for&nbsp;gnome-menus&nbsp;(3.36.0-1ubuntu3)&nbsp;...<br/>
+Processing&nbsp;triggers&nbsp;for&nbsp;shared-mime-info&nbsp;(2.1-2)&nbsp;...<br/>
+Processing&nbsp;triggers&nbsp;for&nbsp;mailcap&nbsp;(3.70+nmu1ubuntu1)&nbsp;...<br/>
+Processing&nbsp;triggers&nbsp;for&nbsp;desktop-file-utils&nbsp;(0.26+mint3+victoria)&nbsp;...<br/>
+N:&nbsp;Download&nbsp;is&nbsp;performed&nbsp;unsandboxed&nbsp;as&nbsp;root,&nbsp;as&nbsp;file&nbsp;'/home/gareth/Downloads/code<i>1.83.1-1696982868</i>amd64.deb'&nbsp;couldn't&nbsp;be&nbsp;accessed&nbsp;by&nbsp;user&nbsp;'_apt'.&nbsp;-&nbsp;pkgAcquire::Run&nbsp;(13:&nbsp;Permission&nbsp;denied)<br/>
+</span>
+</blockquote>
+So that then seems to imply that it has installed the package <tt>code</tt> instead of my file, but maybe that just means it's choosing the name.  Either way, it has installed the version I downloaded:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;code&nbsp;--version<br/>
+1.83.1<br/>
+f1b07bd25dfad64b0167beb15359ae573aecd2cc<br/>
+x64<br/>
+</span>
+</blockquote>
+So, let's start it up:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+code<br/>
+</span>
+</blockquote>
+As I do this, the "Welcome" window pops up and offers me a suite of options to configure, one of which is recommended language support.  Lo and behold, in there is <tt>rust-analyzer</tt>, <i>just</i> what I was looking for.  Let me install that.<br/>
+<br/>
+And now I can clear all that off, and open a new folder (<tt>~/Projects/hello_rust</tt>).  And there it all is.  I can now press <tt>C-F5</tt> and it will compile and run, right.  Uh, no.  A menu pops up inviting me to "select debugger" (odd, when I wanted to run without debugging...).  It does have an option to "install an extension for Rust".  Let me see what I can find out.<br/>
+<br/>
+From reading  <a href='https://code.visualstudio.com/docs/languages/rust'>this page</a>, it seems that what you need to do is to run the <tt>cargo build</tt> and <tt>cargo run</tt> commands in a terminal, including the integrated terminal. OK, seems lame, but yes it works.<br/>
+<br/>
+It also says that you can install a debugger for runtime debugging called <tt>LLDB</tt> which is a good, old-fashioned binary debugger.  So let's install that.  We then need to enable the option "Debug: Allow breakpoints everywhere".  OK, done.  And add a breakpoint.  Yeah, makes sense.  And then use the <tt>Debug</tt> command.  Now when I do this, one of the options is <tt>LLDB</tt>, which, since I've just installed it, makes a lot of sense to choose.  This then complains that there isn't a target to run, but then offers to create one from my <tt>Cargo.toml</tt> file.  Sounds good.  And then everything works just the way I'd expect it to.  <tt>C-F5</tt> works too, and doesn't obviously put out any of the chatter about compiling and running.  Maybe that's just gone in another terminal window.<br/>
+<br/>
+And just to be absolutely sure I've understood what's happening, I'll make a change to the output and check that it comes out as expected when I run it again.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+Hello&nbsp;there,&nbsp;world!<br/>
+</span>
+</blockquote>
+Most excellent.<br/>
+<h2>Cross compiling
+</h2>
+Now, while it may seem I am just playing with Rust for the sake of it, there is a bigger picture here (to be revealed in a later post), but I want to be able to compile on my Linux box and run on a Raspberry Pi with an ARM processor.  So I need to be able to cross-compile for ARM and then check if that works.  I don't think that's covered in the book, so we need a  <a href='https://medium.com/swlh/compiling-rust-for-raspberry-pi-arm-922b55dbb050'>different resource</a>.<br/>
+<br/>
+First off, we apparently need to install a cross-compiling version of <tt>gcc</tt>.  I think this is the one I want, and can be installed from the debian repository:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;sudo&nbsp;apt&nbsp;install&nbsp;gcc-arm-linux-gnueabihf<br/>
+</span>
+</blockquote>
+Next up, we want to install what is called a "target" in Rust-speak, that is an environment which we can compile for from our current environment.  The full command for this appears to be:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;rustup&nbsp;target&nbsp;add&nbsp;armv7-unknown-linux-gnueabihf<br/>
+info:&nbsp;downloading&nbsp;component&nbsp;'rust-std'&nbsp;for&nbsp;'armv7-unknown-linux-gnueabihf'<br/>
+info:&nbsp;installing&nbsp;component&nbsp;'rust-std'&nbsp;for&nbsp;'armv7-unknown-linux-gnueabihf'<br/>
+&nbsp;23.8&nbsp;MiB&nbsp;/&nbsp;&nbsp;23.8&nbsp;MiB&nbsp;(100&nbsp;%)&nbsp;&nbsp;13.1&nbsp;MiB/s&nbsp;in&nbsp;&nbsp;1s&nbsp;ETA:&nbsp;&nbsp;0s<br/>
+</span>
+</blockquote>
+And, lo and behold, we have a target environment in place.  So can we now compile "hello, world" for this target, install it and run it successfully?  Yes, I doubt it, too, but let's give it a try.<br/>
+<br/>
+We need to add a <tt>--target</tt> option to the cargo build command to tell it to use the appropriate libraries and tools for this target environment; furthermore, we need to use the cross-compiled linker we just installed when building for this target environment.  So, first we create a directory <tt>.cargo</tt> for our project, and add a file <tt>config</tt> with the following contents:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+[target.armv7-unknown-linux-gnueabihf]<br/>
+linker&nbsp;=&nbsp;"arm-linux-gnueabihf-gcc"<br/>
+</span>
+</blockquote>
+The first line here says "use these options when you are compiling for the target <tt>armv7-unknown-linux-gnueabihf</tt>".  The second line specifies a specific linker (the ARM one) that we should use for this job.  Now we can run <tt>cargo</tt> from the command line:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;cargo&nbsp;build&nbsp;--release&nbsp;--target=armv7-unknown-linux-gnueabihf<br/>
+&nbsp;&nbsp;&nbsp;Compiling&nbsp;hello<i>rust&nbsp;v0.1.0&nbsp;(/home/gareth/Projects/hello</i>rust)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Finished&nbsp;release&nbsp;[optimized]&nbsp;target(s)&nbsp;in&nbsp;0.21s<br/>
+</span>
+</blockquote>
+And we have a binary file generated in an appropriate subdirectory of our project directory:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;file&nbsp;target/armv7-unknown-linux-gnueabihf/release/hello_rust<br/>
+target/armv7-unknown-linux-gnueabihf/release/hello<i>rust:&nbsp;ELF&nbsp;32-bit&nbsp;LSB&nbsp;pie&nbsp;executable,&nbsp;ARM,&nbsp;EABI5&nbsp;version&nbsp;1&nbsp;(SYSV),&nbsp;dynamically&nbsp;linked,&nbsp;interpreter&nbsp;/lib/ld-linux-armhf.so.3,&nbsp;BuildID[sha1]=0a43f1c8602c9423d269bee77f131676dce1236b,&nbsp;for&nbsp;GNU/Linux&nbsp;3.2.0,&nbsp;with&nbsp;debug</i>info,&nbsp;not&nbsp;stripped<br/>
+</span>
+</blockquote>
+Personally, I'm a little surprised to see that a "release" build ends up <i>with</i> <tt>debug_info</tt> and not being stripped, but maybe I'm just not really understanding what "release" builds are in this context, or maybe that is something I can configure.<br/>
+<br/>
+So, now I can copy that across to my Raspberry Pi and everything will just work:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;scp&nbsp;target/armv7-unknown-linux-gnueabihf/release/hello<i>rust&nbsp;pi@testpi:hello</i>rust<br/>
+hello_rust&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;100%&nbsp;4278KB&nbsp;&nbsp;&nbsp;6.5MB/s&nbsp;&nbsp;&nbsp;00:00&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+</span>
+</blockquote>
+And then on the Pi:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;./hello_rust&nbsp;<br/>
+-bash:&nbsp;./hello_rust:&nbsp;cannot&nbsp;execute:&nbsp;required&nbsp;file&nbsp;not&nbsp;found<br/>
+</span>
+</blockquote>
+That would be a no, then.  I'm not quite sure why.  The file is definitely there.  Is it some other file it's not able to pull in?  Let's use strace to find out:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;strace&nbsp;./hello_rust&nbsp;<br/>
+execve("./hello_rust",&nbsp;["./hello_rust"],&nbsp;0x7fd7eae660&nbsp;/<b>&nbsp;22&nbsp;vars&nbsp;</b>/)&nbsp;=&nbsp;-1&nbsp;ENOENT&nbsp;(No&nbsp;such&nbsp;file&nbsp;or&nbsp;directory)<br/>
+strace:&nbsp;exec:&nbsp;No&nbsp;such&nbsp;file&nbsp;or&nbsp;directory<br/>
++++&nbsp;exited&nbsp;with&nbsp;1&nbsp;+++<br/>
+</span>
+</blockquote>
+Uh, well, whatever is going wrong is going wrong down in the kernel where we can't see it.  Let's see if <tt>file</tt> has any insights to offer:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;file&nbsp;hello_rust&nbsp;<br/>
+hello_rust:&nbsp;ELF&nbsp;32-bit&nbsp;LSB&nbsp;pie&nbsp;executable,&nbsp;ARM,&nbsp;EABI5&nbsp;version&nbsp;1&nbsp;(SYSV),&nbsp;dynamically&nbsp;linked,&nbsp;interpreter&nbsp;/lib/ld-linux-armhf.so.3,&nbsp;BuildID[sha1]=0a43f1c8602c9423d269bee77f131676dce1236b,&nbsp;for&nbsp;GNU/Linux&nbsp;3.2.0,&nbsp;with&nbsp;debug_info,&nbsp;not&nbsp;stripped<br/>
+</span>
+</blockquote>
+OK, well, that says "32-bit" and I think I'm running a 64-bit OS:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;uname&nbsp;-a<br/>
+Linux&nbsp;testpi-61&nbsp;6.1.0-rpi4-rpi-v8&nbsp;#1&nbsp;SMP&nbsp;PREEMPT&nbsp;Debian&nbsp;1:6.1.54-1+rpt2&nbsp;(2023-10-05)&nbsp;aarch64&nbsp;GNU/Linux<br/>
+</span>
+</blockquote>
+I certainly <i>want</i> to be running 64-bit (who wants to develop with old stuff?) but just to be sure there's nothing weird going on let's just check, say, <tt>cat</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;file&nbsp;/bin/cat<br/>
+/bin/cat:&nbsp;ELF&nbsp;64-bit&nbsp;LSB&nbsp;pie&nbsp;executable,&nbsp;ARM&nbsp;aarch64,&nbsp;version&nbsp;1&nbsp;(SYSV),&nbsp;dynamically&nbsp;linked,&nbsp;interpreter&nbsp;/lib/ld-linux-aarch64.so.1,&nbsp;BuildID[sha1]=67c0f2beecec29f5643100ff22b6eef7af5c1ad1,&nbsp;for&nbsp;GNU/Linux&nbsp;3.7.0,&nbsp;stripped<br/>
+</span>
+</blockquote>
+So, that's 64 bit, and aarch64 with a different linker and for a different Linux (3.7.0).  In short, it's a different target.  So, basically, I've followed some out of date instructions, but it's reasonable to assume that they were along the right lines, so let's go and find a different target and possibly a different set of development tools and wire everything up slightly differently.<br/>
+<br/>
+Looking at  <a href='https://doc.rust-lang.org/nightly/rustc/platform-support.html'>the official list of Rust targets</a> it would seem that what we are most likely to want is <tt>aarch64-unknown-linux-gnu</tt>, so let's try that:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;rustup&nbsp;target&nbsp;add&nbsp;aarch64-unknown-linux-gnu&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+info:&nbsp;downloading&nbsp;component&nbsp;'rust-std'&nbsp;for&nbsp;'aarch64-unknown-linux-gnu'<br/>
+info:&nbsp;installing&nbsp;component&nbsp;'rust-std'&nbsp;for&nbsp;'aarch64-unknown-linux-gnu'<br/>
+&nbsp;29.9&nbsp;MiB&nbsp;/&nbsp;&nbsp;29.9&nbsp;MiB&nbsp;(100&nbsp;%)&nbsp;&nbsp;12.5&nbsp;MiB/s&nbsp;in&nbsp;&nbsp;2s&nbsp;ETA:&nbsp;&nbsp;0s<br/>
+$&nbsp;apt&nbsp;install&nbsp;gcc-aarch64-linux-gnu&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+</span>
+</blockquote>
+And likewise update our <tt>.cargo/config</tt> file to specify the linker for this target:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+[target.aarch64-unknown-linux-gnu]<br/>
+linker&nbsp;=&nbsp;"aarch64-linux-gnu-gcc"<br/>
+</span>
+</blockquote>
+Now we can build and copy it again, being sure to update all our references to the target:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;cargo&nbsp;build&nbsp;--release&nbsp;--target=aarch64-unknown-linux-gnu<br/>
+&nbsp;&nbsp;&nbsp;Compiling&nbsp;hello<i>rust&nbsp;v0.1.0&nbsp;(/home/gareth/Projects/hello</i>rust)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Finished&nbsp;release&nbsp;[optimized]&nbsp;target(s)&nbsp;in&nbsp;0.17s<br/>
+$&nbsp;scp&nbsp;target/aarch64-unknown-linux-gnu/release/hello<i>rust&nbsp;pi@testpi:hello</i>rust<br/>
+hello_rust&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;100%&nbsp;4751KB&nbsp;&nbsp;&nbsp;5.5MB/s&nbsp;&nbsp;&nbsp;00:00&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+</span>
+</blockquote>
+And then on the Pi we can run it to our heart's content:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;./hello_rust&nbsp;<br/>
+Hello&nbsp;there,&nbsp;world!<br/>
+</span>
+</blockquote>
+Wow.<br/>
+<br/>
+(Editor's note: this was, in fact, a lot more of a struggle than it looked, because apart from everything else, I was using a Pi that I hadn't updated in a couple of years.  During my attempts to bring it up to date, it died horribly and I had to reinstall from scratch.  A whole Sunday afternoon disappeared while I was doing this.  Compared to that, the Rust portion was relatively trivial, even though I couldn't find a definitive reference of which targets and linkers I should use for the exact combination of hardware and software I was using.  If you are using a Pi 3B+ and the "latest" version of RaspberryPiOS (64-bit), you now do!).<br/>
+<br/>
+This code is checked in and tagged <tt>HELLO_RUST</tt>.<br/>

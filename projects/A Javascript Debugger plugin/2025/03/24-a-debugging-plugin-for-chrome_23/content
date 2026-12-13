@@ -1,0 +1,500 @@
+Once again, in the course of my day job, I find myself needing to do something I've never done before.  And when that happens, I come here to do it first so that I <i>have</i> done it before by the time I try writing some production code and hopefully I can learn from the mistakes I will make here.<br/>
+<br/>
+"Over there", I have a programming language, FLAS, which is a complicated and somewhat sluggish beast.  I have reached the point where I am now actually <i>using</i> it, rather than <i>developing</i> it, and in the consequence of doing that I find myself wanting to have a debugger that helps me debug the code I'm writing rather than the compiler (this is probably a familiar feeling if you write compilers; otherwise "WTAF?" is perfectly reasonable).<br/>
+<br/>
+Apart from anything else, my language has lazy evaluation, which makes it very hard to see where you are "in the stack" because it doesn't follow normal stack evaluation.  Given that a JavaScript debugger does, that makes for an impedance mismatch which is hard to compensate for in the standard Chrome debugger.<br/>
+<br/>
+I'm not going to tackle that here.<br/>
+<br/>
+What I do want to tackle is the idea that I should be able to build my own debugger for my own programming language which, regardless of how far removed it gets from JavaScript, is capable of showing what is going on in that programming language, not in the JavaScript running in the browser.<br/>
+<br/>
+So, to do that, here's what we're going to do:<br/>
+<ul>
+  <li>We're going to build a compiler for a trivial and non-sensical language but which is sufficiently complex that it needs a debugger and there are non-trivial debugging operations.
+  <li>We're going to compile down to an "intermediate form" (as Java and C#) do which is represented in JSON, not JavaScript.
+  <li>We're going to build a runtime for this "intermediate form" in JavaScript and wire it up so we can write programs and run them in the browser.
+  <li>When we have seen that working, we're then going to build a debugger for that in Chrome.
+  <li>This will take the form of a Chrome plugin which opens a "side panel" which can display source code, current location, current state and possibly allow evaluations, and will have the obvious "set breakpoint", "go", "next", etc. commands.
+  <li>It will use CDP (the chrome debugging protocol) to interact with the JavaScript in the runtime library, but then interpret everything in the context of the original source code and, for example, only actually "stop" the program when it hits a breakpoint in the original source, not in the JavaScript.
+</ul>
+I don't think I've built any kind of browser plugins before (although I've looked into it a few times), so I'm going to go slowly through that, and obviously I'll do a lot of monkeying with the CDP stuff, but I'm planning on blowing through things like writing a compiler and a server very quickly because they're "easy" (or at least familiar).  I suspect I will linger over the runtime a bit more because, while it is fairly straightforward, it's going to be very important.<br/>
+<h2>A Web Server
+</h2>
+For various reasons, it is almost impossible in the modern era to serve websites statically off a filesystem (it doesn't work with JavaScript modules, for example).  So the first thing I need to do is to make sure I have a web server running locally.  While it's possible to use something like PHP or python or node to do this, it's not that hard to write your own in Go, and this will have the advantage that we will be in a good position to serve the code directly from the compiler when we get there.<br/>
+<br/>
+So I am basically going to steal the WebServer code that I wrote for the ChainLedger and configure it to serve a static website.  As and when, we'll come back and modify it to serve the compiled JSON.<br/>
+<br/>
+Here we go:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;server<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"errors"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/http"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;StartServer(addr&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers&nbsp;:=&nbsp;http.NewServeMux()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;index&nbsp;:=&nbsp;NewFileHandler("website/index.html",&nbsp;"text/html")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers.Handle("/{$}",&nbsp;index)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers.Handle("/index.html",&nbsp;index)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;favicon&nbsp;:=&nbsp;NewFileHandler("website/favicon.ico",&nbsp;"image/x-icon")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers.Handle("/favicon.ico",&nbsp;favicon)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cssHandler&nbsp;:=&nbsp;NewDirHandler("website/css",&nbsp;"text/css")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers.Handle("/css/{resource}",&nbsp;cssHandler)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;jsHandler&nbsp;:=&nbsp;NewDirHandler("website/js",&nbsp;"text/javascript")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers.Handle("/js/{resource}",&nbsp;jsHandler)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;server&nbsp;:=&nbsp;&amp;http.Server{Addr:&nbsp;addr,&nbsp;Handler:&nbsp;handlers}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;server.ListenAndServe()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;!errors.Is(err,&nbsp;http.ErrServerClosed)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;starting&nbsp;server:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_WEBSERVER:cdp-till/internal/web/server.go
+</p>The server code creates a <tt>Mux</tt> handler, and then adds path handlers for <tt>/</tt> and <tt>/index.html</tt>.  Not that the suffix <tt>{$}</tt> on the path for <tt>/</tt> indicates that it should not match any subpaths (which is apparently the default in Go for paths that end in <tt>/</tt>).  These, along with the handler for <tt>/favicon.ico</tt>, reference a <tt>FileHandler</tt> which always returns a specific file.<br/>
+<br/>
+The <tt>css</tt> and <tt>js</tt> handlers use a path pattern which says that it is looking for a file in the relevant directory and gives it the name <tt>resource</tt>.<br/>
+<br/>
+These handers are defined in <tt>handlers.go</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;server<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"io"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/http"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"path/filepath"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;FileHandler&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;file&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mediatype&nbsp;string<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;DirHandler&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;dir&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mediatype&nbsp;string<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(r&nbsp;*FileHandler)&nbsp;ServeHTTP(resp&nbsp;http.ResponseWriter,&nbsp;req&nbsp;*http.Request)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sendFile(resp,&nbsp;r.mediatype,&nbsp;r.file)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(r&nbsp;*DirHandler)&nbsp;ServeHTTP(resp&nbsp;http.ResponseWriter,&nbsp;req&nbsp;*http.Request)&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;rsc&nbsp;:=&nbsp;req.PathValue("resource")<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("serving&nbsp;resource&nbsp;from&nbsp;dir&nbsp;%s\n",&nbsp;rsc)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sendFile(resp,&nbsp;r.mediatype,&nbsp;filepath.Join(r.dir,&nbsp;rsc))<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;sendFile(resp&nbsp;http.ResponseWriter,&nbsp;mediatype,&nbsp;path&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Sending&nbsp;file&nbsp;%s&nbsp;of&nbsp;<b>type</b>&nbsp;%s\n",&nbsp;path,&nbsp;mediatype)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resp.Header().Set("Content-Type",&nbsp;mediatype)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;info,&nbsp;err&nbsp;:=&nbsp;os.Stat(path)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;serve&nbsp;%s\n",&nbsp;path)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resp.Header().Set("Content-Length",&nbsp;fmt.Sprintf("%d",&nbsp;info.Size()))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stream,&nbsp;err&nbsp;:=&nbsp;os.Open(path)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;serve&nbsp;%s\n",&nbsp;path)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;stream.Close()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;err&nbsp;=&nbsp;io.Copy(resp,&nbsp;stream)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("error&nbsp;streaming&nbsp;%s\n",&nbsp;path)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewFileHandler(file,&nbsp;mediatype&nbsp;string)&nbsp;http.Handler&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;FileHandler{file:&nbsp;file,&nbsp;mediatype:&nbsp;mediatype}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewDirHandler(dir,&nbsp;mediatype&nbsp;string)&nbsp;http.Handler&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;DirHandler{dir:&nbsp;dir,&nbsp;mediatype:&nbsp;mediatype}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_WEBSERVER:cdp-till/internal/web/handlers.go
+</p>Other than to point out that the <tt>DirHandler</tt> recovers the value of <tt>resource</tt> by using <tt>req.PathValue()</tt>, I don't think there's anything very interesting about this code.<br/>
+<h2>Watching and Reloading
+</h2>
+What I generally find when developing websites like this is that I am in a cycle of write (website) code, save it, go to the browser, press refresh, look at the results, go back to the editor.<br/>
+<br/>
+To save time, I have often added an editor shortcut (usually some version of <tt>F12</tt>) which is bound to a command <tt>refresh-chrome</tt> which I've written to ask Chrome to refresh.  On this occasion, I'm going to try and fully automate this: let's write a "watcher" module which watches for files to change in named directories and then use the CDP library (in Go) to ask the browser to refresh.  This will also hopefully give us a taste of using the CDP library before we start doing complex things with it later.<br/>
+<br/>
+I thought this was going to be fairly easy when I started out, but for a variety of reasons, it turns out to be somewhat complicated.  So let's take it in stages.<br/>
+<br/>
+The first thing I'm going to do is to handler the reloading, and then we'll come back and add a watcher to that.<br/>
+<br/>
+And I'll take the reloader in stages as well.  Here are all the headers and the main flow:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;chrome<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"context"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"time"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/cdp-till/internal/watcher"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/mafredri/cdp"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/mafredri/cdp/devtool"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/mafredri/cdp/protocol/page"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/mafredri/cdp/protocol/target"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/mafredri/cdp/rpcc"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Reloader&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;devconn&nbsp;*devtool.DevTools<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;page&nbsp;&nbsp;&nbsp;&nbsp;*devtool.Target<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;client&nbsp;&nbsp;*cdp.Client<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;loadURL&nbsp;string<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(r&nbsp;*Reloader)&nbsp;Changed(file&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ctx,&nbsp;cancel&nbsp;:=&nbsp;context.WithCancel(context.Background())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;cancel()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;r.page&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!r.EnsurePage(ctx)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;reloaded&nbsp;:=&nbsp;r.TryReloading(ctx)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!reloaded&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.NavigateToURL(ctx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_WEBSERVER:cdp-till/internal/chrome/reloader.go
+</p>It doesn't seem (to me) that there is one "official" CDP package in Go, but <tt>mafredri</tt> seemed the closest thing I could find, which claims to generate its API directly from the current CDP spec.  I have to admit I don't really understand this (that's why we're here, after all), but I will try my best to handwave through it.<br/>
+<br/>
+The <tt>Reloader</tt> struct has three pointers in it which represent a "connection" to the browser.  I think <tt>devconn</tt> is a handle to a "development tools" instance which is just local to my Go program. <tt>Page</tt> seems to be a pointer to an open window or tab, and <tt>client</tt> seems to be an API on top of a connection between the two. The struct also keeps track of the URL the user wants to see displayed.<br/>
+<br/>
+The <tt>Changed</tt> method is the main entry point here, which is called every time something changes and we want to reload the website.  It creates a <tt>context</tt> (which is a standard thing in Go, which again, I don't really understand), which only exists for the duration of this update.  The basic logic of <tt>Changed</tt> is:<br/>
+<ul>
+  <li>Make sure you have a <tt>Page</tt> open (you might not when you start, or if the user has deliberately closed it);
+  <li>Try finding an existing tab with the URL loaded and refresh that;
+  <li>If you can't find one, open a new one.
+</ul>
+With the exception of the <tt>context</tt>, this keeps all of the protocol ugliness out of this function.<br/>
+<br/>
+Before covering that ugliness, here is the <tt>NewReloader</tt> method:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewReloader(url,&nbsp;devurl&nbsp;string)&nbsp;watcher.FileChanged&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;&amp;Reloader{loadURL:&nbsp;url,&nbsp;devconn:&nbsp;devtool.New(devurl)}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Make&nbsp;sure&nbsp;it&nbsp;loads&nbsp;50ms&nbsp;after&nbsp;we&nbsp;start&nbsp;up,&nbsp;thus&nbsp;allowing&nbsp;the&nbsp;server&nbsp;to&nbsp;start<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;time.AfterFunc(50*time.Millisecond,&nbsp;<b>func</b>()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret.Changed("")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;})<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_WEBSERVER:cdp-till/internal/chrome/reloader.go
+</p>This takes two URLs: the first one is the URL we want to visit (the one we are serving ourselves, <tt>http://localhost:1399/</tt>) and the other is the URL where we can connect to the development tools (<tt>http://localhost:9222/</tt>; see below).  This method then creates the <tt>Reloader</tt>, passing it the visiting URL and a newly created <tt>DevTools</tt> instance with the devtools URL.<br/>
+<br/>
+Because when we start this program, we will generally want it to display the web page, it then waits 50ms and invokes the <tt>Changed</tt> method.  The delay is just there to enable the server (starting at the same time) enough time to open its socket.<br/>
+<br/>
+Going back to the "ugliness", <tt>EnsurePage</tt> looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(r&nbsp;*Reloader)&nbsp;EnsurePage(ctx&nbsp;context.Context)&nbsp;bool&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;err&nbsp;error<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;r.page,&nbsp;err&nbsp;=&nbsp;r.devconn.Get(ctx,&nbsp;devtool.Page)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.page,&nbsp;err&nbsp;=&nbsp;r.devconn.Create(ctx)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;opening&nbsp;a&nbsp;window:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;false<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;conn,&nbsp;err&nbsp;:=&nbsp;rpcc.DialContext(ctx,&nbsp;r.page.WebSocketDebuggerURL)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;connecting&nbsp;to&nbsp;CDP:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;false<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;r.client&nbsp;=&nbsp;cdp.NewClient(conn)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;true<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_WEBSERVER:cdp-till/internal/chrome/reloader.go
+</p>I'm not entirely sure what all this does, but I've highlighted the most important four lines.  We attempt to get (the? a?) <tt>Page</tt> that's currently open.  If that fails, we try and create one.  If that fails, it's an error.<br/>
+<br/>
+We then try and <tt>Dial</tt> the <tt>WebSocketDebuggerURL</tt> associated with that page.  (<tt>DialContext</tt> is just the name of the <tt>Dial</tt> overload which takes a context.)  And then we attempt to create a CDP <tt>Client</tt> which wraps an API around that socket connection (I think).  This is the client which has an API.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(r&nbsp;*Reloader)&nbsp;TryReloading(ctx&nbsp;context.Context)&nbsp;bool&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;tabs,&nbsp;err&nbsp;:=&nbsp;r.client.Target.GetTargets(ctx,&nbsp;&amp;target.GetTargetsArgs{})<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;recovering&nbsp;targets:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.client.Page.Close(ctx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.EnsurePage(ctx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;false<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;ti&nbsp;:=&nbsp;range&nbsp;tabs.TargetInfos&nbsp;{<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ti.URL&nbsp;==&nbsp;r.loadURL&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;reload&nbsp;:=&nbsp;&amp;page.ReloadArgs{}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;reload.SetIgnoreCache(true)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;r.client.Page.Reload(ctx,&nbsp;reload)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;refreshing&nbsp;target:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;false<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;true<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;false<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_WEBSERVER:cdp-till/internal/chrome/reloader.go
+</p>We try to reload an existing page if it's possible to do so.  I believe that <tt>GetTargets</tt> is supposed to recover all of the currently open pages, but the word <tt>Target</tt>, along with various pieces of documentation I've read, suggest that it is somewhat broader than that.  I've seen this request fail, usually when I've closed a window or something, so I've added code here to close any open page, then reopen a page and return <tt>false</tt> if it sees an error, which will cause the <tt>Changed</tt> function to move on to loading the page from scratch (see below).<br/>
+<br/>
+If we do manage to recover a list of <tt>Targets</tt>, we then go through them all and see if any of them have the same URL as the URL we are trying to load.  Note that Chrome normalizes all of its URLs, so you need to be careful when specifying the matching URL to do the same: in particular, it has a trailing <tt>/</tt> on the end of the URL (which is actually a leading slash on the path portion).  If you don't do this right, the URLs will not match.<br/>
+<br/>
+I want this reload to be a "hard" reload so that all the CSS and JS files are reloaded along with the HTML file.  I believe that the call here to <tt>SetIgnoreCache</tt> is supposed to do that, but it is not currently working for me.  This code refreshes the HTML code but does not refresh the CSS or JS files.  When I do the hard refresh manually, it works fine.<br/>
+<br/>
+Moving on to the <tt>NavigateToURL</tt> code, which is called if there is not already a tab to refresh:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(r&nbsp;*Reloader)&nbsp;NavigateToURL(ctx&nbsp;context.Context)&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;navArgs&nbsp;:=&nbsp;page.NewNavigateArgs(r.loadURL)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nav,&nbsp;err&nbsp;:=&nbsp;r.client.Page.Navigate(ctx,&nbsp;navArgs)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;navigating:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;nav.ErrorText&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;navigating:&nbsp;%v\n",&nbsp;*nav.ErrorText)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_WEBSERVER:cdp-till/internal/chrome/reloader.go
+</p>This basically constructs an argument block with the desired URL in it and then passes that to <tt>Page.Navigate</tt>.  Interestingly, I found that if there is a problem with loading the page (i.e. a 404 or a 500 or whatever), this is <i>not</i> returned as an error, but is considered a success, but there is a pointer to a string inside the response which contains the error text.  I am sure there is a good reason for this design, but it seems odd.  Anyway, that is why there are two tests for errors here: there are two mechanisms for handling errors.<br/>
+<br/>
+That's the reload code.  Now we can turn our attention to the code watching the disk for changes.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;watcher<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"path/filepath"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/fsnotify/fsnotify"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;FileChanged&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Changed(file&nbsp;string)<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_WEBSERVER:cdp-till/internal/watcher/watcher.go
+</p>Apart from the boilerplate, this defines the <tt>interface</tt> <tt>FileChanged</tt> which the <tt>Reloader</tt> implemented.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;Watch(dir&nbsp;string,&nbsp;handler&nbsp;FileChanged)&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;watcher,&nbsp;err&nbsp;:=&nbsp;fsnotify.NewWatcher()<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;launch&nbsp;a&nbsp;watcher,&nbsp;you're&nbsp;on&nbsp;your&nbsp;own")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;watcher.Close()<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;watcher.Add(dir)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;watcher.Add(filepath.Join(dir,&nbsp;"css"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;watcher.Add(filepath.Join(dir,&nbsp;"js"))<br/>
+</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;select&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;event,&nbsp;ok&nbsp;:=&nbsp;&lt;-watcher.Events:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!ok&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;event.Has(fsnotify.Write)&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;handler.Changed(event.Name)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;err,&nbsp;ok&nbsp;:=&nbsp;&lt;-watcher.Errors:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!ok&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Println("error:",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_WEBSERVER:cdp-till/internal/watcher/watcher.go
+</p>The <tt>Watch</tt> method basically copies the example provided by the author of the <tt>fsnotify</tt> library.  It creates a new <tt>watcher</tt>, adds the three directories we want to watch, and then when we receive a "changed" event which represents a <tt>Write</tt> (i.e. an update), we call the handler method.<br/>
+<h2>A main command
+</h2>
+Now that we have all the pieces, we need to wire all this up in <tt>main</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/cdp-till/internal/chrome"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/cdp-till/internal/watcher"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;server&nbsp;"github.com/gmmapowell/ignorance/cdp-till/internal/web"<br/>
+)<br/>
+<br/>
+const&nbsp;port&nbsp;=&nbsp;"1399"<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;reloader&nbsp;:=&nbsp;chrome.NewReloader("http://localhost:"+port+"/",&nbsp;"http://localhost:9222")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;watcher.Watch("website",&nbsp;reloader)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;server.StartServer(":"&nbsp;+&nbsp;port)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_WEBSERVER:cdp-till/cmd/till/main.go
+</p>And obviously we need to build it and run it:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ go -C cmd/till build<br/>
+$ cmd/till/till<br/>
+</span>
+</blockquote>
+This should hang "forever" because it is a webserver.  Unfortunately, because of the "reload" code, it needs to connect to port 9222, and there isn't anything there at the moment.  You need an instance of Chrome running that is listening to port 9222.<br/>
+<br/>
+As far as I can tell, you can't just "turn this on" inside an already running Chrome instance.  You need to actively enable the <tt>--remote-debugging-port</tt> option on the command line.  That being the case, I'm going to use <tt>Google Chrome for Testing</tt> which you can get  <a href='https://googlechromelabs.github.io/chrome-for-testing/'>here</a>.<br/>
+<br/>
+And then run like this on a Mac:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ chrome-mac-x64/Google\ Chrome\ for\ Testing.app/Contents/MacOS/Google\ Chrome\ for\ Testing --remote-debugging-port=9222<br/>
+</span>
+</blockquote>
+or like this on linux:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ chrome-linux64/chrome --remote-debugging-port=9222<br/>
+</span>
+</blockquote>
+Once that is running, it is listening on the port you specify (I have used 9222, which I obtained from examples on the internet, but you can use any port as long as you are consistent and change the reload code above) and the server should start and load a website.<br/>
+<h2>And A Website
+</h2>
+Ah yes, the website.  I have also checked in a basic website: <tt>index.html</tt>, <tt>js/runtime.js</tt> and <tt>css/till.css</tt>.<br/>
+<br/>
+I'm only going to go through this briefly because it's all fairly vanilla..<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;<b>html</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>head</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>title</b>&gt;A Simple Till Program&lt;<b>/title</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>template&nbsp;id</b>='root'&gt;<br/>
+&lt;<b>div&nbsp;class</b>="root"&gt;&lt;<b>/div</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/template</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>template&nbsp;id</b>="row"&gt;<br/>
+&lt;<b>div&nbsp;class</b>="row"&gt;&lt;<b>/div</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/template</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>template&nbsp;id</b>="cell"&gt;<br/>
+&lt;<b>div&nbsp;class</b>="cell"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>div&nbsp;class</b>="cell-text"&gt;&lt;<b>/div</b>&gt;<br/>
+&lt;<b>/div</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/template</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>link&nbsp;rel</b>="stylesheet"<b>&nbsp;href</b>="css/till.css"<b>&nbsp;type</b>="text/css"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>script&nbsp;src</b>="js/till-runtime.js"<b>&nbsp;type</b>="module"&gt;&lt;<b>/script</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/head</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>body</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>div&nbsp;id</b>="content-goes-here"&gt;&lt;<b>/div</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/body</b>&gt;<br/>
+&lt;<b>/html</b>&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_WEBSERVER:cdp-till/website/index.html
+</p>This html lays out the basic structure of the website as a content area in the body (<tt>content-goes-here</tt>), along with three templates: one for the "root" (i.e. everything), one for each "row" of cells, and one for each "cell".  It also "includes" the JavaScript and CSS.<br/>
+<br/>
+As I find is often the case with module JavaScript, the "main" module is just a handler for the <tt>load</tt> event:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+window.addEventListener('load',&nbsp;function(ev)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;div&nbsp;=&nbsp;document.getElementById("content-goes-here");<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;root&nbsp;=&nbsp;document.getElementById("root");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;iroot&nbsp;=&nbsp;root.content.cloneNode(true);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;iroot&nbsp;=&nbsp;div.appendChild(iroot.children[0]);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;row&nbsp;=&nbsp;document.getElementById("row");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;irow&nbsp;=&nbsp;row.content.cloneNode(true);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;irow&nbsp;=&nbsp;iroot.appendChild(irow.children[0]);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;cell&nbsp;=&nbsp;document.getElementById("cell");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;icell&nbsp;=&nbsp;cell.content.cloneNode(true);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;icell&nbsp;=&nbsp;irow.appendChild(icell.children[0]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;icell.className&nbsp;=&nbsp;"cell&nbsp;blue-cell";<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tc&nbsp;=&nbsp;icell.querySelector(".cell-text");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tc.appendChild(document.createTextNode("hello"));<br/>
+})<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_WEBSERVER:cdp-till/website/js/till-runtime.js
+</p>When the page has finished loading, it instantiates each of the templates and wires them up together, adding the whole lot to the content area.  This is a snapshot of what the runtime is going to do when it is complete.<br/>
+<br/>
+Meanwhile, the minimal CSS styles this table:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>.cell </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;display</b>: flex;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;width</b>: 100px;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;height</b>: 100px;<br/>
+}<br/>
+<br/>
+<b>.blue-cell </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;background-color</b>: blue;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;color</b>: white;<br/>
+}<br/>
+<br/>
+<b>.cell-text </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;margin</b>: auto auto;<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_WEBSERVER:cdp-till/website/css/till.css
+</p>It should be enough that if you check everything out, build it and run <tt>cmd/till/till</tt> in the root directory, and then point your browser to <tt>localhost:1399</tt>, you should see something like this:<br/>
+<br/>
+<img border='0' src='https://gmmapowell.com/blog-images/cdp/cell-1.jpg' /><br/>
+<h2>Conclusion
+</h2>
+We managed to write - or steal - a web server and build a basic website.  Come on, you didn't actually think that was going to be hard, did you?<br/>
+<br/>
+For kicks, I also added code to automatically refresh the page when we changed the source.  That was more complicated than the rest of it put together.<br/>

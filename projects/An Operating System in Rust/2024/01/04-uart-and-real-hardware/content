@@ -1,0 +1,273 @@
+<br/>
+One thing I have been trying to avoid is to go down the road of connecting a serial cable to the Pi and sending signals to a USB port on a real computer.  It just seems too hard (I'm a software guy, not a hardware guy).  However, at this point I need to admit I misjudged how hard it is to get the HDMI console working, so I'm backing off and trying something else.<br/>
+<br/>
+I ordered an  <a href='https://uk.rs-online.com/web/p/raspberry-pi-cables/7676200'>FTDI Chip 1m USB to UART Cable in Black</a> from  <a href='https://uk.rs-online.com/web/'>Radio Spares (RS)</a> in the UK.<br/>
+<br/>
+Just wiring the cable up reminds me of why I hate hardware so much.  On the PC end, of course, you just shove the USB connector into your laptop and your done.  On the Pi end, however ...<br/>
+<br/>
+First off, the cable comes with three wires which we will call black, orange and yellow.  One of the things about serial connections that confuses me is the crossover: you connect "Rx" to "Tx" and "Tx" to "Rx" and then you have to remember which "Rx" and "Tx" you are thinking about.  The Pi has a set of GPIO pins that (if you have the case the same way around I do) run down the left hand side of the box from the front to near the back.  The pins are confusingly numbered twice: once by their physical location and once by their logical location.  For now (we will come back to them), I'm going to ignore the GPIO numbers and just go with the physical location:  the pins are numbered starting at "1" from the front, and each pair of pins has the lower, odd, pin on the right and the higher, even, pin on the left.  Thus the first row has "2" and "1", the second "4" and "3", the third "6" and "5" and so on.  We want to wire up the "black" lead to pin "6", the "yellow" lead to pin "8" and the "orange" lead to pin "10".  That's the third, fourth and fifth pins from the front on the extreme left hand side of the box.<br/>
+<br/>
+Doing this is not made easier by the fact that (for my cable at least), the orange and yellow leads "wanted" to be the other way around.<br/>
+<br/>
+That's the clearest description I've been able to come up with - the one which would have helped me to get it set up before I started.  The link to the website above gives the more technical description of how the cable itself is wired.  This link explains  <a href='https://www.raspberrypi.com/documentation/computers/raspberry-pi.html'>in detail how the Pi is connected together</a>.<br/>
+<h2>Configuring the UART
+</h2>
+Now that we have physically connected the two ends together, we need to set up the software on both ends.  You need some terminal software to run on the PC end of things.  I'm using Linux and after looking at what other people had done, decided to use <tt>picocom</tt> as a terminal.  It's fairly simple to install and use:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$&nbsp;sudo&nbsp;apt-get&nbsp;install&nbsp;picocom<br/>
+$&nbsp;sudo&nbsp;picocom&nbsp;--baud&nbsp;115200&nbsp;/dev/ttyUSB0<br/>
+picocom&nbsp;v3.1<br/>
+<br/>
+port&nbsp;is&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;/dev/ttyUSB0<br/>
+flowcontrol&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;none<br/>
+baudrate&nbsp;is&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;115200<br/>
+parity&nbsp;is&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;none<br/>
+databits&nbsp;are&nbsp;&nbsp;&nbsp;:&nbsp;8<br/>
+stopbits&nbsp;are&nbsp;&nbsp;&nbsp;:&nbsp;1<br/>
+</span>
+</blockquote>
+It comes back to you with all the settings it uses.  Apart from the baud rate (which we specified), it is using no parity, no flow control, 8 data bits and 1 stop bit.  I'm fairly optimistic that these are the settings that the code I'm copying from also used (to check, I installed the original code onto the SD card to try this and it worked as a teletype echo, so I know I have done everything correctly).<br/>
+<br/>
+So now I need to go back and port that code to set up the port correctly.<br/>
+<br/>
+Here is the original C code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+void&nbsp;uart_init()<br/>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;register&nbsp;unsigned&nbsp;int&nbsp;r;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;/*&nbsp;initialize&nbsp;UART&nbsp;*/<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;*UART0_CR&nbsp;=&nbsp;0;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;turn&nbsp;off&nbsp;UART0<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;/*&nbsp;set&nbsp;up&nbsp;clock&nbsp;for&nbsp;consistent&nbsp;divisor&nbsp;values&nbsp;*/<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[0]&nbsp;=&nbsp;9*4;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[1]&nbsp;=&nbsp;MBOX_REQUEST;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[2]&nbsp;=&nbsp;MBOX_TAG_SETCLKRATE;&nbsp;//&nbsp;set&nbsp;clock&nbsp;rate<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[3]&nbsp;=&nbsp;12;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[4]&nbsp;=&nbsp;8;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[5]&nbsp;=&nbsp;2;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;UART&nbsp;clock<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[6]&nbsp;=&nbsp;4000000;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;4Mhz<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[7]&nbsp;=&nbsp;0;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;clear&nbsp;turbo<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox[8]&nbsp;=&nbsp;MBOX_TAG_LAST;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox_call(MBOX_CH_PROP);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;/*&nbsp;map&nbsp;UART0&nbsp;to&nbsp;GPIO&nbsp;pins&nbsp;*/<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r=*GPFSEL1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r&amp;=~((7&lt;&lt;12)|(7&lt;&lt;15));&nbsp;//&nbsp;gpio14,&nbsp;gpio15<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r|=(4&lt;&lt;12)|(4&lt;&lt;15);&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;alt0<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;*GPFSEL1&nbsp;=&nbsp;r;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;*GPPUD&nbsp;=&nbsp;0;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;enable&nbsp;pins&nbsp;14&nbsp;and&nbsp;15<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;wait_cycles(150);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;*GPPUDCLK0&nbsp;=&nbsp;(1&lt;&lt;14)|(1&lt;&lt;15);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;wait_cycles(150);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;*GPPUDCLK0&nbsp;=&nbsp;0;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;flush&nbsp;GPIO&nbsp;setup<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;*UART0_ICR&nbsp;=&nbsp;0x7FF;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;clear&nbsp;interrupts<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;*UART0_IBRD&nbsp;=&nbsp;2;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;115200&nbsp;baud<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;*UART0_FBRD&nbsp;=&nbsp;0xB;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;*UART0_LCRH&nbsp;=&nbsp;0x7&lt;&lt;4;&nbsp;&nbsp;//&nbsp;8n1,&nbsp;enable&nbsp;FIFOs<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;*UART0_CR&nbsp;=&nbsp;0x301;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;enable&nbsp;Tx,&nbsp;Rx,&nbsp;UART<br/>
+}<br/>
+</span>
+</blockquote>
+All of this looks pretty hairy and none of it is completely transparent.  (This, of course, is why I have avoided having anything to do with it - it feels as complicated as getting the main display to work.)<br/>
+<br/>
+But let's take it slowly and see what we can get to work in our own Rust code.<br/>
+<br/>
+First off, let's add a call to <tt>uart_init</tt> in <tt>kernel_main</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#[no_mangle]<br/>
+pub&nbsp;extern&nbsp;fn&nbsp;kernel_main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;avoid_emulator_segv();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;uart_init();<br/>
+</span>
+</blockquote>
+In order to port this code, I've decided to do a limited amount of refactoring and cleaning up of the code.  For example, we are going to reuse <tt>mbox_send</tt> to set the clock, so I've moved the code that was (wrongly) in there to check the response about the video buffer out to the <tt>lfb_init</tt> method.  I've also bundled up the piece of code that is responsible for ensuring that the emulator doesn't SEGV into its own method (<tt>avoid_emulator_segv</tt>) and called that up front.<br/>
+<br/>
+So what does the rest of this code do?  Well, the first line claims (presumably correctly) to disable the UART by writing <tt>0</tt> to the <tt>UART0_CR</tt>.  We can do that too:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+const&nbsp;UART_CR:&nbsp;u32&nbsp;=&nbsp;0x3F201030;<br/>
+...<br/>
+fn&nbsp;uart_init()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Turn&nbsp;off&nbsp;UART0&nbsp;while&nbsp;we&nbsp;configure&nbsp;it<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mmio_write(UART_CR,&nbsp;0);<br/>
+</span>
+</blockquote>
+The next block of code sets the UART clock.  Setting the clocks in this way is described in the section  <a href='https://github.com/raspberrypi/firmware/wiki/Mailbox-property-interface#set-clock-rate'>of the wiki</a> that deals with tagged mailbox messages.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Now,&nbsp;set&nbsp;the&nbsp;UART&nbsp;clock&nbsp;(yes,&nbsp;the&nbsp;Raspberry&nbsp;Pi&nbsp;seems&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;to&nbsp;have&nbsp;about&nbsp;10&nbsp;separate&nbsp;clocks)&nbsp;to&nbsp;4MHz.<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;buf:&nbsp;[u32;36]&nbsp;=&nbsp;[0;&nbsp;36];<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[0]&nbsp;=&nbsp;9&nbsp;*&nbsp;4;&nbsp;//&nbsp;this&nbsp;message&nbsp;has&nbsp;9&nbsp;4-byte&nbsp;words<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[1]&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[2]&nbsp;=&nbsp;0x38002;&nbsp;//&nbsp;set&nbsp;one&nbsp;of&nbsp;the&nbsp;clock&nbsp;rates<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[3]&nbsp;=&nbsp;12;&nbsp;//&nbsp;request&nbsp;has&nbsp;three&nbsp;words&nbsp;of&nbsp;data<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[4]&nbsp;=&nbsp;0;&nbsp;&nbsp;//&nbsp;space&nbsp;for&nbsp;response&nbsp;length,&nbsp;but&nbsp;is&nbsp;zero&nbsp;for&nbsp;request<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[5]&nbsp;=&nbsp;2;&nbsp;&nbsp;//&nbsp;2&nbsp;selects&nbsp;the&nbsp;"UART"&nbsp;clock<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[6]&nbsp;=&nbsp;4000000;&nbsp;//&nbsp;set&nbsp;it&nbsp;to&nbsp;4MHz<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[7]&nbsp;=&nbsp;0;&nbsp;&nbsp;//&nbsp;avoid&nbsp;setting&nbsp;"turbo"&nbsp;mode<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf[8]&nbsp;=&nbsp;0;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;msg&nbsp;=&nbsp;Message&nbsp;{&nbsp;buf:&nbsp;buf&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox_send(8,&nbsp;&amp;mut&nbsp;msg.buf);<br/>
+</span>
+</blockquote>
+Note that this reuses the (refactored) <tt>mbox_send</tt> that we used previously to configure the display.<br/>
+<br/>
+Now, to get to the rest of it, we need to understand the GPIO configuration registers.  In  <a href='https://www.raspberrypi.org/app/uploads/2012/02/BCM2835-ARM-Peripherals.pdf'>the ARM peripherals guide</a>, chapter 6 (p89) describes the GPIO pins and the following page (p90) has a table with all the registers and their alleged addresses (again, these are in the right order, but with the wrong offset, for the actual Raspberry Pi boards).  This is somewhat confusing, in part because the first row is duplicated.<br/>
+<br/>
+Then Table 6-1 explains how the registers are used.  The first five registers are used to control the meaning of the 54 GPIO pins (forty in the strip down the side of the board, the other fourteen in the header at the front).  For each pin, three bits are used, giving eight possible options for the pin.  <tt>000</tt> means this pin is used as an input, <tt>001</tt> means this pin is used as an output, and the other six options identify special-purpose "alternative" functions.  These alternative functions are specified in Table 6-31 in Section 6.2 on pp102-103.<br/>
+<br/>
+Remember that earlier I said that the pins were numbered twice, once for their physical location and once for their "logical" location?  Well, this time we use the logical location.  Looking at the pinout for  <a href='https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#gpio-and-the-40-pin-header'>the GPIO header</a> you can see that pin 8 is described as GPIO 14 (RXD) and pin 10 is described as GPIO 15 (TXD).  Comparing this to Table 6-31, you can see that in the rows GPIO14 and GPIO15 the alternate functions in column "ALT0" are "TXD0" and "RXD0" respectively.<br/>
+<br/>
+So what we need to do is to set the relevant bits of the second select register (<tt>GPFSEL1</tt>) to choose <tt>ALT0</tt> without damaging any of the other bits.  This is what the code does.  My question is whether, in porting it, we can make it a little clearer?  And whether this is the right time to introduce some unit tests?<br/>
+<br/>
+I wrote this test:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#[cfg(tests)]<br/>
+mod&nbsp;tests&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;use&nbsp;alloc::collections::btree_map::Values;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;use&nbsp;super::*;<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;#[test]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fn&nbsp;test_set_4_in_1_from_0()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;val&nbsp;=&nbsp;0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;gpf_select(&amp;mut&nbsp;val,&nbsp;1,&nbsp;ALT0);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;assert_eq!(val,&nbsp;0b100000);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+and tried to run it using <tt>cargo test</tt> but it comes back and says <tt>0 tests found</tt>.  For now, I think I'm going to put that on my list of things that aren't working in my environment and that I need to get working and for now assume that I can write this function without help.  So I end up with these three functions:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+fn&nbsp;gpfsel_read(reg:&nbsp;u32)&nbsp;-&gt;&nbsp;u32&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;addr&nbsp;=&nbsp;PERIPHERAL_BASE&nbsp;+&nbsp;GPIO_BASE&nbsp;+&nbsp;(reg*4);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mmio_read(addr)<br/>
+}<br/>
+<br/>
+fn&nbsp;gpf_select(flags:&nbsp;&amp;mut&nbsp;u32,&nbsp;pos:&nbsp;u32,&nbsp;fun:&nbsp;u32)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;lsb&nbsp;=&nbsp;pos&nbsp;*&nbsp;3;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;*flags&nbsp;=&nbsp;*flags&nbsp;&amp;&nbsp;!(7&nbsp;&lt;&lt;&nbsp;lsb);&nbsp;//&nbsp;clear&nbsp;these&nbsp;bits<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;*flags&nbsp;=&nbsp;*flags&nbsp;|&nbsp;(fun&nbsp;&lt;&lt;&nbsp;lsb);&nbsp;&nbsp;//&nbsp;set&nbsp;these&nbsp;bits<br/>
+}<br/>
+<br/>
+fn&nbsp;gpfsel_write(reg:&nbsp;u32,&nbsp;value:&nbsp;u32)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;addr&nbsp;=&nbsp;PERIPHERAL_BASE&nbsp;+&nbsp;GPIO_BASE&nbsp;+&nbsp;(reg*4);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mmio_write(addr,&nbsp;value);<br/>
+}<br/>
+</span>
+</blockquote>
+and I can wire them up as follows inside <tt>init_uart</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;fs1&nbsp;=&nbsp;gpfsel_read(1);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gpf_select(&amp;mut&nbsp;fs1,&nbsp;4,&nbsp;ALT0);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gpf_select(&amp;mut&nbsp;fs1,&nbsp;5,&nbsp;ALT0);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gpfsel_write(1,&nbsp;fs1);<br/>
+</span>
+</blockquote>
+The next part of the code seems something between arcane and bizarre, but definitely matches the description given on p101 of the  <a href='https://www.raspberrypi.org/app/uploads/2012/02/BCM2835-ARM-Peripherals.pdf'>Broadcom peripherals guide</a>.  It appears that the above code sets the values we want in memory,  but does not propagate our choices to the hardware.  To achieve that, we need to go through a cycle of telling the chip to make the changes.<br/>
+<br/>
+In both places, the "magic number" of 150 cycles is specified as being the amount of time that is needed for the change to take effect.  I have to imagine that this means "at least" 150 cycles because, apart from anything else, you can't really be sure that any code you write will not be subject to interrupts.  And the code that I am copying - unless it is unrolled - would seem to me to use 150 cycles in executing the <tt>nop</tt> operation, along with at least twice as many in handling the control loop.  So I am going to assume that as long as we wait for at least 150 cycles, we will be fine.<br/>
+<br/>
+It has to be said that while I think I understand what this code is trying to achieve, I don't understand why it works the way it does, and, specifically, I don't understand what is meant by "pull-up" and "pull-down" and why that has anything to do with selecting the function associated with the GPIO pins.<br/>
+<br/>
+So what this description says (and that the code seems to say) is:<br/>
+<ul>
+<li>Write 0 to the register <tt>GPPUD</tt> to remove the current pull-up/down setting;
+<li>Wait for the system to recognize the change;
+<li>Write a word with bits 14 &amp; 15 set to <tt>PUDCLK0</tt>;
+<li>Wait for the system to process the change;
+<li>Clean up by removing the <tt>GPPUD</tt> and <tt>PUDCLK</tt> - in our case, we don't need to clean up <tt>GPPUD</tt>, so we just need to write <tt>PUDCLK</tt>.
+</ul>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mmio_write(GPPUD,&nbsp;0);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;wait_a_while(150);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mmio_write(GPPUDCLK0,&nbsp;(1&lt;&lt;14)&nbsp;|&nbsp;(1&lt;&lt;15));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;wait_a_while(150);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mmio_write(GPPUDCLK0,&nbsp;0);<br/>
+</span>
+</blockquote>
+And, finally, we need to configure the UART itself.  <a href='https://www.raspberrypi.org/app/uploads/2012/02/BCM2835-ARM-Peripherals.pdf'>The documentation for the UART</a> starts on p175, and the section on the registers begins on p177.<br/>
+<br/>
+I am somewhat confused by the first line of C code, which is supposed to clear the interrupts, because it seems to contradict what the documentation says on how the register is to be used.  The C code writes a <tt>1</tt> into each of the 10 well-defined bits of the <tt>ICR</tt>, but it seems to me that the definition in the documentation expects that <tt>0</tt>s will be written to clear the bits.<br/>
+<br/>
+Given that the code works, and I don't have a great deal of faith in any of the documentation, I am going to copy the code rather than the documentation but I'm not sure I will be able to tell if this is "correct" or "just happens to work".<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mmio_write(UART_ICR,&nbsp;0x7ff);<br/>
+</span>
+</blockquote>
+Now onto setting the baud rate.  We want to set the rate to 115,200 baud based on a clock speed of 4MHz: to set this, we need to provide the "divisor": basically a "wavelength".  This is very poorly explained in the Broadcom documentation, so I searched the web for other documentation and  <a href='https://developer.arm.com/documentation/ddi0183/f/programmer-s-model/register-descriptions/fractional-baud-rate-register--uartfbrd?lang=en'>found this</a> which may in fact be a good source of documentation in general.<br/>
+<br/>
+It's fairly obvious that the integer part needs to be an unsigned integer between 1 and 65535, while the fraction part is more obscure.  It turns out that the value of the fractional part is a numerator where the denominator is always 64, so <tt>FBRD</tt> is the number of 64ths.  In trying to repeat the calculation that I am copying, the clock speed of 4,000,000 is divided by the baud rate of 115,200 giving a divisor of 3.7222...; according to the documentation, this needs to be further divided by 16 which gives me 2.170138...; the integer portion is clearly 2, and the fractional portion is just under 11/64.  So I want to write <tt>2</tt> and <tt>11</tt> into the <tt>IBRD</tt> and <tt>FBRD</tt> registers respectively.<br/>
+<br/>
+As luck would have it, those are exactly the numbers in the code I am copying, but I am going to write them in decimal rather than hex for stylistic reasons: I think hex tends to suggest something which derives from bitwise operations.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mmio_write(UART_IBRD,&nbsp;2);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mmio_write(UART_FBRD,&nbsp;11);<br/>
+</span>
+</blockquote>
+OK, we're nearly there now.  The Line Control Register sets the rest of the transmission parameters, and has eight significant bits.  We want to turn most of these bits off, but we want to select 8 bit transmission, which involves setting bits 5 and 6, and enable the FIFO mode (so that we can transmit a buffer in one go and then have the UART do all the hard work), which is in bit 4. So we want to set the register to 0x70.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mmio_write(UART_LCRH,&nbsp;0x70);<br/>
+</span>
+</blockquote>
+And finally, we re-enable the UART.  The control register is described on pp185-187, and the relevant bits we need to set are 0, 8 and 9, which has the hex mask 0x301.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;mmio_write(UART_CR,&nbsp;0x301);&nbsp;//&nbsp;Enable&nbsp;UART&nbsp;with&nbsp;Rx&nbsp;and&nbsp;Tx<br/>
+</span>
+</blockquote>
+And that all works in the emulator.  But on the real hardware, not so much.<br/>
+<br/>
+This is kind of what I was afraid of.  In order to be able to debug things, I need to be able to have some means of knowing what is going on.  My first approach was to think that I could write to the console.  My second approach was to say, well, if I can't do that, can I at least write to the UART?  Apparently, I can't do that either.<br/>
+<br/>
+What's really interesting is that when I try and simplify this by eliminating some of the code, it <i>still</i> doesn't work.  Even if I comment out the whole of the body of <tt>uart_init</tt>, the Pi starts up and does nothing.  If I comment out the <i>calls</i> to <tt>avoid_emulator_segv</tt> and <tt>uart_init</tt>, it goes back to almost working (showing Homer in the wrong colors).  What seems obvious to me is that something, probably eithr memory related or timing related, is going wrong in a way that is affected by the size of the <tt>kernel_main</tt> function.  But I cannot guess what that could be, nor why it would happen on real hardware and not on the emulator.  Interestingly, it does seem to be <i>consistent</i>: if I make one random change and then undo it, it goes back to the behaviour that it had before.<br/>
+<br/>
+Having spent some time thinking about this away from the computer, I'm becoming increasingly convinced that it must be a timing thing and that it is something I did not copy correctly from the sample program.<br/>
+<br/>
+Looking back at the C version of the program, I found these lines and the end of <tt>mbox_call</tt>, which has become <tt>send_mbox</tt> in my code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;while(1)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/*&nbsp;is&nbsp;there&nbsp;a&nbsp;response?&nbsp;*/<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;do{asm&nbsp;volatile("nop");}while(*MBOX_STATUS&nbsp;&amp;&nbsp;MBOX_EMPTY);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/*&nbsp;is&nbsp;it&nbsp;a&nbsp;response&nbsp;to&nbsp;our&nbsp;message?&nbsp;*/<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if(r&nbsp;==&nbsp;*MBOX_READ)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/*&nbsp;is&nbsp;it&nbsp;a&nbsp;valid&nbsp;successful&nbsp;response?&nbsp;*/<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return&nbsp;mbox[1]==MBOX_RESPONSE;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+What this is doing is checking that the data available to read in the message box is actually the answer to our message (rather than some other message).  I suspect that because we are not doing this, it seems we have a response to the second mailbox message, but it's the response to the previous message (setting up the UART).  So I'm now going to copy this across.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;loop&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;rb&nbsp;=&nbsp;mmio_read(MBOX_READ);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if&nbsp;rb&nbsp;==&nbsp;addr&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+Now, this is back to working <b>and</b> I am getting messages coming across on the console.  Taffing with this, it appears to continue working, which is the most important thing to me.  On the other hand, Homer, is still blue in the face but I think I know why.<br/>
+<br/>
+This is all checked in as <tt>RUST_BARE_METAL_INIT_UART</tt>.<br/>
+<h2>Conclusion
+</h2>
+With a few twists and turns, we managed to successfully wire up and set up the UART to communicate with the host PC.  In doing this, we now have access to more standard tracing.  I'm still a little nervous about how stable everything is, but I'm increasingly convincing myself that the problems are all me doing things wrong and not random instability.<br/>
+<br/>
+Let's stop Homer being so blue.<br/>

@@ -1,0 +1,164 @@
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/using-api-gateway-with-java.html"><i>Go to the Table of Contents for the Java API Gateway</i></a><br />
+<br />
+If we don't want to greet the entire world, but one individual by name, then we will need to obtain information about that person and their name.&nbsp; There are many ways to do this, and this section will look at some of them in an attempt to develop a more complete Lambda Integration before we go full-bore with trying to actually integrate an existing Java server.<br />
+<br />
+All of the code here is checked in together and can be found at the tag <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">API_GATEWAY_HELLO_INPUT</span>.<br />
+<h3>
+Reading from a query parameter</h3>
+<div>
+According to the <a href="https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-lambda-proxy-integrations.html#api-gateway-simple-proxy-for-lambda-input-format">AWS documentation</a>, the query parameters are available as a JSON object in the lambda proxy input request in a field called&nbsp;<span style="background-color: #fafafa; color: #383a42; white-space: pre;"><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">queryStringParameters</span></span>. There is also a <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">multiValueQueryStringParameters</span> which allows multiple copies of the same parameter to be specified, but let's start small.</div>
+<div>
+<br /></div>
+<div>
+In order to obtain this, we need to create a setter on our <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">IgnorantRequest</span> POJO.&nbsp; I am guessing that in the Java binding, it will happily translate a JSON object into a Java Map.&nbsp; Thus I can write this code:</div>
+<div>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public class IgnorantRequest {
+ private Map&lt;String, String&gt; values = new HashMap&lt;&gt;();
+
+ public void setQueryStringParameters(Map&lt;String, String&gt; values) {
+  if (values != null)
+   this.values = values;
+ }
+}
+</code></pre>
+In my experiments, I found that with no parameters, AWS could choose to pass <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">null</span> in to this function, which could cause an exception.&nbsp; On the other hand, it does seem to always call the function.&nbsp; But since I can't be sure, I wrote this code in the most defensive way possible: values will <i>always</i>&nbsp;have a valid map regardless of how it is invoked.<br />
+<br />
+<div>
+For full disclosure (for those that don't know me), I really don't like the usual Java-style POJOs with setters and getters (to be precise, it's the getters that get me) and prefer a "tell-don't-ask" style of programming.&nbsp; We'll see what this looks like when we integrate my "tell-don't-ask-server" in a later post, but for now I'm just going to grit my teeth and add a getter to this class.&nbsp; To make myself a little happier (and a little less primitive-obsessed), I'm not going to let you ask for all of the parameters: you have to know which one you want.&nbsp; I'm also going to let you ask first if we have that one.</div>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; outline: none; padding: 0px;"><span style="font-family: monospace , monospace;"><span style="color: #333333;"><span style="font-size: 12px; white-space: pre-wrap;">public class IgnorantRequest {
+ private Map&lt;String, String&gt; values = new HashMap&lt;&gt;();
+
+ public void setQueryStringParameters(Map&lt;String, String&gt; values) {
+  if (values != null)
+   this.values = values;
+ }
+ 
+ public boolean hasQueryParameter(String p) {
+  return values.containsKey(p);
+ }
+ 
+ public String queryParameter(String p) {
+  return values.get(p);
+ }
+}</span></span><span style="color: rgba(0 , 0 , 0 , 0);"><span style="white-space: pre-wrap;">
+</span></span></span></code></pre>
+It's now quite easy to update both the main function and the response to handle the fact that we may have a query parameter (or may not) and that we want to use it in the greeting if we do, and carry on with the old "hello, world" behavior if not.<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; outline: none; padding: 0px;"><span style="color: #333333; font-family: monospace , monospace;"><span style="font-size: 12px; white-space: pre-wrap;">public class Handler implements RequestHandler&lt;IgnorantRequest, IgnorantResponse&gt; {
+ public IgnorantResponse handleRequest(IgnorantRequest arg0, Context arg1) {
+  if (arg0.hasQueryParameter("name"))
+   return new IgnorantResponse(arg0.queryParameter("name"));
+  else
+   return new IgnorantResponse("world");
+ }
+}
+</span></span></code></pre>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; outline: none; padding: 0px;"><span style="color: #333333; font-family: monospace , monospace;"><span style="font-size: 12px; white-space: pre-wrap;">public class IgnorantResponse {
+ private final String helloTo;
+
+ public IgnorantResponse(String helloTo) {
+  this.helloTo = helloTo;
+ }
+
+ public String getBody() {
+  return "hello, " + helloTo;
+ }
+}</span></span><span style="color: rgba(0 , 0 , 0 , 0); font-family: monospace , monospace;"><span style="white-space: pre-wrap;">
+</span></span></code></pre>
+And you can package that up and try to curl it again with and without a parameter:<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;"><div class="p1">
+<span class="s1">$ scripts/package.sh</span></div>
+<div class="p1">
+<span style="background-color: transparent; font-variant-ligatures: no-common-ligatures;">$ curl https://tovogqsfoj.execute-api.us-east-1.amazonaws.com/ignorance/hello</span></div>
+<div class="p1">
+<span style="background-color: transparent; font-variant-ligatures: no-common-ligatures;">hello, world</span></div>
+<div class="p1">
+<span class="s1">$ </span><span style="background-color: transparent; font-variant-ligatures: no-common-ligatures;">curl https://tovogqsfoj.execute-api.us-east-1.amazonaws.com/ignorance/hello?name=Fred</span></div>
+<div class="p1">
+<span style="background-color: transparent; font-variant-ligatures: no-common-ligatures;">hello, Fred</span></div>
+</code></pre>
+<h3>
+Reading from an HTTP header</h3>
+<div>
+HTTP headers are a standard way of passing information between clients and servers.&nbsp; The headers are passed to a lambda proxy through the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">headers</span> field of the JSON object, which can again be interpreted as a <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Map</span> in Java.</div>
+<div>
+<br /></div>
+<div>
+There is something of a wrinkle here, which possibly applies to the query parameters as well, but simply didn't come up, that often HTTP headers are thought of in upper case or mixed case but can be any case and curl in particular shifts them to lower case.</div>
+<div>
+<br /></div>
+<div>
+To handle this, we define a case-insensitive <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">TreeMap</span> to hold the header values and then put all of the headers passed across into that.&nbsp; Note that I don't see how it is possible for the headers array to be <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">null</span>, but I've defended against it anyway.</div>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; outline: none; padding: 0px;"><span style="color: #333333; font-family: monospace , monospace;"><span style="font-size: 12px; white-space: pre-wrap;">public class IgnorantRequest {
+  private Map&lt;String, String&gt; headers = new TreeMap&lt;&gt;(String.CASE_INSENSITIVE_ORDER);
+
+  public void setHeaders(Map&lt;String, String&gt; headers) {
+    if (headers != null)
+      this.headers.putAll(headers);
+  }
+ 
+  public boolean hasHeader(String hdr) {
+    return headers != null &amp;&amp; headers.containsKey(hdr);
+  }
+
+  public String getHeader(String hdr) {
+    return headers.get(hdr);
+  }
+}</span></span><span style="color: rgba(0 , 0 , 0 , 0); font-family: monospace , monospace;"><span style="white-space: pre-wrap;">
+</span></span></code></pre>
+(Note that I have omitted code already shown for brevity.)<br />
+<br />
+The updates to the main code are very similar to those already shown for the query parameter case.<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">$ scripts/package.sh
+$ curl -HX-USER-NAME:Fred https://tovogqsfoj.execute-api.us-east-1.amazonaws.com/ignorance/hello
+hello, Fred
+</code></pre>
+<h3>
+Reading from a path parameter</h3>
+<div>
+In order to move on, we need new resource methods.&nbsp; I'm going to add two at the same time to the gateway configuration: a <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">POST</span> method on the existing hello resource to handle reading from the body (see next section) and another <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">GET</span> method on a new <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">hello/{who}</span> resource that will enable us to read from the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">who</span> path parameter to find out who we should be greeting.&nbsp; If you are following along and have already deployed the appropriate version of the gateway, you'll be fine.&nbsp; If you have checked out the code but not dropped and recreated the gateway, you will need to do that before you can continue.</div>
+<div>
+<br /></div>
+<div>
+Path parameters come across in a map called <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">pathParameters</span>.&nbsp; This is starting to look easy (and repetitive).&nbsp; A little bit of cutten-and-pasten (making sure not to make any stupid duplication mistakes) and we can try again:</div>
+<div>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">$ scripts/package.sh
+$ curl https://tovogqsfoj.execute-api.us-east-1.amazonaws.com/ignorance/hello/George
+hello, George
+</code></pre>
+</div>
+<div>
+<h3>
+Reading from the body</h3>
+The body can also be passed in for a POST request, so it is important to add that method (done above) and then the body should be available through the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">body</span> parameter.&nbsp; The documentation describes it as a "JSON string" but we have to assume that will be translated into a Java <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">String</span> for our purposes (although note that binary bodies apparently come across as Byte64 encoded strings).<br />
+<br />
+I am not going to try and parse the body or do anything fancy.&nbsp; I just assume that if there is a non-empty body, it is the name to be greeted.&nbsp; I store the body (if any) and provide code to test the body exists and return it much the same as for the other cases.&nbsp; The handler is updated to test this in turn.<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">
+$ scripts/package.sh
+$ curl --data Henry https://vuhsa5vvlj.execute-api.us-east-1.amazonaws.com/ignorance/hello
+hello, Henry
+</code></pre>
+<h3>
+Ordering</h3>
+</div>
+<div>
+You may be wondering at this point what happens if you specify multiple names to greet.&nbsp; The answer, of course, is that it depends on the logic in the handler.&nbsp; What I chose to do was to test each of the cases we have considered in turn and return the first one that matches; if none of them match, we continue to greet the world.</div>
+<div>
+<br /></div>
+<div>
+This is not the only possible choice, but it is simple and, in any case, it is not our greeting strategy that is under review here: it is whether we can integrate with AWS.</div>
+<h3>
+Conclusion</h3>
+<div>
+We have experimented with four different ways of handling input from a client (query parameters, path parameters, headers and body) and used these to customize our greeting response.</div>
+<style type="text/css">
+p.p1 {margin: 0.0px 0.0px 0.0px 0.0px; font: 11.0px Menlo; color: #000000}
+span.s1 {font-variant-ligatures: no-common-ligatures}
+</style><style type="text/css">
+p.p1 {margin: 0.0px 0.0px 0.0px 0.0px; font: 11.0px Menlo; color: #000000}
+span.s1 {font-variant-ligatures: no-common-ligatures}
+</style><br />
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/integrating-with-real-server.html">Next: Integrating our TDA Server</a><br />
+<style type="text/css">
+p.p1 {margin: 0.0px 0.0px 0.0px 0.0px; font: 11.0px Menlo; color: #000000}
+span.s1 {font-variant-ligatures: no-common-ligatures}
+</style></div>

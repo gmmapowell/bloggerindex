@@ -1,0 +1,295 @@
+Looking at the manual page for  <a href='https://linux.die.net/man/5/reader.conf'>reader.conf</a> it says that the file should not be used for USB devices, so I don't need to figure it out.  But what does it mean by "another mechanism"?<br/>
+<br/>
+It also contains a reference to a program called  <a href='https://manpages.debian.org/testing/pcsc-tools/pcsc_scan.1.en.html'>pcsc_scan</a> so let's try running that:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ pcsc_scan<br/>
+Command 'pcsc_scan' not found, but can be installed with:<br/>
+sudo apt install pcsc-tools<br/>
+<br/>
+<br/>
+$ sudo apt install pcsc-tools<br/>
+Reading package lists... Done<br/>
+Building dependency tree... Done<br/>
+Reading state information... Done<br/>
+The following additional packages will be installed:<br/>
+&nbsp;&nbsp;libpcsc-perl<br/>
+The following NEW packages will be installed<br/>
+&nbsp;&nbsp;libpcsc-perl pcsc-tools<br/>
+0 to upgrade, 2 to newly install, 0 to remove and 21 not to upgrade.<br/>
+Need to get 188 kB of archives.<br/>
+After this operation, 730 kB of additional disk space will be used.<br/>
+Do you want to continue? [Y/n] y<br/>
+Get:1 http://archive.ubuntu.com/ubuntu jammy/universe amd64 libpcsc-perl amd64 1.4.14-5build2 [41.4 kB]<br/>
+Get:2 http://archive.ubuntu.com/ubuntu jammy/universe amd64 pcsc-tools amd64 1.6.0-1 [147 kB]<br/>
+Fetched 188 kB in 0s (610 kB/s)     <br/>
+Selecting previously unselected package libpcsc-perl.<br/>
+(Reading database ... 740483 files and directories currently installed.)<br/>
+Preparing to unpack .../libpcsc-perl_1.4.14-5build2_amd64.deb ...<br/>
+Unpacking libpcsc-perl (1.4.14-5build2) ...<br/>
+Selecting previously unselected package pcsc-tools.<br/>
+Preparing to unpack .../pcsc-tools_1.6.0-1_amd64.deb ...<br/>
+Unpacking pcsc-tools (1.6.0-1) ...<br/>
+Setting up libpcsc-perl (1.4.14-5build2) ...<br/>
+Setting up pcsc-tools (1.6.0-1) ...<br/>
+Processing triggers for desktop-file-utils (0.26+mint3+victoria) ...<br/>
+Processing triggers for gnome-menus (3.36.0-1ubuntu3) ...<br/>
+Processing triggers for man-db (2.10.2-1) ...<br/>
+Processing triggers for mailcap (3.70+nmu1ubuntu1) ...<br/>
+<br/>
+<br/>
+$ pcsc_scan<br/>
+Using reader plug'n play mechanism<br/>
+Scanning present readers...<br/>
+Waiting for the first reader...<br/>
+</span>
+</blockquote>
+So, yes, it is totally not discovering my reader, even though it is there.<br/>
+<br/>
+Going down another route, the  <a href='https://ccid.apdu.fr/ccid/iManufacturer.html#14'>list of supported devices</a> for the CCID project lists my reader - the ACR1552U - as "should work", and has a  <a href='https://ccid.apdu.fr/ccid/readers/ACS_ACR1552U.txt'>configuration file</a> that gives the USB device numbers that I'm seeing.<br/>
+<br/>
+Also worth noting is that on the <tt>pcscd</tt> output I saw the following output while the scanner was running:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+11596082 [133746382832128] winscard_msg_srv.c:256:ProcessEventsServer() Common channel packet arrival<br/>
+00000042 [133746382832128] winscard_msg_srv.c:267:ProcessEventsServer() ProcessCommonChannelRequest detects: 7<br/>
+00000006 [133746382832128] pcscdaemon.c:133:SVCServiceRunLoop() A new context thread creation is requested: 7<br/>
+00000359 [133746355340864] winscard_svc.c:340:ContextThread() Authorized PC/SC client<br/>
+00000024 [133746355340864] winscard_svc.c:343:ContextThread() Thread is started: dwClientID=7, threadContext @0x5963beea7950<br/>
+00000021 [133746355340864] winscard_svc.c:361:ContextThread() Received command: CMD_VERSION from client 7<br/>
+00000009 [133746355340864] winscard_svc.c:373:ContextThread() Client is protocol version 4:4<br/>
+00000006 [133746355340864] winscard_svc.c:396:ContextThread() CMD_VERSION rv=0x0 for client 7<br/>
+00000193 [133746355340864] winscard_svc.c:361:ContextThread() Received command: ESTABLISH_CONTEXT from client 7<br/>
+00000021 [133746355340864] winscard.c:215:SCardEstablishContext() Establishing Context: 0x7C30238C<br/>
+00000005 [133746355340864] winscard_svc.c:461:ContextThread() ESTABLISH_CONTEXT rv=0x0 for client 7<br/>
+00000178 [133746355340864] winscard_svc.c:361:ContextThread() Received command: CMD_WAIT_READER_STATE_CHANGE from client 7<br/>
+00000092 [133746355340864] winscard_svc.c:840:MSGSendReaderStates() Send reader states: 7<br/>
+00001145 [133746355340864] winscard_svc.c:361:ContextThread() Received command: CMD_STOP_WAITING_READER_STATE_CHANGE from client 7<br/>
+00000017 [133746355340864] winscard_svc.c:442:ContextThread() CMD_STOP_WAITING_READER_STATE_CHANGE rv=0x0 for client 7<br/>
+00000096 [133746355340864] winscard_svc.c:361:ContextThread() Received command: CMD_WAIT_READER_STATE_CHANGE from client 7<br/>
+00000007 [133746355340864] winscard_svc.c:840:MSGSendReaderStates() Send reader states: 7<br/>
+00000121 [133746355340864] winscard_svc.c:361:ContextThread() Received command: CMD_STOP_WAITING_READER_STATE_CHANGE from client 7<br/>
+00000007 [133746355340864] winscard_svc.c:442:ContextThread() CMD_STOP_WAITING_READER_STATE_CHANGE rv=0x0 for client 7<br/>
+00000342 [133746355340864] winscard_svc.c:361:ContextThread() Received command: CMD_GET_READERS_STATE from client 7<br/>
+00000153 [133746355340864] winscard_svc.c:361:ContextThread() Received command: CMD_GET_READERS_STATE from client 7<br/>
+00000056 [133746355340864] winscard_svc.c:361:ContextThread() Received command: CMD_WAIT_READER_STATE_CHANGE from client 7<br/>
+00000010 [133746355340864] winscard_svc.c:840:MSGSendReaderStates() Send reader states: 7<br/>
+</span>
+</blockquote>
+On the subject of things I can try, here's <tt>dmesg</tt> noticing the device being plugged in:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ dmesg<br/>
+[87660.824571] usb 3-1: new full-speed USB device number 35 using xhci_hcd<br/>
+[87660.952315] usb 3-1: New USB device found, idVendor=072f, idProduct=2303, bcdDevice= 1.00<br/>
+[87660.952320] usb 3-1: New USB device strings: Mfr=1, Product=2, SerialNumber=3<br/>
+[87660.952322] usb 3-1: Product: ACR1552<br/>
+[87660.952323] usb 3-1: Manufacturer: ACS<br/>
+[87660.952324] usb 3-1: SerialNumber:  RR620-003643<br/>
+[87660.956578] hid-generic 0003:072F:2303.0035: hiddev0,hidraw1: USB HID v1.11 Device [ACS ACR1552] on usb-0000:00:14.0-1/input2<br/>
+</span>
+</blockquote>
+At this point in my googling, I came across  <a href='https://stackoverflow.com/questions/31730218/using-the-acs-acr1252u-usb-nfc-card-reader-in-linux'>this article</a>, which while on the surface of things, it doesn't have a lot to do with my problem since I'm not using python, there is a clue here worth following:  in the self-answer to the question, there is a reference to <tt>/usr/lib/pcsc/drivers/ifd-acsccid.bundle/Contents/Info.plist</tt> and the device not being listed.  Is mine listed?<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ grep 2303 /usr/lib/pcsc/drivers/ifd-acsccid.bundle/Contents/Info.plist<br/>
+$ grep 2303 /usr/lib/pcsc/drivers/ifd-ccid.bundle/Contents/Info.plist<br/>
+</span>
+</blockquote>
+That would be a "no", then.  I can't claim to really understand the file format here, but I can give it a go to add an entry.  I'm guessing I need to add something to each of the three <tt>array</tt>s <tt>ifdVendorID</tt>, <tt>ifdProductID</tt> and <tt>ifdFriendlyName</tt> to <tt>ifd-acsccid.bundle</tt> and see what happens.  I'm going to unplug the device and back the file up first.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;?xml version="1.0" encoding="UTF-8"?&gt;<br/>
+&lt;!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"&gt;<br/>
+&lt;plist version="1.0"&gt;<br/>
+&lt;dict&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;... <i>a lot of stuff elided here; the file is 450+ lines</i> ...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;key&gt;ifdVendorID&lt;/key&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;array&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;0x072f&lt;/string&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;0x072f&lt;/string&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;0x072f&lt;/string&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;0x072f&lt;/string&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;0x072f&lt;/string&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/array&gt;<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;key&gt;ifdProductID&lt;/key&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;array&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;0xb301&lt;/string&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;0xb304&lt;/string&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;0xb305&lt;/string&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;0x8300&lt;/string&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;0x2303&lt;/string&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/array&gt;<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;key&gt;ifdFriendlyName&lt;/key&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;array&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;ACS ACR32 ICC Reader&lt;/string&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;ACS ACR3201 ICC Reader&lt;/string&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;ACS ACR3201 ICC Reader&lt;/string&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;ACS ACR33U-A1 3SAM ICC Reader&lt;/string&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;ACS ACR1552-M1 USB&lt;/string&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/array&gt;<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;key&gt;Copyright&lt;/key&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;string&gt;This driver is protected by terms of the GNU Lesser General Public License version 2.1, or (at your option) any later version.&lt;/string&gt;<br/>
+<br/>
+<br/>
+&lt;/dict&gt;<br/>
+&lt;/plist&gt;<br/>
+</span>
+</blockquote>
+To be clear, it seems that rather than having one array of triples, there are three arrays here, and the code puts together each entry from the vendorid, productid, and friendlyName to produce the triples.  I have added the final entry to each of these lists.  And, yes, in this file, all the vendor ids are the same - <tt>072f</tt>.<br/>
+<br/>
+So,that didn't work when I plugged the device back in.  No obvious output from <tt>pcscd</tt>.<br/>
+<br/>
+Wait a minute, do I need to restart <tt>pcscd</tt>?  I don't feel I should need to, but then this <i>has</i> been ported from Windows.  I'll be lucky not to need to reinstall the OS.<br/>
+<br/>
+And then, as if by magic:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ sudo pcscd -f --debug<br/>
+00000000 [135352545395200] debuglog.c:299:DebugLogSetLevel() debug level=debug<br/>
+00000171 [135352545395200] configfile.l:293:DBGetReaderListDir() Parsing conf directory: /etc/reader.conf.d<br/>
+00000032 [135352545395200] configfile.l:329:DBGetReaderListDir() Skipping non regular file: ..<br/>
+00000007 [135352545395200] configfile.l:329:DBGetReaderListDir() Skipping non regular file: .<br/>
+00000005 [135352545395200] configfile.l:369:DBGetReaderList() Parsing conf file: /etc/reader.conf.d/libccidtwin<br/>
+00000048 [135352545395200] pcscdaemon.c:663:main() pcsc-lite 1.9.5 daemon ready.<br/>
+00004927 [135352545395200] hotplug_libudev.c:300:get_driver() Looking for a driver for VID: 0x1D6B, PID: 0x0002, path: /dev/bus/usb/001/001<br/>
+00000142 [135352545395200] hotplug_libudev.c:300:get_driver() Looking for a driver for VID: 0x1D6B, PID: 0x0003, path: /dev/bus/usb/002/001<br/>
+00000147 [135352545395200] hotplug_libudev.c:300:get_driver() Looking for a driver for VID: 0x1D6B, PID: 0x0002, path: /dev/bus/usb/003/001<br/>
+00000085 [135352545395200] hotplug_libudev.c:300:get_driver() Looking for a driver for VID: 0x1D6B, PID: 0x0002, path: /dev/bus/usb/003/001<br/>
+00000089 [135352545395200] hotplug_libudev.c:300:get_driver() Looking for a driver for VID: 0x072F, PID: 0x2303, path: /dev/bus/usb/003/036<br/>
+00000005 [135352545395200] hotplug_libudev.c:441:HPAddDevice() Adding USB device: ACS ACR1552-M1 USB<br/>
+00000044 [135352545395200] readerfactory.c:1097:RFInitializeReader() Attempting startup of ACS ACR1552-M1 USB [ACR1552 1S CL Reader PICC] ( RR620-003643) 00 00 using /usr/lib/pcsc/drivers/ifd-acsccid.bundle/Contents/Linux/libacsccid.so<br/>
+00000283 [135352545395200] readerfactory.c:972:RFBindFunctions() Loading IFD Handler 3.0<br/>
+00000016 [135352545395200] ifdhandler.c:2960:init_driver() Driver version: 1.1.8<br/>
+00000171 [135352545395200] ifdhandler.c:2977:init_driver() LogLevel: 0x0003<br/>
+00000006 [135352545395200] ifdhandler.c:2988:init_driver() DriverOptions: 0x0000<br/>
+00000004 [135352545395200] ifdhandler.c:2996:init_driver() ACSDriverOptions: 0x0003<br/>
+00000003 [135352545395200] ifdhandler.c:3004:init_driver() ACR38CardVoltage: 0<br/>
+00000004 [135352545395200] ifdhandler.c:3012:init_driver() ACR38CardType: 0<br/>
+00000020 [135352545395200] ifdhandler.c:162:CreateChannelByNameOrChannel() Lun: 0, device: usb:072f/2303:libudev:0:/dev/bus/usb/003/036<br/>
+00000009 [135352545395200] ccid_usb.c:329:OpenUSBByName() Using: /usr/lib/pcsc/drivers/ifd-acsccid.bundle/Contents/Info.plist<br/>
+00000168 [135352545395200] ccid_usb.c:347:OpenUSBByName() ifdManufacturerString: Advanced Card Systems Ltd.<br/>
+00000005 [135352545395200] ccid_usb.c:348:OpenUSBByName() ifdProductString: ACS CCID driver<br/>
+00000004 [135352545395200] ccid_usb.c:349:OpenUSBByName() Copyright: This driver is protected by terms of the GNU Lesser General Public License version 2.1, or (at your option) any later version.<br/>
+00002604 [135352545395200] ccid_usb.c:753:OpenUSBByName() Found Vendor/Product: 072F/2303 (ACS ACR1552-M1 USB)<br/>
+00000006 [135352545395200] ccid_usb.c:755:OpenUSBByName() Using USB bus/device: 3/36<br/>
+00000004 [135352545395200] ccid_usb.c:934:OpenUSBByName() bNumDataRatesSupported is 0<br/>
+</span>
+</blockquote>
+And there's a lot more, but I'm sure you don't want to see it ...<br/>
+<br/>
+And then I can run <tt>pcsc_scan</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ pcsc_scan<br/>
+Using reader plug'n play mechanism<br/>
+Scanning present readers...<br/>
+0: ACS ACR1552-M1 USB [ACR1552 1S CL Reader PICC] ( RR620-003643) 00 00<br/>
+1: ACS ACR1552-M1 USB [ACR1552 1S CL Reader SAM] ( RR620-003643) 01 00<br/>
+&nbsp;&nbsp;&nbsp;<br/>
+Mon Jan 13 20:19:09 2025<br/>
+&nbsp;Reader 0: ACS ACR1552-M1 USB [ACR1552 1S CL Reader PICC] ( RR620-003643) 00 00<br/>
+&nbsp;&nbsp;Event number: 0<br/>
+&nbsp;&nbsp;Card state: Card removed, <br/>
+&nbsp;Reader 1: ACS ACR1552-M1 USB [ACR1552 1S CL Reader SAM] ( RR620-003643) 01 00<br/>
+&nbsp;&nbsp;Event number: 0<br/>
+&nbsp;&nbsp;Card state: Card inserted, Unresponsive card, <br/>
+</span>
+</blockquote>
+Well, that's certainly an improvement.  Let's try tapping a card (this is one of my hotel keys, for completeness):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+Mon Jan 13 20:19:16 2025<br/>
+&nbsp;Reader 0: ACS ACR1552-M1 USB [ACR1552 1S CL Reader PICC] ( RR620-003643) 00 00<br/>
+&nbsp;&nbsp;Event number: 1<br/>
+&nbsp;&nbsp;Card state: Card inserted, <br/>
+&nbsp;&nbsp;ATR: 3B 8F 80 01 80 4F 0C A0 00 00 03 06 03 00 01 00 00 00 00 6A<br/>
+<br/>
+<br/>
+ATR: 3B 8F 80 01 80 4F 0C A0 00 00 03 06 03 00 01 00 00 00 00 6A<br/>
++ TS = 3B --&gt; Direct Convention<br/>
++ T0 = 8F, Y(1): 1000, K: 15 (historical bytes)<br/>
+&nbsp;&nbsp;TD(1) = 80 --&gt; Y(i+1) = 1000, Protocol T = 0 <br/>
+-----<br/>
+&nbsp;&nbsp;TD(2) = 01 --&gt; Y(i+1) = 0000, Protocol T = 1 <br/>
+-----<br/>
++ Historical bytes: 80 4F 0C A0 00 00 03 06 03 00 01 00 00 00 00<br/>
+&nbsp;&nbsp;Category indicator byte: 80 (compact TLV data object)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Tag: 4, len: F (initial access data)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Initial access data: 0C A0 00 00 03 06 03 00 01 00 00 00 00<br/>
++ TCK = 6A (correct checksum)<br/>
+<br/>
+<br/>
+Possibly identified card (using /usr/share/pcsc/smartcard_list.txt):<br/>
+3B 8F 80 01 80 4F 0C A0 00 00 03 06 03 00 01 00 00 00 00 6A<br/>
+3B 8F 80 01 80 4F 0C A0 00 00 03 06 .. 00 01 00 00 00 00 ..<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;MIFARE Classic 1K (as per PCSC std part3)<br/>
+3B 8F 80 01 80 4F 0C A0 00 00 03 06 03 00 01 00 00 00 00 6A<br/>
+3B 8F 80 01 80 4F 0C A0 00 00 03 06 03 .. .. 00 00 00 00 ..<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;RFID - ISO 14443 Type A Part 3 (as per PCSC std part3)<br/>
+3B 8F 80 01 80 4F 0C A0 00 00 03 06 03 00 01 00 00 00 00 6A<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NXP/Philips MIFARE Classic 1K (as per PCSC std part3)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;http://www.nxp.com/#/pip/pip=[pfp=41863]|pp=[t=pfp,i=41863]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Oyster card - Transport for London (first-gen)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;https://en.wikipedia.org/wiki/Oyster_card<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ACOS5/1k Mirfare<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;vivotech ViVOcard Contactless Test Card<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Bangkok BTS Sky SmartPass<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Mifare Classic 1K (block 0 re-writeable)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Electic vehicle charging card of the German Telekom, acting as EMSP GetCharge<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Electic vehicle charging card of the EMSP Stadtwerke Muenchen (SWM), ladenetz.de, Germany<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Electic vehicle charging card of the EMSP EinfachStromLaden of Maingau-Energie, Germany<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Scouter carsharing customer card in Germany<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;https://scouter.de/<br/>
+&nbsp;&nbsp;&nbsp;<br/>
+Mon Jan 13 20:19:17 2025<br/>
+&nbsp;Reader 0: ACS ACR1552-M1 USB [ACR1552 1S CL Reader PICC] ( RR620-003643) 00 00<br/>
+&nbsp;&nbsp;Event number: 2<br/>
+&nbsp;&nbsp;Card state: Card removed, <br/>
+</span>
+</blockquote>
+No, right now, I have no idea of what any of that means.  Except that it means that my reader is working, is configured and can read a card.<br/>
+<br/>
+Let's go back to trying my sample Go programs. Running <tt>apdu</tt>, I see this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<br/>
+<br/>
+please insert smart card<br/>
+<br/>
+<br/>
+</span>
+</blockquote>
+If I hold the card over the reader before running the program I see this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<br/>
+<br/>
+&gt;&gt; <br/>
+</span>
+</blockquote>
+and it hangs.  Presumably I'm expected to type something here, but I'm not sure what.<br/>
+<br/>
+With <tt>show-atr</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+Waiting for card...<br/>
+<br/>
+<br/>
+ATR: 3b8f8001804f0ca000000306030001000000006a<br/>
+Please remove card<br/>
+</span>
+</blockquote>
+It waits for me to tap the card, then prints a string of gobbledygook and then says "remove card" and ends.  (Yes, I can see the gobblydegook is the same string of hex digits that I saw in the <tt>pcsc_scan</tt> output.)<br/>
+<h2>Conclusion
+</h2>
+It would seem that the key thing is to add three lines to the appropriate <tt>Info.plist</tt> file describing your actual card, and then it will discover it and basically everything works.  We have reached Square One.<br/>

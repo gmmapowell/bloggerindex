@@ -1,0 +1,238 @@
+<br/>
+We have calls to methods in the journal which are not yet implemented.  So when our node runs in the wild, it neither stores the transactions (even in memory!) or recovers any transactions to hash into a block.  We aren't going to get very far without that!<br/>
+<h2>Storing the Messages
+</h2>
+In one sense, what we are going to do here is not a "serious" implementation.  For a start, it is going to store the data in memory, which obviously won't survive the <i>process</i> dying, let alone the whole machine rebooting.  But I am working on the principle of "the simplest thing that could possibly work" and, when we need it, we can either come back and save this to disk, or we can replace the whole thing with a more reasonable implementation (spoiler: we will use DynamoDB when we move to AWS much later).  None of this will affect any other code in the system: this is the joy of programming to interfaces.<br/>
+<br/>
+So, for now, all we are going to do is store all the messages in a slice, appending as we go.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;MemoryJournaller&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;name&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;txs&nbsp;&nbsp;[]*records.StoredTransaction<br/>
+}<br/>
+<br/>
+//&nbsp;RecordTx&nbsp;implements&nbsp;Journaller.<br/>
+<b>func</b>&nbsp;(d&nbsp;*MemoryJournaller)&nbsp;RecordTx(tx&nbsp;*records.StoredTransaction)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;d.txs&nbsp;=&nbsp;append(d.txs,&nbsp;tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("%s&nbsp;recording&nbsp;tx&nbsp;with&nbsp;id&nbsp;%v,&nbsp;have&nbsp;%d\n",&nbsp;d.name,&nbsp;tx.TxID,&nbsp;len(d.txs))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(d&nbsp;MemoryJournaller)&nbsp;ReadTransactionsBetween(from&nbsp;types.Timestamp,&nbsp;upto&nbsp;types.Timestamp)&nbsp;([]records.StoredTransaction,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewJournaller(name&nbsp;string)&nbsp;Journaller&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;MemoryJournaller{name:&nbsp;name}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JOURNAL_MEMORY_RECORD:internal/storage/journal.go
+</p>I have copied out the code for <tt>DummyJournaller</tt> and just added a few lines: the <tt>txs</tt> slice in the object and the <tt>append</tt> line in <tt>RecordTx</tt>.  The astute observer will notice I also included the node name in the logging message, which involved the usual plumbing to get it where it was needed.  The message has also been updated to include the number of messages currently being stored.<br/>
+<h2>Retrieving the Messages
+</h2>
+We want to find messages in a certain time range (specifically, the time range of messages to be included in the block) and the easiest way to do this is to scan along the list of messages looking for ones whose time is in that range.  No, obviously this is not at all efficient.  But it is simple and it could possibly work, at least in the current context - we can do this differently later if we need to.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(d&nbsp;MemoryJournaller)&nbsp;ReadTransactionsBetween(from&nbsp;types.Timestamp,&nbsp;upto&nbsp;types.Timestamp)&nbsp;([]*records.StoredTransaction,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ret&nbsp;[]*records.StoredTransaction<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;tx&nbsp;:=&nbsp;range&nbsp;d.txs&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;tx.WhenReceived&nbsp;&gt;=&nbsp;from&nbsp;&amp;&amp;&nbsp;tx.WhenReceived&nbsp;&lt;&nbsp;upto&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;append(ret,&nbsp;tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>JOURNAL_MEMORY_QUERY:internal/storage/journal.go
+</p>This is code and I believe it works - but only because I wrote it and it looks really simple.  I haven't written any tests for it - because I generally don't test code I'm only writing to support testing - and, if you look closely, you'll see that it never gets executed.  This is because when I run the harness it comes to an end so quickly that we never get as far as building a block, so we never need to retrieve the messages.<br/>
+<br/>
+To ameliorate that, I'm going to build a much bigger configuration and see if we can't make it last at least the five seconds we currently have configured as the block interval.<br/>
+<br/>
+The problem is that before we get around to writing a block, we end up having concurrency issues:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+fatal error: concurrent map read and map write<br/>
+<br/>
+<br/>
+goroutine 10305 [running]:<br/>
+github.com/gmmapowell/ChainLedger/internal/storage.MemoryPendingStorage.PendingTx({0xc0001da3c0}, 0xc000444740)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/home/gareth/Projects/ChainLedger/internal/storage/pending.go:16 +0xde<br/>
+github.com/gmmapowell/ChainLedger/internal/clienthandler.TxResolver.ResolveTx({{0x987af8, 0xb965a0}, {0x9865e0, 0xb965a0}, {0x986600, 0xb965a0}, 0xc000128000, {0x987080, 0xc0000b6050}}, 0xc000444740)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/home/gareth/Projects/ChainLedger/internal/clienthandler/resolver.go:25 +0x91<br/>
+github.com/gmmapowell/ChainLedger/internal/clienthandler.RecordStorage.ServeHTTP({{0x986540, 0xc000214000}, {0x988468, 0xc0001da3f0}}, {0x9891d8, 0xc0009e00e0}, 0xc0013f4c80)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/home/gareth/Projects/ChainLedger/internal/clienthandler/recordstorage.go:43 +0x6a2<br/>
+net/http.(*ServeMux).ServeHTTP(0xc0000e60e0, {0x9891d8, 0xc0009e00e0}, 0xc0013f4c80)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/local/go/src/net/http/server.go:2747 +0x3c2<br/>
+net/http.serverHandler.ServeHTTP({0xc0002161e0}, {0x9891d8, 0xc0009e00e0}, 0xc0013f4c80)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/local/go/src/net/http/server.go:3210 +0x257<br/>
+net/http.(*conn).serve(0xc00199cea0, {0x989730, 0xc000214af0})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/local/go/src/net/http/server.go:2092 +0x1ab5<br/>
+created by net/http.(*Server).Serve in goroutine 23<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/local/go/src/net/http/server.go:3360 +0xa9a<br/>
+</span>
+</blockquote>
+Now, I don't know about you, but I was totally expecting this.  Although, looking at the whole error message, I wasn't expecting was to have goroutines with IDs in the 10,000s but we do:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+goroutine 10531 [IO wait]:<br/>
+</span>
+</blockquote>
+However, I don't think there are 10,000 <i>active</i> goroutines: I think it's just that we have burned our way through that many; most of them have died.<br/>
+<br/>
+I'm not ready to deal with that yet, so I will go back to my earlier harness configuration (which just works through the pure luck of not running long enough to have two transactions clash into each other) and make sure that the harness won't quit until all the nodes have finished writing the most recent block.<br/>
+<h2>Synchronizing the Harness and Blockers
+</h2>
+So the sequence of events we want to happen are:<br/>
+<ul>
+  <li>harness waits for all the clients to finish
+  <li>the harness tells each of the nodes that their blocker threads need to wrap up
+  <li>the harness waits for each of the nodes to answer and say they are done
+</ul>
+This is all easily achieved using channels.  If you want to see all of the code, it's in the commit tagged <tt>HARNESS_SHUTDOWN_NODES</tt>, but here are some of the highlights:<br/>
+<br/>
+In the main harness command (still under <tt>cmd/</tt> but I can't imagine it will be long before I want to move some of it elsewhere):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(os.Args)&nbsp;!=&nbsp;2&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("Usage:&nbsp;harness&nbsp;&lt;json&gt;\n")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("starting&nbsp;harness")<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config&nbsp;:=&nbsp;harness.ReadConfig(os.Args[1])<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nodes&nbsp;:=&nbsp;harness.StartNodes(config)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clients&nbsp;:=&nbsp;harness.PrepareClients(config)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;startedAt&nbsp;:=&nbsp;time.Now().UnixMilli()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;c&nbsp;:=&nbsp;range&nbsp;clients&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c.Begin()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;c&nbsp;:=&nbsp;range&nbsp;clients&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c.WaitFor()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;n&nbsp;:=&nbsp;range&nbsp;nodes&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;n.Terminate()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;endedAt&nbsp;:=&nbsp;time.Now().UnixMilli()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("elapsed&nbsp;time&nbsp;=&nbsp;%d",&nbsp;endedAt-startedAt)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("harness&nbsp;complete")<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_SHUTDOWN_NODES:cmd/harness/main.go
+</p>We now collect the list of nodes we start in <tt>StartNodes</tt> and then we call <tt>Terminate</tt> on each of those once the clients have all finished doing their work (and, by specification, all their transactions have been resolved and stored in the journal).<br/>
+<br/>
+This requires us to implement <tt>Terminate</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(node&nbsp;*ListenerNode)&nbsp;Terminate()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node.server.Shutdown(context.Background())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;waitChan&nbsp;:=&nbsp;make(types.Signal)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node.Control&nbsp;&lt;-&nbsp;waitChan.Sender()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;-waitChan<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("node&nbsp;%s&nbsp;finished\n",&nbsp;node.name)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_SHUTDOWN_NODES:internal/clienthandler/node.go
+</p>This looks somewhat complicated, but isn't too bad if you take it slowly.  Or, I suspect, if you are familiar with what I have to assume is an idiom.  The blocker is provided with a <tt>Control</tt> member which is of type <tt>types.PingBack</tt> (see below); when we want to terminate, we send a message down this channel.  What do we send?  Well, it's a channel we want to wait on.  The idea here is that the <tt>Blocker</tt> will be waiting for a message on this <tt>Control</tt> channel and, when it receives it, will recover the channel we sent and, when it has finished shutting down will send a notification message back on our channel.  And, as you can see, we wait until that message arrives before concluding that the node has terminated.<br/>
+<br/>
+We can see the code waiting for the message in <tt>Blocker</tt> here:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(builder&nbsp;*SleepBlockBuilder)&nbsp;Run()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;blocktime&nbsp;:=&nbsp;builder.clock.Time()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;:=&nbsp;builder.clock.After(delay)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;lastBlock,&nbsp;err&nbsp;:=&nbsp;builder.blocker.Build(blocktime,&nbsp;nil,&nbsp;nil)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("error</b>&nbsp;returned&nbsp;from&nbsp;building&nbsp;block&nbsp;0")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;prev&nbsp;:=&nbsp;blocktime<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;select&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;pingback&nbsp;:=&nbsp;&lt;-builder.control:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;asked&nbsp;to&nbsp;build&nbsp;final&nbsp;block&nbsp;and&nbsp;quit",&nbsp;builder.Name.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;builder.buildBlock(prev,&nbsp;builder.clock.Time(),&nbsp;lastBlock)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;pingback.Send()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;blocktime&nbsp;=&nbsp;&lt;-timer:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;=&nbsp;builder.clock.After(delay)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nowis&nbsp;:=&nbsp;&lt;-builder.clock.After(pause)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;we&nbsp;are&nbsp;ready&nbsp;to&nbsp;build&nbsp;a&nbsp;block<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;building&nbsp;block&nbsp;at&nbsp;%s",&nbsp;builder.Name.String(),&nbsp;nowis.IsoTime())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;lastBlock&nbsp;=&nbsp;builder.buildBlock(prev,&nbsp;blocktime,&nbsp;lastBlock)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_SHUTDOWN_NODES:internal/block/builder.go
+</p>We do not (and indeed, cannot, by the single-threaded nature of a goroutine) actually <b>wait</b> for this notification to come through.  What we need to do instead is to use a "channel select" construct in Go.  This works in much the same way as the <tt>select(2)</tt> function call in Unix: there are a number of channels that you could wait on, and it dispatches the first one to be ready (it is also possible to specify a <tt>default</tt> to handle the case that none of them are ready; otherwise it just blocks).<br/>
+<br/>
+The second case reflects the code we already had.  It's the first case that's new.  Here we simply build a "final" block which is from whenever the previous block was built up until "the current time" (i.e. <tt>clock.Time()</tt>).  Once that block is built, we can notify the channel we read from the <tt>PingBack</tt> channel.<br/>
+<br/>
+Because of the duplication between these two arms of the <tt>select</tt> statement, I extracted the code to build a block, panic on errors and update local variables into a new method.<br/>
+<br/>
+As I've said before, I find a lot of the channel syntax (specifically declaring types around channels) confusing, so I decided to "simplify" it by extracting all of this signalling to a separate set of general-purpose types, in <tt>types/signal.go</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;types<br/>
+<br/>
+//&nbsp;The&nbsp;syntax&nbsp;<b>for</b>&nbsp;sending&nbsp;"signal"&nbsp;messages&nbsp;through&nbsp;a&nbsp;channel&nbsp;is&nbsp;ugly,<br/>
+//&nbsp;so&nbsp;I'm&nbsp;going&nbsp;to&nbsp;fix&nbsp;it&nbsp;here<br/>
+<br/>
+<b>type</b>&nbsp;Signal&nbsp;chan&nbsp;struct{}<br/>
+<b>type</b>&nbsp;SendSignal&nbsp;chan&lt;-&nbsp;struct{}<br/>
+<b>type</b>&nbsp;OnSignal&nbsp;&lt;-chan&nbsp;struct{}<br/>
+<br/>
+<b>type</b>&nbsp;PingBack&nbsp;chan&nbsp;SendSignal<br/>
+<br/>
+<b>func</b>&nbsp;(s&nbsp;Signal)&nbsp;Sender()&nbsp;SendSignal&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;k&nbsp;chan&nbsp;struct{}&nbsp;=&nbsp;s<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;SendSignal(k)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(s&nbsp;Signal)&nbsp;Reader()&nbsp;OnSignal&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;k&nbsp;chan&nbsp;struct{}&nbsp;=&nbsp;s<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;OnSignal(k)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(s&nbsp;SendSignal)&nbsp;Send()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s&nbsp;&lt;-&nbsp;struct{}{}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_SHUTDOWN_NODES:internal/types/signal.go
+</p>The <tt>Signal</tt> type is a channel which can only be used for signalling: the type <tt>struct{}</tt> is the simplest value which is just the presence of a value.  <tt>SendSignal</tt> is the type of channel which can only <b>send</b> values to the channel; and <tt>OnSignal</tt> is a type which can only be used to read values.  For reasons I don't understand, converting between these types is not easy, so I've added a couple of helper methods to <tt>Signal</tt> to obtain the appropriate unidirectional channels.  I also added a method to <tt>Send</tt> a nothing message down this nothing channel.<br/>
+<br/>
+<tt>PingBack</tt> is just a type that can send <tt>SendSignal</tt> channels.  It is intended to be used in exactly the way we used it here.  In the fulness of time I expect to add at least one method to encapsulate the three lines we used in <tt>Terminate</tt>.<br/>
+<br/>
+Having done all this, we can run the harness on our small test sample of 23 messages; I've removed most of the output, but when it gets to the end, we see this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2024/12/22 18:32:46 http://localhost:5001 asked to build final block and quit<br/>
+2024/12/22 18:32:46 Building block before 2024-12-22_18:32:46.745, following Block with 12 records<br/>
+2024/12/22 18:32:46 node http://localhost:5001 finished<br/>
+2024/12/22 18:32:46 http://localhost:5002 asked to build final block and quit<br/>
+2024/12/22 18:32:46 Building block before 2024-12-22_18:32:46.749, following Block with 11 records<br/>
+2024/12/22 18:32:46 node http://localhost:5002 finished<br/>
+2024/12/22 18:32:46 elapsed time = 201<br/>
+2024/12/22 18:32:46 harness complete<br/>
+</span>
+</blockquote>
+I may be easily convinced, but it seems to me that each node has read the correct number of transactions and I believe that our current tests have established that the correct blocks are generated.<br/>
+<h2>Conclusion
+</h2>
+We are anything but finished with dealing with blocks: we have created them but we haven't stored them yet, and we haven't shared them with other nodes.<br/>
+<br/>
+But we have more pressing problems: the first of which is the panic we saw above.  Next time we are going to have to digress from the task of building blocks to make sure that we have more stability.<br/>

@@ -1,0 +1,644 @@
+We have handled the remote transaction messages, but we haven't actually built up a blockchain for the remote messages and we need to do <i>that</i> before we can tie our "local" blockchain together with the "remote" blockchains and build a web that is universally certifiable and non-repudiatable.<br />
+<br />
+Publishing and handling the blocks is basically the same as dealing with the messages, so a lot of this code will seem familiar, and I'll skip a bunch of the details.<br />
+<h2>Publishing our blocks
+</h2>
+The first thing we want to do is to publish the blocks from within the loop in the goroutine that creates and stores the blocks.  In coming here, I notice that there is already duplication in this code and one of my fairly consistent rules is that I don't add duplication to duplication: it's time to refactor.<br />
+<br />
+So, first off, I'm going to extract that code and then add the corresponding code to publish to the senders on the path <tt>/remoteBlock</tt>:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;(builder&nbsp;*SleepBlockBuilder)&nbsp;buildRecordAndSend(prevTime&nbsp;types.Timestamp,&nbsp;currTime&nbsp;types.Timestamp,&nbsp;lastBlock&nbsp;*records.Block)&nbsp;*records.Block&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;block&nbsp;:=&nbsp;builder.buildBlock(prevTime,&nbsp;currTime,&nbsp;lastBlock)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;builder.journaller.RecordBlock(block)<br />
+<span style="background-color: aquamarine;">
+&nbsp;&nbsp;&nbsp;&nbsp;blob,&nbsp;err&nbsp;:=&nbsp;block.MarshalBinary()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;marshalling&nbsp;block:&nbsp;%v&nbsp;%v\n",&nbsp;block.ID,&nbsp;err)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;block<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;bs&nbsp;:=&nbsp;range&nbsp;builder.senders&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;bs.Send("/remoteblock",&nbsp;blob)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;block<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_PUBLISH_BLOCKS:internal/block/builder.go
+</p>This is called twice from the main loop above:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;(builder&nbsp;*SleepBlockBuilder)&nbsp;Run()&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;blocktime&nbsp;:=&nbsp;builder.clock.Time()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;:=&nbsp;builder.clock.After(delay)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;lastBlock,&nbsp;err&nbsp;:=&nbsp;builder.blocker.Build(blocktime,&nbsp;nil,&nbsp;nil)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("error</b>&nbsp;returned&nbsp;from&nbsp;building&nbsp;block&nbsp;0")<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;builder.journaller.RecordBlock(lastBlock)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;prev&nbsp;:=&nbsp;blocktime<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;select&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;pingback&nbsp;:=&nbsp;&lt;-builder.control:<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;asked&nbsp;to&nbsp;build&nbsp;final&nbsp;block&nbsp;and&nbsp;quit\n",&nbsp;builder.Name.String())<br />
+<span style="background-color: aquamarine;">
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;builder.buildRecordAndSend(prev,&nbsp;builder.clock.Time(),&nbsp;lastBlock)<br />
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;pingback.Send()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;blocktime&nbsp;=&nbsp;&lt;-timer:<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;=&nbsp;builder.clock.After(delay)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nowis&nbsp;:=&nbsp;&lt;-builder.clock.After(pause)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;we&nbsp;are&nbsp;ready&nbsp;to&nbsp;build&nbsp;a&nbsp;block<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;building&nbsp;block&nbsp;at&nbsp;%s\n",&nbsp;builder.Name.String(),&nbsp;nowis.IsoTime())<br />
+<span style="background-color: aquamarine;">
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;lastBlock&nbsp;=&nbsp;builder.buildRecordAndSend(prev,&nbsp;blocktime,&nbsp;lastBlock)<br />
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_PUBLISH_BLOCKS:internal/block/builder.go
+</p>It may seem an error that one leg stores the returned block (in <tt>lastBlock</tt>) and the other doesn't, but the first leg almost immediately returns - it is tidying up, after all - and so there will not be an opportunity to use the returned value even if we did store it (and attempting to store it, as I originally did, is a compile-time error in Go).<br />
+<br />
+We also need to be able to marshal the block into a binary buffer in the same way as we did the <tt>StoredTransaction</tt>:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;(b&nbsp;*Block)&nbsp;MarshalBinary()&nbsp;([]byte,&nbsp;error)&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;types.NewBinaryMarshallingBuffer()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;b.ID.MarshalBinaryInto(ret)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;b.PrevID.MarshalBinaryInto(ret)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;types.MarshalStringInto(ret,&nbsp;b.BuiltBy.String())<br />
+&nbsp;&nbsp;&nbsp;&nbsp;b.UpUntil.MarshalBinaryInto(ret)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;types.MarshalInt32Into(ret,&nbsp;int32(len(b.Txs)))<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;tx&nbsp;:=&nbsp;range&nbsp;b.Txs&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.MarshalBinaryInto(ret)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;b.Signature.MarshalBinaryInto(ret)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret.Bytes(),&nbsp;nil<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_PUBLISH_BLOCKS:internal/records/block.go
+</p>And, as seems to be always the case at the moment, we need to do a bunch of plumbing to make sure that everything else lines up.  Specifically, we needed to make sure that the <tt>Block</tt> generator goroutine had the list of binary senders.<br />
+<br />
+Then we can run the harness and check that something happens:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+2025/03/03 14:43:05 sending blob(458) to http://localhost:5002/remoteblock<br />
+2025/03/03 14:43:05 error sending to http://localhost:5002/remoteblock: Post "http://localhost:5002/remoteblock": EOF<br />
+</span>
+</blockquote>
+Something is happening. I suspect that the <tt>EOF</tt> here does not so much "not handled" as "the node is shutting down".  Because we send out a final block just before shutting down, the remote node has probably closed its listener before it gets around to processing the block.  We <i>will</i> have to fix that, but I'm going to press on writing more code first.<br />
+<h2>Listening for the Remote Blocks
+</h2>
+In the same way as we have a handler for <tt>/remotetx</tt>, we need a handler for <tt>/remoteblock</tt>.<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;(node&nbsp;*ListenerNode)&nbsp;startAPIListener(resolver&nbsp;Resolver,&nbsp;journaller&nbsp;storage.Journaller,&nbsp;senders&nbsp;[]internode.BinarySender)&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi&nbsp;:=&nbsp;http.NewServeMux()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;pingMe&nbsp;:=&nbsp;PingHandler{}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/ping",&nbsp;pingMe)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;storeRecord&nbsp;:=&nbsp;NewRecordStorage(resolver,&nbsp;journaller,&nbsp;senders)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/store",&nbsp;storeRecord)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;remoteTxHandler&nbsp;:=&nbsp;internode.NewTransactionHandler(node.config)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/remotetx",&nbsp;remoteTxHandler)<br />
+<span style="background-color: aquamarine;">
+&nbsp;&nbsp;&nbsp;&nbsp;remoteBlockHandler&nbsp;:=&nbsp;internode.NewBlockHandler(node.config)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/remoteblock",&nbsp;remoteBlockHandler)<br />
+</span>&nbsp;&nbsp;&nbsp;&nbsp;node.server&nbsp;=&nbsp;&amp;http.Server{Addr:&nbsp;node.config.ListenOn(),&nbsp;Handler:&nbsp;cliapi}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;node.server.ListenAndServe()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;!errors.Is(err,&nbsp;http.ErrServerClosed)&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;starting&nbsp;server:&nbsp;%s\n",&nbsp;err)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_HANDLE_BLOCKS:internal/clienthandler/node.go
+</p>And that is implemented in a new file, <tt>blockhandler.go</tt> (while I'm about this, I'm also refactoring and renaming various other files, classes and methods):<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>package</b>&nbsp;internode<br />
+<br />
+<b>import</b>&nbsp;(<br />
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br />
+&nbsp;&nbsp;&nbsp;&nbsp;"io"<br />
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br />
+&nbsp;&nbsp;&nbsp;&nbsp;"net/http"<br />
+<br />
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/config"<br />
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/records"<br />
+)<br />
+<br />
+<b>type</b>&nbsp;BlockHandler&nbsp;<b>struct</b>&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;nodeConfig&nbsp;config.LaunchableNodeConfig<br />
+}<br />
+<br />
+//&nbsp;ServeHTTP&nbsp;implements&nbsp;http.Handler.<br />
+<b>func</b>&nbsp;(t&nbsp;*BlockHandler)&nbsp;ServeHTTP(resp&nbsp;http.ResponseWriter,&nbsp;req&nbsp;*http.Request)&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;buf,&nbsp;err&nbsp;:=&nbsp;io.ReadAll(req.Body)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;read&nbsp;the&nbsp;buffer&nbsp;from&nbsp;the&nbsp;request")<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;received&nbsp;an&nbsp;internode&nbsp;block&nbsp;length:&nbsp;%d\n",&nbsp;len(buf))<br />
+&nbsp;&nbsp;&nbsp;&nbsp;block,&nbsp;err&nbsp;:=&nbsp;records.UnmarshalBinaryBlock(buf)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;unpack&nbsp;the&nbsp;internode&nbsp;block:&nbsp;%v\n",&nbsp;err)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("unmarshalled&nbsp;message&nbsp;to:&nbsp;%v\n",&nbsp;block)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;publishedBy&nbsp;:=&nbsp;block.BuiltBy.String()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;storer&nbsp;:=&nbsp;t.nodeConfig.RemoteStorer(publishedBy)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;storer&nbsp;==&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;find&nbsp;a&nbsp;handler&nbsp;<b>for</b>&nbsp;remote&nbsp;node&nbsp;%s\n",&nbsp;publishedBy)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;storer.StoreBlock(block)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(fmt.Sprintf("failed</b>&nbsp;to&nbsp;store&nbsp;remote&nbsp;transaction:&nbsp;%v",&nbsp;err))<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+}<br />
+<br />
+<b>func</b>&nbsp;NewBlockHandler(c&nbsp;config.LaunchableNodeConfig)&nbsp;*BlockHandler&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;BlockHandler{nodeConfig:&nbsp;c}<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_HANDLE_BLOCKS:internal/internode/blockhandler.go
+</p>The correspondence to the code for handling stored transactions should be obvious (and probably the fact that this is basically a copy-paste-modify of that).<br />
+<br />
+This depends on being able to unmarshal the binary blob we marshalled when publishing the transaction:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;UnmarshalBinaryBlock(bytes&nbsp;[]byte)&nbsp;(*Block,&nbsp;error)&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;block&nbsp;:=&nbsp;Block{}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;buf&nbsp;:=&nbsp;types.NewBinaryUnmarshallingBuffer(bytes)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;err&nbsp;error<br />
+&nbsp;&nbsp;&nbsp;&nbsp;block.ID,&nbsp;err&nbsp;=&nbsp;types.UnmarshalHashFrom(buf)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;block.PrevID,&nbsp;err&nbsp;=&nbsp;types.UnmarshalHashFrom(buf)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;cls,&nbsp;err&nbsp;:=&nbsp;types.UnmarshalStringFrom(buf)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;block.BuiltBy,&nbsp;err&nbsp;=&nbsp;url.Parse(cls)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;block.UpUntil,&nbsp;err&nbsp;=&nbsp;types.UnmarshalTimestampFrom(buf)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;ntxs,&nbsp;err&nbsp;:=&nbsp;types.UnmarshalInt32From(buf)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;block.Txs&nbsp;=&nbsp;make([]types.Hash,&nbsp;ntxs)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i&nbsp;:=&nbsp;0;&nbsp;i&nbsp;&lt;&nbsp;int(ntxs);&nbsp;i++&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;block.Txs[i],&nbsp;err&nbsp;=&nbsp;types.UnmarshalHashFrom(buf)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;block.Signature,&nbsp;err&nbsp;=&nbsp;types.UnmarshalSignatureFrom(buf)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;buf.ShouldBeDone()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;block,&nbsp;nil<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_HANDLE_BLOCKS:internal/records/block.go
+</p>Let's try running the harness again:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+2025/03/03 15:11:16 error sending to http://localhost:5002/remoteblock: Post "http://localhost:5002/remoteblock": dial tcp 127.0.0.1:5002: connect: connection refused<br />
+</span>
+</blockquote>
+There is clearly a problem with the process terminating before it handles the <tt>/remoteblock</tt> request.  Let's fix that.<br />
+<h2>Making the Node Wait to Shut Down
+</h2>
+As with everything else in life, there is a right way to do this and a wrong way.  And, as is generally the case, the "right" way is a lot more pain and hassle than the "wrong" way.  So I'm going to do it the "wrong" way for now.  We may revisit this later when we have <i>all</i> the code in place (that will not be today).<br />
+<br />
+The right way to do it would be to track all the blocks that were generated, and not allow any of the nodes in the harness to shut down until:<br />
+<ul>
+  <li>all the nodes were ready to shut down;
+  </li><li>all the nodes reported that they had received all the blocks;
+  </li><li>but still cope with a failure and eventually terminate if a block was not sent for some reason.
+</li></ul>
+That's a lot of work and coordination for something that is really very simple: if we just wait a couple of seconds before closing things down, we'll be fine.<br />
+<br />
+Currently, the main harness code waits for all the <i>clients</i> to finish, and then starts terminating the <i>node</i>s.  Whatever we do, this is where we need to do it.<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;c&nbsp;:=&nbsp;range&nbsp;clients&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c.Begin()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;c&nbsp;:=&nbsp;range&nbsp;clients&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c.WaitFor()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;n&nbsp;:=&nbsp;range&nbsp;nodes&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;n.Terminate()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_HANDLE_BLOCKS:cmd/harness/main.go
+</p>For now, I'm just going to add a sleep for two seconds.  Unfortunately, when I do this, I discover that it is only during <tt>Terminate</tt> that we build and publish the final block.  So, we need to split <tt>Terminate</tt> into <tt>ClientsDone</tt> and <tt>Terminate</tt>, so that we can wait between the two:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;c&nbsp;:=&nbsp;range&nbsp;clients&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c.Begin()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;c&nbsp;:=&nbsp;range&nbsp;clients&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c.WaitFor()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;n&nbsp;:=&nbsp;range&nbsp;nodes&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;n.ClientsDone()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+<br />
+<span style="background-color: aquamarine;">
+&nbsp;&nbsp;&nbsp;&nbsp;time.Sleep(2&nbsp;*&nbsp;time.Second)<br />
+</span><br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;n&nbsp;:=&nbsp;range&nbsp;nodes&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;n.Terminate()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_WAIT_TERMINATE:cmd/harness/main.go
+</p>And then we need to do the refactoring in <tt>ListenerNode</tt>:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;(node&nbsp;*ListenerNode)&nbsp;ClientsDone()&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;node.waitChan&nbsp;=&nbsp;make(types.Signal)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;node.Control&nbsp;&lt;-&nbsp;node.waitChan.Sender()<br />
+}<br />
+<b>func</b>&nbsp;(node&nbsp;*ListenerNode)&nbsp;Terminate()&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;node.server.Shutdown(context.Background())<br />
+<span style="background-color: aquamarine;">
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;-node.waitChan<br />
+</span>&nbsp;&nbsp;&nbsp;&nbsp;node.journaller.Quit()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("node&nbsp;%s&nbsp;finished\n",&nbsp;node.Name())<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_WAIT_TERMINATE:internal/clienthandler/node.go
+</p>And, magically, it works:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+2025/03/03 16:50:58 unmarshalled block message to: Block[EBXNbN907S4H7tkfU3mCwLO34yakpfpUcLidKsnawaSsKOOpZ5bMUdBuvhnApGHs9EGhAHZ9D4XZRb9LgxKiXg==]<br />
+2025/03/03 16:50:58 asked to check and store remote tx<br />
+</span>
+</blockquote>
+(Ignoring the fact that the copied message says "remote tx" instead of "remote block".)<br />
+<br />
+Now we can go back and check the integrity of the block and actually store it.<br />
+<h2>Checking the block
+</h2>
+First off, we need to check for fraud by re-hashing the block and then checking both the hash against the ID and that the signature is a valid signature for the publisher:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;(cas&nbsp;*CheckAndStore)&nbsp;StoreBlock(block&nbsp;*records.Block)&nbsp;error&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;block.VerifySignature(cas.hasher,&nbsp;cas.signer,&nbsp;cas.key)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_VERIFY_BLOCK_SIGNATURE:internal/storage/remotestorer.go
+</p>Which requires implementing <tt>VerifySignature</tt>:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;(b&nbsp;*Block)&nbsp;VerifySignature(hasher&nbsp;helpers.HasherFactory,&nbsp;signer&nbsp;helpers.Signer,&nbsp;pub&nbsp;*rsa.PublicKey)&nbsp;error&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;id&nbsp;:=&nbsp;b.HashMe(hasher)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!id.Is(b.ID)&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("remote&nbsp;block&nbsp;id&nbsp;%s&nbsp;was&nbsp;not&nbsp;the&nbsp;result&nbsp;of&nbsp;computing&nbsp;it&nbsp;locally:&nbsp;%s",&nbsp;b.ID.String(),&nbsp;id.String())<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;signer.Verify(pub,&nbsp;id,&nbsp;b.Signature)<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_VERIFY_BLOCK_SIGNATURE:internal/records/block.go
+</p>Which in turn requires us to extract the hashing of the block into a function <tt>HashMe</tt>:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;(b&nbsp;*Block)&nbsp;HashMe(hf&nbsp;helpers.HasherFactory)&nbsp;types.Hash&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;hf.NewHasher()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(b.PrevID)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte(b.BuiltBy.String()))<br />
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte("\n"))<br />
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(b.UpUntil.AsBytes())<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;m&nbsp;:=&nbsp;range&nbsp;b.Txs&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(m)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;hasher.Sum(nil)<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_VERIFY_BLOCK_SIGNATURE:internal/records/block.go
+</p>Note that unlike in the transaction case, this is a public method because the block is built externally, and so this function will need to be called from that location.  On the subject of which, since we extracted the function above from the block building function, we need to update that as well:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;(b&nbsp;Blocker)&nbsp;Build(to&nbsp;types.Timestamp,&nbsp;last&nbsp;*records.Block,&nbsp;txs&nbsp;[]*records.StoredTransaction)&nbsp;(*records.Block,&nbsp;error)&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;:=&nbsp;"&lt;none&gt;"<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lastID&nbsp;types.Hash<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;last&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;=&nbsp;last.String()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;lastID&nbsp;=&nbsp;last.ID<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Building&nbsp;block&nbsp;before&nbsp;%s,&nbsp;following&nbsp;%s&nbsp;with&nbsp;%d&nbsp;records\n",&nbsp;to.IsoTime(),&nbsp;ls,&nbsp;len(txs))<br />
+<br />
+&nbsp;&nbsp;&nbsp;&nbsp;txids&nbsp;:=&nbsp;make([]types.Hash,&nbsp;len(txs))<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;tx&nbsp;:=&nbsp;range&nbsp;txs&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;txids[i]&nbsp;=&nbsp;tx.TxID<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+<br />
+&nbsp;&nbsp;&nbsp;&nbsp;block&nbsp;:=&nbsp;&amp;records.Block{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;UpUntil:&nbsp;to,<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;BuiltBy:&nbsp;b.name,<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PrevID:&nbsp;&nbsp;lastID,<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Txs:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;txids,<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;err&nbsp;error<br />
+&nbsp;&nbsp;&nbsp;&nbsp;block.ID&nbsp;=&nbsp;block.HashMe(b.hasher)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;block.Signature,&nbsp;err&nbsp;=&nbsp;b.signer.Sign(b.pk,&nbsp;types.Hash(block.ID))<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;block,&nbsp;nil<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_VERIFY_BLOCK_SIGNATURE:internal/block/blocker.go
+</p>While I was there, I discovered that the set of transaction IDs was just always set to <tt>nil</tt>, which is not going to work well, so I updated that to have the correct list of IDs.<br />
+<br />
+That deals with the "fraud" case, where the block is inconsistent or incorrectly signed.  But in addition to checking the hash and signature of the block, we also need to check that we have received the previous block and all the messages it claims to summarize in <tt>Txs</tt>.  These errors are of a different nature: the most likely cause is some kind of transmission or transient error, or else that they are still "in transit".  No matter what, we <i>should</i> collect a list of them all and send it back to the remote node and ask them to be sent again.  We will come back to this, but only when we want to test it properly (which is the main point of this whole project, but it feels like I have lost sight of this at the moment and I'm just trying to reach some version of "feature-complete"; bear with me).<br />
+<br />
+So we will start by adding two methods to the journal to check if it has a slice of transactions and a block.  We're going to do it in this way because we "know" that we are going to have to pass these requests across a channel to a goroutine, and I "suspect" that is going to be slow if we do it one at a time.  This may not be true, but I suspect significant latency if we are going to wait for each response in turn.  We wouldn't have to do it that way, but separating the sending and the waiting would add significant complexity to the code.<br />
+<br />
+So, starting with <tt>StoreBlock</tt> again:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;(cas&nbsp;*CheckAndStore)&nbsp;StoreBlock(block&nbsp;*records.Block)&nbsp;error&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;block.VerifySignature(cas.hasher,&nbsp;cas.signer,&nbsp;cas.key)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+<span style="background-color: aquamarine;">
+&nbsp;&nbsp;&nbsp;&nbsp;hasBlock&nbsp;:=&nbsp;cas.journal.HasBlock(block.PrevID)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!hasBlock&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("block&nbsp;%v&nbsp;does&nbsp;not&nbsp;have&nbsp;prev&nbsp;%v",&nbsp;block.ID,&nbsp;block.PrevID)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;missingTxs&nbsp;:=&nbsp;cas.journal.CheckTxs(block.Txs)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;missingTxs&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("block&nbsp;%v&nbsp;does&nbsp;not&nbsp;have&nbsp;%d&nbsp;txs",&nbsp;block.ID,&nbsp;len(missingTxs))<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_CHECK_BLOCK_PRESENT:internal/storage/remotestorer.go
+</p>We can implement these methods in the API:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>type</b>&nbsp;Journaller&nbsp;<b>interface</b>&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;RecordTx(tx&nbsp;*records.StoredTransaction)&nbsp;error<br />
+&nbsp;&nbsp;&nbsp;&nbsp;RecordBlock(block&nbsp;*records.Block)&nbsp;error<br />
+<span style="background-color: aquamarine;">
+&nbsp;&nbsp;&nbsp;&nbsp;HasBlock(id&nbsp;types.Hash)&nbsp;bool<br />
+&nbsp;&nbsp;&nbsp;&nbsp;CheckTxs(ids&nbsp;[]types.Hash)&nbsp;[]types.Hash<br />
+</span>&nbsp;&nbsp;&nbsp;&nbsp;ReadTransactionsBetween(from&nbsp;types.Timestamp,&nbsp;upto&nbsp;types.Timestamp)&nbsp;([]*records.StoredTransaction,&nbsp;error)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;Quit()&nbsp;error<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_CHECK_BLOCK_PRESENT:internal/storage/journal.go
+</p>And in the <tt>MemoryJournaller</tt>:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;(d&nbsp;*MemoryJournaller)&nbsp;HasBlock(id&nbsp;types.Hash)&nbsp;bool&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;messageMe&nbsp;:=&nbsp;make(chan&nbsp;bool)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;d.finj.NextWaiter("journal-has-block")<br />
+&nbsp;&nbsp;&nbsp;&nbsp;d.tothread&nbsp;&lt;-&nbsp;JournalHasBlockCommand{ID:&nbsp;id,&nbsp;ResultChan:&nbsp;messageMe}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;&lt;-messageMe<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br />
+}<br />
+<b>func</b>&nbsp;(d&nbsp;*MemoryJournaller)&nbsp;CheckTxs(ids&nbsp;[]types.Hash)&nbsp;[]types.Hash&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;messageMe&nbsp;:=&nbsp;make(chan&nbsp;[]types.Hash)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;d.finj.NextWaiter("journal-check-txs")<br />
+&nbsp;&nbsp;&nbsp;&nbsp;d.tothread&nbsp;&lt;-&nbsp;JournalCheckTxsCommand{IDs:&nbsp;ids,&nbsp;ResultChan:&nbsp;messageMe}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;&lt;-messageMe<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_CHECK_BLOCK_PRESENT:internal/storage/journal.go
+</p>This requires quite a bit of tinkering with the threaded journal.  We need the new request types:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>type</b>&nbsp;JournalHasBlockCommand&nbsp;<b>struct</b>&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;ID&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;types.Hash<br />
+&nbsp;&nbsp;&nbsp;&nbsp;ResultChan&nbsp;chan&lt;-&nbsp;bool<br />
+}<br />
+<b>type</b>&nbsp;JournalCheckTxsCommand&nbsp;<b>struct</b>&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;IDs&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]types.Hash<br />
+&nbsp;&nbsp;&nbsp;&nbsp;ResultChan&nbsp;chan&lt;-&nbsp;[]types.Hash<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_CHECK_BLOCK_PRESENT:internal/storage/journal_thread.go
+</p>And these need implementing in the monster <tt>LaunchJournalThread</tt> function:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;LaunchJournalThread(name&nbsp;string,&nbsp;finj&nbsp;helpers.FaultInjection)&nbsp;chan&lt;-&nbsp;JournalCommand&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;txs&nbsp;[]*records.StoredTransaction<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;blocks&nbsp;[]*records.Block<br />
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make(chan&nbsp;JournalCommand,&nbsp;20)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("launching&nbsp;new&nbsp;journal&nbsp;thread&nbsp;with&nbsp;channel&nbsp;%p\n",&nbsp;ret)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;func()&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;whenDone:<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;x&nbsp;:=&nbsp;&lt;-ret<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;v&nbsp;:=&nbsp;x.(type)&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalStoreCommand:<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;txs&nbsp;=&nbsp;append(txs,&nbsp;v.Tx)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;recording&nbsp;tx&nbsp;with&nbsp;id&nbsp;%v,&nbsp;have&nbsp;%d&nbsp;at&nbsp;%p\n",&nbsp;name,&nbsp;v.Tx.TxID,&nbsp;len(txs),&nbsp;txs)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalBlockCommand:<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;blocks&nbsp;=&nbsp;append(blocks,&nbsp;v.Block)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;recording&nbsp;block&nbsp;with&nbsp;id&nbsp;%v,&nbsp;have&nbsp;%d&nbsp;at&nbsp;%p\n",&nbsp;name,&nbsp;v.Block.ID,&nbsp;len(blocks),&nbsp;blocks)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalRetrieveCommand:<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("reading&nbsp;txs&nbsp;=&nbsp;%p,&nbsp;len&nbsp;=&nbsp;%d\n",&nbsp;txs,&nbsp;len(txs))<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ret&nbsp;[]*records.StoredTransaction<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;tx&nbsp;:=&nbsp;range&nbsp;txs&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;tx.WhenReceived&nbsp;&gt;=&nbsp;v.From&nbsp;&amp;&amp;&nbsp;tx.WhenReceived&nbsp;&lt;&nbsp;v.Upto&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;append(ret,&nbsp;tx)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;v.ResultChan&nbsp;&lt;-&nbsp;ret<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalCheckCapacityCommand:<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;cap(txs)&nbsp;==&nbsp;len(txs)&nbsp;&amp;&amp;&nbsp;cap(txs)&nbsp;&gt;=&nbsp;v.AtLeast<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("checking&nbsp;capacity,&nbsp;returning&nbsp;%v\n",&nbsp;ret)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;v.ResultChan&nbsp;&lt;-&nbsp;ret<br />
+<span style="background-color: aquamarine;">
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalHasBlockCommand:<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;b&nbsp;:=&nbsp;range&nbsp;blocks&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;b.ID.Is(v.ID)&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;v.ResultChan&nbsp;&lt;-&nbsp;true<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue&nbsp;whenDone<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;v.ResultChan&nbsp;&lt;-&nbsp;false<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalCheckTxsCommand:<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tmp&nbsp;:=&nbsp;make([]types.Hash,&nbsp;len(v.IDs))<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copy(tmp,&nbsp;v.IDs)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nextTx:<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;<b>go</b>&nbsp;through&nbsp;all&nbsp;the&nbsp;TXs&nbsp;we&nbsp;_do_&nbsp;have<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;tx&nbsp;:=&nbsp;range&nbsp;txs&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;is&nbsp;it&nbsp;in&nbsp;the&nbsp;list&nbsp;they&nbsp;are&nbsp;asking&nbsp;about<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;pos,&nbsp;id&nbsp;:=&nbsp;range&nbsp;tmp&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;id.Is(tx.TxID)&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;<b>if</b>&nbsp;so,&nbsp;remove&nbsp;it&nbsp;and&nbsp;move&nbsp;on<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tmp[pos]&nbsp;=&nbsp;tmp[len(tmp)-1]<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tmp&nbsp;=&nbsp;tmp[:len(tmp)-1]<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue&nbsp;nextTx<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(tmp)&nbsp;==&nbsp;0&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;v.ResultChan&nbsp;&lt;-&nbsp;nil<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;v.ResultChan&nbsp;&lt;-&nbsp;tmp<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalDoneCommand:<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("was&nbsp;a&nbsp;done&nbsp;command&nbsp;%v\n",&nbsp;v)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;v.NotifyMe&nbsp;&lt;-&nbsp;struct{}{}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break&nbsp;whenDone<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;default:<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("not&nbsp;a&nbsp;valid&nbsp;journal&nbsp;command&nbsp;%v\n",&nbsp;x)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_CHECK_BLOCK_PRESENT:internal/storage/journal_thread.go
+</p>This function has grown very long and there is definitely a case to be made for breaking it up, possibly inverting it to have the main loop dispatch the "current state" to the commands.  Again, pull requests welcome.<br />
+<br />
+Unsurprisingly, this fails with the error that it cannot find the previous block:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+2025/03/04 10:01:19 http: panic serving [::1]:52059: failed to store remote transaction: block 4a113c0023594ee58d317133566cd67c1faff3807668831b6440a4f43f284741f14c3062f3f38a5b6f87b5d30a191b56a8f10c6bd7eb4b642aea08969b65436c does not have prev e133f474c621709530e098a1c8e212cd070fb964e5c1e30d05024896a6445e4e49129c931d7e59a43670dad78761df852247c0fa712643c05d763410636eb1f3<br />
+</span>
+</blockquote>
+Why?  Because while we've done all the groundwork to check that the block <i>can</i> be stored, we haven't actually stored any of them yet!  So, when the second block comes along saying "I follow <i>this</i> block", we can't find the referent.  Let's fix that:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;(cas&nbsp;*CheckAndStore)&nbsp;StoreBlock(block&nbsp;*records.Block)&nbsp;error&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;block.VerifySignature(cas.hasher,&nbsp;cas.signer,&nbsp;cas.key)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;hasBlock&nbsp;:=&nbsp;cas.journal.HasBlock(block.PrevID)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!hasBlock&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("block&nbsp;%v&nbsp;does&nbsp;not&nbsp;have&nbsp;prev&nbsp;%v",&nbsp;block.ID,&nbsp;block.PrevID)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;missingTxs&nbsp;:=&nbsp;cas.journal.CheckTxs(block.Txs)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;missingTxs&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("block&nbsp;%v&nbsp;does&nbsp;not&nbsp;have&nbsp;%d&nbsp;txs",&nbsp;block.ID,&nbsp;len(missingTxs))<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+<span style="background-color: aquamarine;">
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;cas.journal.RecordBlock(block)<br />
+</span>}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_SEND_INITIAL_BLOCK:internal/storage/remotestorer.go
+</p>Stop Right There!<br />
+<br />
+This doesn't actually fix the problem.  Why not?  Digging in a little deeper, we send all the <b>subsequent</b> transactions out to the remote nodes, but not the initial transaction we built at the top of the loop.  Fixing that is a little tricky, but at the end of the day just a refactoring (it is mainly tricky because of the project dependencies; <tt>BinarySender</tt> needs to be moved from the <tt>internode</tt> package to the <tt>helpers</tt> package).<br />
+<br />
+The main change is this one:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;(builder&nbsp;*SleepBlockBuilder)&nbsp;Run()&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;blocktime&nbsp;:=&nbsp;builder.clock.Time()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;:=&nbsp;builder.clock.After(delay)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;lastBlock,&nbsp;err&nbsp;:=&nbsp;builder.blocker.Build(blocktime,&nbsp;nil,&nbsp;nil)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("error</b>&nbsp;returned&nbsp;from&nbsp;building&nbsp;block&nbsp;0")<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;builder.journaller.RecordBlock(lastBlock)<br />
+<span style="background-color: aquamarine;">
+&nbsp;&nbsp;&nbsp;&nbsp;lastBlock.MarshalAndSend(builder.senders)<br />
+</span>
+</span></blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_SEND_INITIAL_BLOCK:internal/block/builder.go
+</p>where <tt>MarshalAndSend</tt> is the code to marshal and send a block extracted from <tt>BuildRecordAndSend</tt> and put in a public function in <tt>Block</tt>:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;(b&nbsp;*Block)&nbsp;MarshalAndSend(senders&nbsp;[]helpers.BinarySender)&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;blob,&nbsp;err&nbsp;:=&nbsp;b.MarshalBinary()<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;marshalling&nbsp;block:&nbsp;%v&nbsp;%v\n",&nbsp;b.ID,&nbsp;err)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;bs&nbsp;:=&nbsp;range&nbsp;senders&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;bs.Send("/remoteblock",&nbsp;blob)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_SEND_INITIAL_BLOCK:internal/records/block.go
+</p>And yet it still doesn't work.  Looking more closely, however, we can see a subtle shift in the <i>first</i> error that appears:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+2025/03/04 10:25:49 http: panic serving [::1]:52154: failed to store remote transaction: block cbb0463a23e65bdcf5e3e74401f2f12e5c75c13096a5689dd33013056cd0849022e2ff3f6634cfa09c98bc3e82dff433a542e23877f1813dbd2324c7c759e2bc does not have prev <br />
+</span>
+</blockquote>
+Specifically, it does not have a value for <tt>prev</tt>.  This is because the first block specifically has a <tt>nil</tt> <tt>PrevID</tt>.  So we need to look for that case in the code that is checking remote blocks and specifically allow it.  On trying this, however, it would seem that marshalling translates that to an empty slice.  As it happens, <tt>len(nil)</tt> in Go returns <tt>0</tt>, so this code handles both cases:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; overflow-x: scroll; text-wrap: nowrap;">
+<b>func</b>&nbsp;(cas&nbsp;*CheckAndStore)&nbsp;StoreBlock(block&nbsp;*records.Block)&nbsp;error&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;block.VerifySignature(cas.hasher,&nbsp;cas.signer,&nbsp;cas.key)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(block.PrevID)&nbsp;&gt;&nbsp;0&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasBlock&nbsp;:=&nbsp;cas.journal.HasBlock(block.PrevID)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!hasBlock&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("block&nbsp;%v&nbsp;does&nbsp;not&nbsp;have&nbsp;prev&nbsp;%v",&nbsp;block.ID,&nbsp;block.PrevID)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;missingTxs&nbsp;:=&nbsp;cas.journal.CheckTxs(block.Txs)<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;missingTxs&nbsp;!=&nbsp;nil&nbsp;{<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("block&nbsp;%v&nbsp;does&nbsp;not&nbsp;have&nbsp;%d&nbsp;txs",&nbsp;block.ID,&nbsp;len(missingTxs))<br />
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;}<br />
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;cas.journal.RecordBlock(block)<br />
+}<br />
+</span>
+</blockquote>
+<p style="font-family: monospace; font-size: small; font-style: italic; margin-inline-start: 40px;">INTERNODE_HANDLE_EMPTY_PREVID:internal/storage/remotestorer.go
+</p>It's worth pointing out that we <i>could</i> be a lot more assertive here.  If this really <b>is</b> the first block from this node, the list of blocks in the journal will be empty: we could check that.  The first block must not have any transaction ids, so we could check that.  It would be over-reaching to check that the <i>journal</i> did not have any transactions, since they might have arrived before the initial (empty) block.  But we could check that the timestamp of the initial block pre-dated <i>any</i> of the transactions we have received.  I'm not going to do that: I believe the signature is enough to protect me against fraud, and while it might be a good idea to "program defensively" in this way, this is just a demo.  As always, send me pull requests.<br />
+<br />
+And now it does run through.<br />
+<h2>Conclusion
+</h2>
+We've managed to publish and receive blocks, verifying them and storing them on a chain of blocks on all the nodes.  We've left a bunch of questions unanswered in our quest for "something that works some of the time", but what we really need to do now is to tie together all of the blocks from all of the nodes together into a single non-repudiatable value that says "at this time, all of the transactions in all of the blocks were valid and included in this single hash" and allows anybody who is interested to go back and check the working out.<br />

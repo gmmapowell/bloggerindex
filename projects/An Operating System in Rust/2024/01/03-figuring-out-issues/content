@@ -1,0 +1,199 @@
+So we find ourselves in a situation where the program runs in the emulator sometimes and not at other times.  Why not?<br/>
+<br/>
+Annoyingly, the fact that it works when we have tracing enabled, and not when it doesn't, means that we can't use tracing to find the problem.<br/>
+<br/>
+But fortunately, we have determined that we can use the debugger.  So let's try that again.<br/>
+<br/>
+Continuing with our theme of optimization, let's add a new script, <tt>debug.sh</tt>, which contains the relevant commands to debug in the emulator.  It will be recalled that this requires the debugger to start with "-s -S", and we can specify that to <tt>make</tt> with the <tt>GDB</tt> option as follows:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+make&nbsp;"GDB=-s&nbsp;-S"&nbsp;run<br/>
+</span>
+</blockquote>
+We then need (again in a separate tab or window) to run the debugger, which we will put in a script gdb.sh:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+gdb-multiarch&nbsp;-iex&nbsp;"file&nbsp;asm/kernel8.elf"&nbsp;-iex&nbsp;"target&nbsp;remote&nbsp;:1234"<br/>
+</span>
+</blockquote>
+where <tt>-iex</tt> is an option which specfies that the argument should be run as a command once <tt>gdb</tt> has started.<br/>
+<br/>
+Sadly, when we try this, we are reminded that we switched to a release build to avoid some compilation/linking errors:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+Reading&nbsp;symbols&nbsp;from&nbsp;asm/kernel8.elf...<br/>
+(No&nbsp;debugging&nbsp;symbols&nbsp;found&nbsp;in&nbsp;asm/kernel8.elf)<br/>
+Remote&nbsp;debugging&nbsp;using&nbsp;:1234<br/>
+0x0000000000000000&nbsp;in&nbsp;??&nbsp;()<br/>
+(gdb)&nbsp;<br/>
+</span>
+</blockquote>
+So, we need to go back to trying to make a debug build work.  A few judicious edits to our scripts, and <tt>debug.sh</tt> can now build and link a debug version of our executable.  When we do this, it shows the following errors:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+aarch64-linux-gnu-ld&nbsp;-nostdlib&nbsp;boot.o&nbsp;../target/aarch64-unknown-linux-gnu/debug/libhomer_rust.rlib&nbsp;-T&nbsp;linker.ld&nbsp;-o&nbsp;kernel8.elf<br/>
+aarch64-linux-gnu-ld:&nbsp;../target/aarch64-unknown-linux-gnu/debug/libhomer<i>rust.rlib(homer</i>rust-c9f0f32593953886.3qdmjppfu6iwhc43.rcgu.o):&nbsp;in&nbsp;function&nbsp;`homer<i>rust::lfb</i>init':<br/>
+/home/gareth/Projects/IgnoranceBlog/homer_rust/src/lib.rs:133:&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`memset'<br/>
+aarch64-linux-gnu-ld:&nbsp;/home/gareth/Projects/IgnoranceBlog/homer_rust/src/lib.rs:136:&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`core::panicking::panic'<br/>
+aarch64-linux-gnu-ld:&nbsp;/home/gareth/Projects/IgnoranceBlog/homer_rust/src/lib.rs:195:&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`core::panicking::panic'<br/>
+aarch64-linux-gnu-ld:&nbsp;../target/aarch64-unknown-linux-gnu/debug/libhomer<i>rust.rlib(homer</i>rust-c9f0f32593953886.3qdmjppfu6iwhc43.rcgu.o):&nbsp;in&nbsp;function&nbsp;`homer<i>rust::show</i>homer':<br/>
+/home/gareth/Projects/IgnoranceBlog/homer_rust/src/lib.rs:213:&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`core::panicking::panic'<br/>
+aarch64-linux-gnu-ld:&nbsp;/home/gareth/Projects/IgnoranceBlog/homer_rust/src/lib.rs:214:&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`core::panicking::panic'<br/>
+aarch64-linux-gnu-ld:&nbsp;/home/gareth/Projects/IgnoranceBlog/homer_rust/src/lib.rs:222:&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`core::panicking::panic'<br/>
+aarch64-linux-gnu-ld:&nbsp;../target/aarch64-unknown-linux-gnu/debug/libhomer<i>rust.rlib(homer</i>rust-c9f0f32593953886.3qdmjppfu6iwhc43.rcgu.o):/home/gareth/Projects/IgnoranceBlog/homer_rust/src/lib.rs:222:&nbsp;more&nbsp;undefined&nbsp;references&nbsp;to&nbsp;`core::panicking::panic'&nbsp;follow<br/>
+</span>
+</blockquote>
+Boiled down, this comes to two things:<br/>
+<ul>
+<li><tt>memset</tt>, which is defined in the <i><tt>C</tt></i> standard library, is undefined.
+<li><tt>core::panicking::panic</tt> is undefined.
+</ul>
+The latter is actually quite easy to fix given that we have already fixed the array bounds panic: we simply find the relevant (mangled) symbol and define it in boot.S.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+.globl&nbsp;_ZN4core9panicking5panic17h8f06a2df29fa4962E<br/>
+_ZN4core9panicking5panic17h8f06a2df29fa4962E:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;b&nbsp;halt<br/>
+</span>
+</blockquote>
+<tt>memset</tt> is slightly trickier, since we actually need to implement it.  But it's not that difficult an implementation, providing we do the right magic to make it seem to be a C function, not a Rust function:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#[no_mangle]<br/>
+pub&nbsp;extern&nbsp;fn&nbsp;memset(mut&nbsp;buf:&nbsp;*mut&nbsp;u8,&nbsp;val:&nbsp;u8,&nbsp;cnt:&nbsp;usize)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;i=0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;while&nbsp;i&lt;cnt&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*buf&nbsp;=&nbsp;val;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;buf&nbsp;=&nbsp;buf.add(1);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;i+=1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+Now we can use gdb to set a breakpoint.  Let's put one in at <tt>lfb_init</tt> and another at <tt>mbox_send</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+Reading&nbsp;symbols&nbsp;from&nbsp;asm/kernel8.elf...<br/>
+Remote&nbsp;debugging&nbsp;using&nbsp;:1234<br/>
+0x0000000000000000&nbsp;in&nbsp;??&nbsp;()<br/>
+(gdb)&nbsp;b&nbsp;lfb_init&nbsp;<br/>
+Breakpoint&nbsp;1&nbsp;at&nbsp;0x80360:&nbsp;file&nbsp;src/lib.rs,&nbsp;line&nbsp;145.<br/>
+(gdb)&nbsp;b&nbsp;mbox_send&nbsp;<br/>
+Breakpoint&nbsp;2&nbsp;at&nbsp;0x80e48:&nbsp;file&nbsp;src/lib.rs,&nbsp;line&nbsp;249.<br/>
+(gdb)&nbsp;c<br/>
+Continuing.<br/>
+<br/>
+Thread&nbsp;1&nbsp;hit&nbsp;Breakpoint&nbsp;1,&nbsp;homer_rust::lfb_init&nbsp;(fb=0x7ffd8)&nbsp;at&nbsp;src/lib.rs:145<br/>
+145&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;buf:&nbsp;[u32;36]&nbsp;=&nbsp;[0;&nbsp;36];<br/>
+(gdb)&nbsp;n<br/>
+148&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;buf[0]&nbsp;=&nbsp;35&nbsp;*&nbsp;4;&nbsp;//&nbsp;the&nbsp;buffer&nbsp;has&nbsp;35&nbsp;4-byte&nbsp;words<br/>
+(gdb)&nbsp;n<br/>
+149&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;buf[1]&nbsp;=&nbsp;0;&nbsp;//&nbsp;we&nbsp;indicate&nbsp;we&nbsp;are&nbsp;sending&nbsp;a&nbsp;MBOX_REQUEST&nbsp;as&nbsp;0<br/>
+(gdb)&nbsp;n<br/>
+154&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;buf[2]&nbsp;=&nbsp;0x48003;<br/>
+(gdb)&nbsp;n<br/>
+155&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;buf[3]&nbsp;=&nbsp;8;&nbsp;//&nbsp;the&nbsp;number&nbsp;of&nbsp;bytes&nbsp;in&nbsp;the&nbsp;request&nbsp;value<br/>
+(gdb)&nbsp;p/x&nbsp;buf[2]<br/>
+$1&nbsp;=&nbsp;0x48003<br/>
+</span>
+</blockquote>
+So far, so good.  We are going through the code and we seem to be correctly setting up the buffer.  Let's carry on and see how <tt>mbox_send</tt> gets on.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+(gdb)&nbsp;c<br/>
+Continuing.<br/>
+Thread&nbsp;1&nbsp;hit&nbsp;Breakpoint&nbsp;2,&nbsp;homer_rust::mbox_send&nbsp;(ch=8,&nbsp;buf=0x7fedc)&nbsp;at&nbsp;src/lib.rs:249<br/>
+249&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;while&nbsp;mmio_read(MBOX_STATUS)&nbsp;&amp;&nbsp;MBOX_BUSY&nbsp;!=&nbsp;0&nbsp;{<br/>
+(gdb)&nbsp;n<br/>
+253&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;volbuf&nbsp;=&nbsp;buf&nbsp;as&nbsp;*const&nbsp;u32;<br/>
+(gdb)&nbsp;n<br/>
+256&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;ptr:u32&nbsp;=&nbsp;volbuf&nbsp;as&nbsp;u32;<br/>
+(gdb)&nbsp;n<br/>
+259&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;addr&nbsp;=&nbsp;(ptr&nbsp;&amp;&nbsp;!0x0F)&nbsp;|&nbsp;((ch&nbsp;as&nbsp;u32)&nbsp;&amp;&nbsp;0x0f);<br/>
+(gdb)&nbsp;p/x&nbsp;ptr<br/>
+$2&nbsp;=&nbsp;0x7fedc<br/>
+</span>
+</blockquote>
+Wait a minute!  This code is predicated on <tt>ptr</tt> being aligned to a 16-byte boundary, but it clearly isn't.  Let's just go one line further and check what happens:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+(gdb)&nbsp;n<br/>
+262&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mmio_write(MBOX_WRITE,&nbsp;addr);<br/>
+(gdb)&nbsp;p/x&nbsp;addr<br/>
+$3&nbsp;=&nbsp;0x7fed8<br/>
+(gdb)&nbsp;<br/>
+</span>
+</blockquote>
+Yeah, that's not going to end up too well.  It's going to try and read and write a buffer 12 bytes before we've set it up.  What exactly happens will obviously depend on what it sees, but it's not going to be what we wanted (I guess we already knew that).<br/>
+<br/>
+OK, so the debugger helped us out there to see what the problem is, but why?  And how do we fix it?<br/>
+<br/>
+It would seem that the C compiler has different alignment rules to the Rust compiler.  I'm not entirely sure about what either set are, and I'm too lazy to check, but I suspect that in C, arrays that have a size which is a multiple of 16 bytes are aligned to 16 byte boundaries (which is why the array is declared as 36 words when we only use 35).  In Rust, this obviously does not happen.<br/>
+<br/>
+We therefore need to manually force the alignment.  I considered a number of ways of doing this.  One is to allocate an array too big, and then to figure out an offset into the array which is aligned; another is to "do the job properly" and introduce memory allocation and have a method which returns a value with arbitrary alignment; and the third is to see what compatibility features Rust has.  I decided that the last was probably the best compromise although, as you'll see, I fully accept I could be wrong.<br/>
+<br/>
+Rust offers an attribte <tt>#[repr(align(16))]</tt> which says it aligns things to the appropriate boundary.  This seems to be just what we need.  However, applying it to the array gives an error:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+error[E0517]:&nbsp;attribute&nbsp;should&nbsp;be&nbsp;applied&nbsp;to&nbsp;a&nbsp;struct,&nbsp;enum,&nbsp;function,&nbsp;associated&nbsp;function,&nbsp;or&nbsp;union<br/>
+&nbsp;&nbsp;&nbsp;--&gt;&nbsp;src/lib.rs:145:12<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;|<br/>
+145&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;#[repr(align(16))]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;^^^^^^^^^<br/>
+146&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;buf:&nbsp;[u32;36]&nbsp;=&nbsp;[0;&nbsp;36];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;--------------------------------&nbsp;not&nbsp;a&nbsp;struct,&nbsp;enum,&nbsp;function,&nbsp;associated&nbsp;function,&nbsp;or&nbsp;union<br/>
+</span>
+</blockquote>
+It doesn't come much clearer than that.  You can only align some things, and arrays are not one of them.  So let's package the array in a struct and align that.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#[repr(align(16))]<br/>
+struct&nbsp;Message&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pub&nbsp;buf:&nbsp;[u32;&nbsp;36]<br/>
+}<br/>
+</span>
+</blockquote>
+We can then create our buffer and create a <tt>Message</tt> from that, and then use <i>that</i> (aligned) buffer to send to the mailbox:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;msg&nbsp;=&nbsp;Message&nbsp;{&nbsp;buf:&nbsp;buf&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mbox_send(8,&nbsp;&amp;mut&nbsp;msg.buf);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;volbuf:&nbsp;*mut&nbsp;u32&nbsp;=&nbsp;&amp;mut&nbsp;msg.buf&nbsp;as&nbsp;*mut&nbsp;u32;<br/>
+</span>
+</blockquote>
+Sadly, compiling this throws up another linker error:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+aarch64-linux-gnu-ld:&nbsp;../target/aarch64-unknown-linux-gnu/debug/libhomer_rust.rlib(homer_rust-c9f0f32593953886.3qdmjppfu6iwhc43.rcgu.o):&nbsp;in&nbsp;function&nbsp;`homer_rust::lfb_init':<br/>
+/home/gareth/Projects/IgnoranceBlog/homer_rust/src/lib.rs:216:&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`memcpy'<br/>
+aarch64-linux-gnu-ld:&nbsp;/home/gareth/Projects/IgnoranceBlog/homer_rust/src/lib.rs:216:&nbsp;undefined&nbsp;reference&nbsp;to&nbsp;`memcpy'<br/>
+</span>
+</blockquote>
+But fortunately, we are starting to get good at this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#[no_mangle]<br/>
+pub&nbsp;extern&nbsp;fn&nbsp;memcpy(mut&nbsp;dest:&nbsp;*mut&nbsp;u8,&nbsp;mut&nbsp;src:&nbsp;*const&nbsp;u8,&nbsp;cnt:&nbsp;usize)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;mut&nbsp;i=0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;while&nbsp;i&lt;cnt&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*dest&nbsp;=&nbsp;*src;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dest&nbsp;=&nbsp;dest.add(1);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;src&nbsp;=&nbsp;src.add(1);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;i+=1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+And, now, it works!  Great.  Let's check that in before it stops working again.  It's tagged as <tt>RUST_BARE_METAL_FIXED_EMULATOR</tt><br/>
+<h2>Conclusion
+</h2>
+So, this is getting messier and messier, but at least it now works in the emulator somewhat reliably - with or without tracing turned on.<br/>
+<br/>
+We learnt that alignment is different between C and Rust, and that we can (somewhat) hack that by using a <tt>struct</tt> with the <tt>retr</tt> attribute in Rust.<br/>
+<br/>
+This also (coincidentally) seems to fix one of our problems on the physical box: Homer now appears.  Sadly, he is once again the wrong color (blue this time).  Looks like we still have work to do.<br/>

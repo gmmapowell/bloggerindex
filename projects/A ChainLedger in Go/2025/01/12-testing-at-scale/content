@@ -1,0 +1,1346 @@
+<br/>
+I'm not always a fan of "test first" (or even unit testing in general), but one of the things I like to do is "test early", particularly around things that are often left undone or left way too late.  Specifically, end-to-end testing and performance testing.<br/>
+<br/>
+This project being in Go, and goroutines making concurrency so simple, I am going to start my test harness as an all-in-one program, with each node and client running in its own goroutine - and with the clients and servers communicating over HTTP within the same process.  When we start deploying nodes to cloud infrastructure, we will revisit this topic and see how we can refactor this into a tool to handle that as well.  Knowing that is where I'm going will influence many of the decisions I make today.<br/>
+<h2>A Simple End to End Test
+</h2>
+I complained earlier about the pain I always feel having to start a node, then run the client, then stop the node ... and I said life would be easier when we started running tests at the unit level, rather than running the applications.  It certainly did, and by the end of the last episode, I'd almost forgotten all the steps I had to follow in order to run the node and client.<br/>
+<br/>
+Now what I want to do is to put the whole process of running (multiple) nodes and clients in a single "test".  We start a node, then launch two clients, each submitting the same transaction but signed as different users: once that has happened, we expect to see the journaller report that it has a transaction stored.  For now, that will be success.  The actual "testing" of our results will come later (much later).<br/>
+<br/>
+Enough waffle, let's start building something.  We know that:<br/>
+<ul>
+  <li>We want something configurable, so we can test all kinds of different things;
+  <li>We want to build it out in an agile fashion, so we starting small is absolutely fine;
+  <li>It needs to be able to run one or more nodes;
+  <li>It needs to be able to run one or more clients;
+  <li>We need to have the concept of "users";
+  <li>The clients need to be configurable to do work, and will need to coordinate so that users can collaborate to create a resolved transaction;
+  <li>We will want to be able to measure performance.
+</ul>
+So building an outline <tt>main()</tt> for the harness is not hard.  It starts by "reading" the configuration; starting up all the nodes; telling the clients to do any preparatory work they need (i.e. loading anything they need in advance, connecting to nodes, etc); start a timing clock; tell the clients to get on with it; wait for them to finish; stop the timing clock; report the performance.<br/>
+<br/>
+I suspect that there will be other things we need to do (clean up?) but I'm not going to speculate at this point.<br/>
+<br/>
+In Go, that looks like:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"time"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/harness"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("starting&nbsp;harness")<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config&nbsp;:=&nbsp;harness.ReadConfig()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;harness.StartNodes(config)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clients&nbsp;:=&nbsp;harness.PrepareClients(config)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;startedAt&nbsp;:=&nbsp;time.Now().UnixMilli()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;c&nbsp;:=&nbsp;range&nbsp;clients&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c.Begin()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;c&nbsp;:=&nbsp;range&nbsp;clients&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c.WaitFor()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;endedAt&nbsp;:=&nbsp;time.Now().UnixMilli()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("elapsed&nbsp;time&nbsp;=&nbsp;%d",&nbsp;endedAt-startedAt)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("harness&nbsp;complete")<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>TEST_HARNESS_OUTLINE:cmd/harness/main.go
+</p>You may wonder what the various things in <tt>harness</tt> look like.  Well, at the moment, the least we can get away with and still have it compile.  Something like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;harness<br/>
+<br/>
+<b>type</b>&nbsp;Config&nbsp;<b>interface</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;Client&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Begin()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;WaitFor()<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ReadConfig()&nbsp;*Config&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;StartNodes(c&nbsp;*Config)&nbsp;{<br/>
+<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;PrepareClients(c&nbsp;*Config)&nbsp;[]Client&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;make([]Client,&nbsp;0)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>TEST_HARNESS_OUTLINE:internal/harness/api.go
+</p>Not surprisingly, this is blindingly fast.  On the other hand, it doesn't do anything.  So let's change that.  I'm going to start with <tt>StartNodes</tt> because I don't feel <tt>ReadConfig</tt> can do anything useful until it knows what somebody expects from <tt>Config</tt>, and we can't do anything with clients until we have a node.<br/>
+<h3>Starting Nodes
+</h3>
+For now (i.e. for this simple test), we are just going to have one node, so <tt>StartNodes</tt> can just create a node and we are on our way.  I seem to remember I have already written this code - oh, yes, it's in <tt>cmd/chainledger/main.go</tt>.  Now, I also seem to remember saying that that should only have a very high-level view of the code and delegate everything else.  It seems we failed in that mission.<br/>
+<br/>
+Let's review:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("starting&nbsp;chainledger")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config,&nbsp;err&nbsp;:=&nbsp;config.ReadNodeConfig()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;reading&nbsp;config:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pending&nbsp;:=&nbsp;storage.NewMemoryPendingStorage()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver&nbsp;:=&nbsp;clienthandler.NewResolver(&amp;helpers.ClockLive{},&nbsp;config.NodeKey,&nbsp;pending)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;journaller&nbsp;:=&nbsp;storage.NewJournaller()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;storeRecord&nbsp;:=&nbsp;clienthandler.NewRecordStorage(resolver,&nbsp;journaller)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi&nbsp;:=&nbsp;http.NewServeMux()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/store",&nbsp;storeRecord)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;http.ListenAndServe(":5001",&nbsp;cliapi)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;!errors.Is(err,&nbsp;http.ErrServerClosed)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;starting&nbsp;server:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>TEST_HARNESS_OUTLINE:cmd/chainledger/main.go
+</p>And yes, it's a bundle of things that are specific to <tt>main()</tt> and things that are about a node.  I'm going to try and tease them apart and put as much as I can (for now, I'm going to go overboard) into a new <tt>struct</tt> called <tt>ListenerNode</tt> which I'm going to hide behind an interface called <tt>Node</tt>.  For now, this code is going to be found in <tt>clienthandler</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;clienthandler<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"errors"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/http"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/config"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/helpers"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/storage"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Node&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Start()<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;ListenerNode&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;addr&nbsp;string<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(node&nbsp;*ListenerNode)&nbsp;Start()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("starting&nbsp;chainledger&nbsp;node")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config,&nbsp;err&nbsp;:=&nbsp;config.ReadNodeConfig()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;reading&nbsp;config:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pending&nbsp;:=&nbsp;storage.NewMemoryPendingStorage()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver&nbsp;:=&nbsp;NewResolver(&amp;helpers.ClockLive{},&nbsp;config.NodeKey,&nbsp;pending)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;journaller&nbsp;:=&nbsp;storage.NewJournaller()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;storeRecord&nbsp;:=&nbsp;NewRecordStorage(resolver,&nbsp;journaller)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi&nbsp;:=&nbsp;http.NewServeMux()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/store",&nbsp;storeRecord)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;http.ListenAndServe(node.addr,&nbsp;cliapi)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;!errors.Is(err,&nbsp;http.ErrServerClosed)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;starting&nbsp;server:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewListenerNode(addr&nbsp;string)&nbsp;Node&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ListenerNode{addr}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CHAINLEDGER_NODE:internal/clienthandler/node.go
+</p>And the main code has come down to this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node&nbsp;:=&nbsp;clienthandler.NewListenerNode(":5001")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node.Start()<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CHAINLEDGER_NODE:cmd/chainledger/main.go
+</p>Now I can flesh out the harness code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;StartNodes(c&nbsp;*Config)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node&nbsp;:=&nbsp;clienthandler.NewListenerNode(":5001")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;node.Start()<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_START_NODE:internal/harness/api.go
+</p>What is really important here (and the only difference from the <tt>main</tt> code) is that we specify that we should <tt>go</tt> the starting of the node.  This is how Go introduces a goroutine (or, if you will, a thread or background execution).<br/>
+<br/>
+<tt>node.Start()</tt> calls <tt>http.ListenAndServe</tt> which, as the name implies, listens for connections on the given port and serves any requests.  In doing so, it blocks forever.  This is just what we want in <tt>main()</tt>: we want a process that starts and doesn't stop.  But in the harness context, we want to be able to move on to the next step in our test, so the node itself needs to run in the background, which is easily accomplished with <tt>go</tt>.<br/>
+<br/>
+Goroutines are like daemon threads in Java: they all stop immediately when the process terminates.  I'm not entirely sure what happens about cleaning up resources, but it certainly seems that they release the sockets that they are listening on.  Because of this, the harness still runs very quickly: especially since this code isn't even in the timed part of the loop.<br/>
+<h3>Preparing Clients
+</h3>
+Now we need to repeat the process with the client.  Here is the current code in <tt>ledgerclient/main.go</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo,&nbsp;e1&nbsp;:=&nbsp;client.MakeMemoryRepo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e1&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(e1)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;uid&nbsp;:=&nbsp;"https://user1.com/"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;uu,&nbsp;e2&nbsp;:=&nbsp;url.Parse(uid)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e2&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(e2)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;e3&nbsp;:=&nbsp;repo.PrivateKey(uu)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e3&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(e3)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cli,&nbsp;err&nbsp;:=&nbsp;client.NewSubmitter("http://localhost:5001",&nbsp;uid,&nbsp;pk)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;hasher&nbsp;maphash.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.WriteString("hello,&nbsp;world")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;h&nbsp;:=&nbsp;hasher.Sum(nil)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;err&nbsp;:=&nbsp;api.NewTransaction("http://tx.info/msg1",&nbsp;h)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;tx.SignerId("https://user2.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;cli.Submit(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("submitted&nbsp;transaction:&nbsp;%v",&nbsp;tx)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_START_NODE:cmd/ledgerclient/main.go
+</p>This is going to take a little more effort than the node, because it is basically in three parts to it: setting up the client; creating a message; and submitting the message.  And boilerplate code is mixed in with sample data throughout.<br/>
+<br/>
+First, let's pull out the creation of the client.  The first part of <tt>main</tt> thus becomes:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo,&nbsp;e1&nbsp;:=&nbsp;client.MakeMemoryRepo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e1&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(e1)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cli,&nbsp;err&nbsp;:=&nbsp;repo.SubmitterFor("http://localhost:5001",&nbsp;"https://user1.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_PREPARE_CLIENTS:cmd/ledgerclient/main.go
+</p>The <tt>ClientRepository</tt> interface needs to have the new member <tt>SubmitterFor</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;ClientRepository&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;PrivateKey(user&nbsp;*url.URL)&nbsp;(*rsa.PrivateKey,&nbsp;error)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;SubmitterFor(nodeId&nbsp;string,&nbsp;userId&nbsp;string)&nbsp;(*Submitter,&nbsp;error)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_PREPARE_CLIENTS:internal/client/repo.go
+</p>And <tt>MemoryClientRepository</tt> needs to implement that:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(cr&nbsp;MemoryClientRepository)&nbsp;SubmitterFor(nodeId&nbsp;string,&nbsp;userId&nbsp;string)&nbsp;(*Submitter,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;uu,&nbsp;err&nbsp;:=&nbsp;url.Parse(userId);&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;pk,&nbsp;err&nbsp;:=&nbsp;cr.PrivateKey(uu);&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;NewSubmitter(nodeId,&nbsp;userId,&nbsp;pk)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_PREPARE_CLIENTS:internal/client/repo.go
+</p>Turning our attention to the harness code, we need a <tt>struct</tt> to hold our <tt>Client</tt>.  Since we want it to be configurable, we will call it <tt>ConfigClient</tt>.  And it will ultimately need to implement the methods <tt>Begin</tt> and <tt>WaitFor</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;ConfigClient&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;submitter&nbsp;*client.Submitter<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(cli&nbsp;*ConfigClient)&nbsp;Begin()&nbsp;{<br/>
+<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(cli&nbsp;*ConfigClient)&nbsp;WaitFor()&nbsp;{<br/>
+<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_PREPARE_CLIENTS:internal/harness/api.go
+</p>And finally, we can do what we came here to do and implement <tt>PrepareClients</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;PrepareClients(c&nbsp;*Config)&nbsp;[]Client&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo,&nbsp;err&nbsp;:=&nbsp;client.MakeMemoryRepo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make([]Client,&nbsp;1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;s,&nbsp;err&nbsp;:=&nbsp;repo.SubmitterFor("http://localhost:5001",&nbsp;"https://user1.com/");&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret[0]&nbsp;=&nbsp;&amp;ConfigClient{submitter:&nbsp;s}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_PREPARE_CLIENTS:internal/harness/api.go
+</p>For now, this just prepares the one client, and it isn't at all configurable, but it's the right code in the right place.<br/>
+<h3>Running the Clients
+</h3>
+The idea with the configured client is that it represents a particular user connected to a particular node.  When we say <tt>Begin</tt>, we expect it to generate a whole bunch of messages that will be cosigned by other users.  It will submit each of these in turn.  All of this will happen in a background thread; once all the clients are launched, the main test function will call <tt>WaitFor</tt> on each of them in turn to wait for them all to finish before declaring the test over.<br/>
+<br/>
+For now, I'm just going to copy-and-paste the rest of the code from <tt>ledgerclient</tt> into <tt>Begin</tt>, wrapping it in an anonymous function and then putting all of that into the background using the <tt>go</tt> keyword.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(cli&nbsp;*ConfigClient)&nbsp;Begin()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;func()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;hasher&nbsp;maphash.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.WriteString("hello,&nbsp;world")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;h&nbsp;:=&nbsp;hasher.Sum(nil)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;err&nbsp;:=&nbsp;api.NewTransaction("http://tx.info/msg1",&nbsp;h)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;tx.SignerId("https://user2.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;cli.submitter.Submit(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("submitted&nbsp;transaction:&nbsp;%v",&nbsp;tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}()<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_CLIENT_BEGIN:internal/harness/api.go
+</p>So this does the basic job we need of sending a transaction to the node.  In the fullness of time, we will need to extend this to be a loop, and then we will want to extract the internals of the function into a proper function - probably in fact a <tt>struct</tt> - in its own right.<br/>
+<br/>
+So how do we implement <tt>WaitFor</tt>?  Well, we need some kind of "flag" that we can signal at the end of the goroutine in <tt>Begin</tt> to say that it is done.  How do we do that?  Well, the "easiest" thing to do in Go, is to use an <i>unbuffered channel</i>.<br/>
+<br/>
+The concept of channels comes from  <a href='https://www.cs.cmu.edu/~crary/819-f09/Hoare78.pdf'>CAR Hoare's 1978 paper, Communicating Sequential Processes</a> which he expanded into the  <a href='https://www.amazon.co.uk/Communicating-Sequential-Processes-International-Computing/dp/0131532715'>canonical book</a> in 1985.  Both are well worth a read, and seemed seminal at the time, but looking back over the paper now, it seems somewhat "quaint" in retrospect.<br/>
+<br/>
+Any book (or probably article) on Go will cover channels, and if you are unfamiliar with them, I think you are best going and reading up on them rather than trying to learn by example, but an <i>unbuffered</i> channel, while it can be used for communicating data, is mainly a mechanism for <i>synchronization</i>, much like a signal on a railway, and is similar to how <tt>notify</tt> and <tt>wait</tt> work in Java.<br/>
+<br/>
+So, in our case, each of our clients is going to be created with a unbuffered channel in it.  Because channels can transmit data, they a created with a type, but since we don't want to send any actual data, we will use the "empty" type <tt>struct{}</tt>.  This is a struct with no elements and thus essentially no size. The declaration consists of the field name, the keyword <tt>chan</tt> and the type of the messages sent down the channel.  I have opted to call the channel <tt>done</tt> because that reflects the intention that a message is sent to notify that the client is done.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;ConfigClient&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;submitter&nbsp;*client.Submitter<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;done&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chan&nbsp;struct{}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_CLIENT_WAITFOR:internal/harness/api.go
+</p>And we can initialize this when we prepare the client.  Go uses the <tt>make</tt> function to create a channel using the keyword <tt>chan</tt> and indicating the type.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;PrepareClients(c&nbsp;*Config)&nbsp;[]Client&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo,&nbsp;err&nbsp;:=&nbsp;client.MakeMemoryRepo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make([]Client,&nbsp;1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;s,&nbsp;err&nbsp;:=&nbsp;repo.SubmitterFor("http://localhost:5001",&nbsp;"https://user1.com/");&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret[0]&nbsp;=&nbsp;&amp;ConfigClient{submitter:&nbsp;s,&nbsp;done:&nbsp;make(chan&nbsp;struct{})}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_CLIENT_WAITFOR:internal/harness/api.go
+</p>We send an empty message (<tt>struct{}{}</tt>) down the channel at the end of <tt>Begin()</tt> to indicate that it has finished work.  The syntax <tt>struct{}{}</tt> creates an instance of the anonymous type <tt>struct{}</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(cli&nbsp;*ConfigClient)&nbsp;Begin()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;func()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;hasher&nbsp;maphash.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.WriteString("hello,&nbsp;world")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;h&nbsp;:=&nbsp;hasher.Sum(nil)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;err&nbsp;:=&nbsp;api.NewTransaction("http://tx.info/msg1",&nbsp;h)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;tx.SignerId("https://user2.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;cli.submitter.Submit(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("submitted&nbsp;transaction:&nbsp;%v",&nbsp;tx)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cli.done&nbsp;&lt;-&nbsp;struct{}{}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}()<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_CLIENT_WAITFOR:internal/harness/api.go
+</p>The implementation of <tt>WaitFor</tt> is ludicrously simple.  It justs reads a "value" from the channel.  The semantics of reading a channel in Go are that if no value is present, the read will wait until a value is placed on the channel.  So the code in <tt>WaitFor</tt> will pause until <tt>Begin</tt> finishes and sends a message on the channel.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(cli&nbsp;*ConfigClient)&nbsp;WaitFor()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;-cli.done<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_CLIENT_WAITFOR:internal/harness/api.go
+</p>Running this a few times, I discover there are cases where the node has not opened its port by the time that the client attempts to connect.  This is annoying, but unfortunately not uncommon in HTTP applications.  To solve this, I used the "usual" trick of adding another endpoint - <tt>/ping</tt> - to the node which just confirms that it is alive and then adding a loop to wait for the node to be ready.  If it is not ready within 10s, the client assumes it will never start and panics.<br/>
+<br/>
+This isn't very interesting at all, so I'll just say it's in the commit <tt>HARNESS_PING_NODE</tt> if you want to look.<br/>
+<h3>Signing Other Users' Requests
+</h3>
+Our node does not have much logic at the moment, but the one thing it does do is to wait for all the users listed in a transaction to send across the same transaction.  If we're going to make this happen, we need at least one submitter for each user, and we need to make sure that they all send the same message across.  In the general case, this requires coordination, and more channels, but for now we just want to send one transaction, so we can just do a bit more code duplication.<br/>
+<br/>
+I promise you that I will soon come back and refactor this to re-establish some kind of order here, but for now, I'm just hacking more and more code in.<br/>
+<br/>
+The client needs to know who the "other" user is, so we store this in the <tt>struct</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;ConfigClient&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;submitter&nbsp;*client.Submitter<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;other&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*url.URL<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;done&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chan&nbsp;struct{}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_SIGN_OTHER:internal/harness/api.go
+</p>and add it when creating the clients:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;PrepareClients(c&nbsp;*Config)&nbsp;[]Client&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo,&nbsp;err&nbsp;:=&nbsp;client.MakeMemoryRepo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make([]Client,&nbsp;2)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;s,&nbsp;err&nbsp;:=&nbsp;repo.SubmitterFor("http://localhost:5001",&nbsp;"https://user1.com/");&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;url,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://user2.com/")<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret[0]&nbsp;=&nbsp;&amp;ConfigClient{submitter:&nbsp;s,&nbsp;other:&nbsp;url,&nbsp;done:&nbsp;make(chan&nbsp;struct{})}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;s,&nbsp;err&nbsp;:=&nbsp;repo.SubmitterFor("http://localhost:5001",&nbsp;"https://user2.com/");&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;url,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://user1.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret[1]&nbsp;=&nbsp;&amp;ConfigClient{submitter:&nbsp;s,&nbsp;other:&nbsp;url,&nbsp;done:&nbsp;make(chan&nbsp;struct{})}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;s&nbsp;:=&nbsp;range&nbsp;ret&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;s.PingNode()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_SIGN_OTHER:internal/harness/api.go
+</p>and then use it in <tt>Begin</tt> in the call to <tt>Signer</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(cli&nbsp;*ConfigClient)&nbsp;Begin()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;func()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;sha512.New()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte("hello,&nbsp;world"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;h&nbsp;:=&nbsp;hasher.Sum(nil)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;err&nbsp;:=&nbsp;api.NewTransaction("http://tx.info/msg1",&nbsp;h)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;tx.Signer(cli.other)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;cli.submitter.Submit(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("submitted&nbsp;transaction:&nbsp;%v",&nbsp;tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cli.done&nbsp;&lt;-&nbsp;struct{}{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}()<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_SIGN_OTHER:internal/harness/api.go
+</p>And now, when I run through, I see a whole bunch of messages in different orders, but I always see this message somewhere:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+Recording tx with id [201 121 143 71 154 197 76 196 235 155 240 205 217 149 79 107 21 65 241 143 61 134 66 8 73 198 235 111 241 160 169 204 157 144 192 238 143 87 164 66 170 46 78 180 150 81 12 49 172 129 48 44 236 22 87 81 245 75 202 206 167 35 141 99]<br/>
+</span>
+</blockquote>
+(Not that I always get the same ID, obviously, as it is a hash of values that include a timestamp).  At some point, I need to make it so that the hash comes out as a hex or base64 string.  I will probably do that at some point when I'm bored and not blog about it.<br/>
+<h3>This is not a Test
+</h3>
+The alert among you may have noticed we're not actually <i>testing</i> anything right now.  A fair point, but not one that worries me unduly.  I could argue that this is "test first", but it's really just a question of having something in place to run the code as it grows and make sure that we don't paint ourselves into a corner. The only thing I think that is worth testing is that some (or all) of the transactions we submitted are in the "provable" blockchain.  And we can't do that pretty much until we're finished.<br/>
+<br/>
+So, not it's not a <i>test</i>, but it does demonstrate that we have something working end to end, and reports an elapsed time (in my case 13ms).<br/>
+<h2>Now Let's Scale Up!
+</h2>
+We now have two clients and one node.  Let's go beyond that and see what happens.  At the moment, the nodes don't communicate with each other, so this is not really all that interesting, but it is the best that we can do at the moment, and it helps reassure us that the nodes don't trample over each other.<br/>
+<br/>
+This is going to be a mix of more copy-and-paste and some refactoring to get rid of some of our prior copying and pasting.<br/>
+<br/>
+The first step is to actually define a concrete class to implement this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Config&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;NodeEndpoints()&nbsp;[]string<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;HarnessConfig&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nodeEndpoints&nbsp;[]string<br/>
+}<br/>
+<br/>
+//&nbsp;NodeEndpoints&nbsp;implements&nbsp;Config.<br/>
+<b>func</b>&nbsp;(c&nbsp;*HarnessConfig)&nbsp;NodeEndpoints()&nbsp;[]string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;c.nodeEndpoints<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ReadConfig()&nbsp;Config&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;HarnessConfig{nodeEndpoints:&nbsp;[]string{":5001",&nbsp;":5002"}}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_MULTIPLE_NODES:internal/harness/api.go
+</p>I should at this point say that VSCode does seem to sometimes offer a "Quick Fix", specifically when you try and create a struct and return it as an interface where the relevant methods defined in the interface do not exist in the struct, it offers to create them, which is great.  But it doesn't seem to happen every time.<br/>
+<br/>
+And then <tt>StartNodes</tt> starts them up:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;StartNodes(c&nbsp;Config)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;ep&nbsp;:=&nbsp;range&nbsp;c.NodeEndpoints()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;node&nbsp;:=&nbsp;clienthandler.NewListenerNode(ep)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;node.Start()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_MULTIPLE_NODES:internal/harness/api.go
+</p>The clients are more complicated, because I need to separate the creation of the "client" <i>per se</i> from the <tt>other</tt> that I just hacked in, which has to do with the creation of messages, not the submission process.<br/>
+<br/>
+My first step, then, is going to be to continue hacking in the <tt>other</tt> for now, and continue with just two users.  But the <tt>other</tt> will be part of the configuration.<br/>
+<br/>
+There are a number of ways of organizing this data, but in my head the easiest thing is to group the clients I want to configure by the nodes that will process them, and store that in a map.  Doing this gives us this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Config&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;NodeEndpoints()&nbsp;[]string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ClientsPerNode()&nbsp;map[string][]CliConfig<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;HarnessConfig&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nodeEndpoints&nbsp;[]string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clients&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;map[string][]CliConfig<br/>
+}<br/>
+<br/>
+//&nbsp;NodeEndpoints&nbsp;implements&nbsp;Config.<br/>
+<b>func</b>&nbsp;(c&nbsp;*HarnessConfig)&nbsp;NodeEndpoints()&nbsp;[]string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;c.nodeEndpoints<br/>
+}<br/>
+<br/>
+//&nbsp;ClientsPerNode&nbsp;implements&nbsp;Config.<br/>
+<b>func</b>&nbsp;(c&nbsp;*HarnessConfig)&nbsp;ClientsPerNode()&nbsp;map[string][]CliConfig&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;c.clients<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;CliConfig&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;client&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;other&nbsp;&nbsp;string<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ReadConfig()&nbsp;Config&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;HarnessConfig{nodeEndpoints:&nbsp;[]string{":5001",&nbsp;":5002"},&nbsp;clients:&nbsp;map[string][]CliConfig{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"http://localhost:5001":&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CliConfig{client:&nbsp;"https://user1.com/",&nbsp;other:&nbsp;"https://user2.com/"},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CliConfig{client:&nbsp;"https://user2.com/",&nbsp;other:&nbsp;"https://user1.com/"},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"http://localhost:5002":&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CliConfig{client:&nbsp;"https://user1.com/",&nbsp;other:&nbsp;"https://user2.com/"},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CliConfig{client:&nbsp;"https://user2.com/",&nbsp;other:&nbsp;"https://user1.com/"},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_MULTIPLE_CLIENTS:internal/harness/api.go
+</p>The <tt>CliConfig</tt> type may seem overkill at this point, but it is simpler and less hacky than the alternatives, and we are going to end up putting a lot more information on there later, so, yes, I'm just planning ahead.<br/>
+<br/>
+Thus <tt>PrepareClients</tt> becomes:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;PrepareClients(c&nbsp;Config)&nbsp;[]Client&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo,&nbsp;err&nbsp;:=&nbsp;client.MakeMemoryRepo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make([]Client,&nbsp;0)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m&nbsp;:=&nbsp;c.ClientsPerNode()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;node,&nbsp;clis&nbsp;:=&nbsp;range&nbsp;m&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;cli&nbsp;:=&nbsp;range&nbsp;clis&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;s,&nbsp;err&nbsp;:=&nbsp;repo.SubmitterFor(node,&nbsp;cli.client);&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;url,&nbsp;_&nbsp;:=&nbsp;url.Parse(cli.other)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;append(ret,&nbsp;&amp;ConfigClient{submitter:&nbsp;s,&nbsp;other:&nbsp;url,&nbsp;done:&nbsp;make(chan&nbsp;struct{})})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;s&nbsp;:=&nbsp;range&nbsp;ret&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;s.PingNode()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_MULTIPLE_CLIENTS:internal/harness/api.go
+</p>Running this submits four messages, which ends up with two transactions being resolved.  Interestingly, this only takes 14ms.<br/>
+<h3>Configuring MemoryClientRepo
+</h3>
+Way back when, I introduced <tt>MemoryClientRepo</tt> and said it was OK that I was just hacking values in, because one day I would come back and configure it.  For the harness at least, that day has come.<br/>
+<br/>
+First, I need to move the current initialization out of <tt>MemoryClientRepo</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;MakeMemoryRepo()&nbsp;(MemoryClientRepository,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mcr&nbsp;:=&nbsp;MemoryClientRepository{clients:&nbsp;make(map[url.URL]*ClientInfo)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;mcr,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_CONFIG_REPO:internal/client/repo.go
+</p>and into <tt>ledgerclient</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo,&nbsp;e1&nbsp;:=&nbsp;client.MakeMemoryRepo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e1&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(e1)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo.NewUser("https://user1.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo.NewUser("https://user2.com/")<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_CONFIG_REPO:cmd/ledgerclient/main.go
+</p>Then in <tt>PrepareClients</tt> we need to look at all the client users we are configuring and ensure they are added to the repository (but only if they don't exist):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;PrepareClients(c&nbsp;Config)&nbsp;[]Client&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo,&nbsp;err&nbsp;:=&nbsp;client.MakeMemoryRepo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m&nbsp;:=&nbsp;c.ClientsPerNode()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;clis&nbsp;:=&nbsp;range&nbsp;m&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;cli&nbsp;:=&nbsp;range&nbsp;clis&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;repo.HasUser(cli.client)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;err&nbsp;:=&nbsp;repo.NewUser(cli.client);&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make([]Client,&nbsp;0)<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_CONFIG_REPO:internal/harness/api.go
+</p>The function <tt>HasUser</tt> is new, but has the obvious definition in <tt>repo.go</tt>; if you're interested, you can go and look at the source.<br/>
+<br/>
+That deals with all of the creation of the clients, but we still need to generate multiple messages for each client.<br/>
+<h3>Message Generation
+</h3>
+This is a lot more tricky, for a number of reasons.  First, there is just the random generation element.  Then there is the issue of choosing who your counter-signatories are.  We need to configure how many messages are going to be generated and put that in a loop. And then there is the trickiest element, which is to make sure all your counter-signatories do in fact sign your messages.<br/>
+<br/>
+So, let's start by extracting the content generation into a separate function.<br/>
+<br/>
+First, we need to import a random number library.  This comes from the package <tt>math/rand/v2</tt> which gives it the package name <tt>v2</tt>, which is not ideal.  We can rename it with this syntax:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/sha512"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"time"<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;rno&nbsp;"math/rand/v2"<br/>
+</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/api"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/client"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/clienthandler"<br/>
+)<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_GEN_MESSAGES:internal/harness/api.go
+</p>We simplify the anonymous submitting function inside <tt>Begin</tt> by moving the message creation out:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(cli&nbsp;*ConfigClient)&nbsp;Begin()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;func()&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;err&nbsp;:=&nbsp;makeMessage(cli)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;cli.submitter.Submit(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cli.done&nbsp;&lt;-&nbsp;struct{}{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}()<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_GEN_MESSAGES:internal/harness/api.go
+</p>and then provide <tt>makeMessage</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;makeMessage(cli&nbsp;*ConfigClient)&nbsp;(*api.Transaction,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;content&nbsp;:=&nbsp;"http://tx.info/"&nbsp;+&nbsp;randomPath()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;sha512.New()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(randomBytes(16))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;h&nbsp;:=&nbsp;hasher.Sum(nil)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;err&nbsp;:=&nbsp;api.NewTransaction(content,&nbsp;h)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;s&nbsp;:=&nbsp;range&nbsp;cli.repo.OtherThan(cli.user)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;tx.Signer(&amp;s)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;tx,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_GEN_MESSAGES:internal/harness/api.go
+</p>which depends on a couple of trivial functions to create random things:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;randomPath()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ns&nbsp;:=&nbsp;6&nbsp;+&nbsp;rno.IntN(6)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make([]rune,&nbsp;ns)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i&nbsp;:=&nbsp;0;&nbsp;i&nbsp;&lt;&nbsp;ns;&nbsp;i++&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret[i]&nbsp;=&nbsp;alnumRune()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;string(ret)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;alnumRune()&nbsp;rune&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;:=&nbsp;rno.IntN(38)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;r&nbsp;==&nbsp;0:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;'-'<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;r&nbsp;==&nbsp;1:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;'.'<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;r&nbsp;&gt;=&nbsp;2&nbsp;&amp;&amp;&nbsp;r&nbsp;&lt;&nbsp;12:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;rune('0'&nbsp;+&nbsp;r&nbsp;-&nbsp;2)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;r&nbsp;&gt;=&nbsp;12:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;rune('a'&nbsp;+&nbsp;r&nbsp;-&nbsp;12)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("this</b>&nbsp;should&nbsp;be&nbsp;in&nbsp;the&nbsp;range&nbsp;0-38")<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;randomBytes(ns&nbsp;int)&nbsp;[]byte&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make([]byte,&nbsp;ns)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i&nbsp;:=&nbsp;0;&nbsp;i&nbsp;&lt;&nbsp;ns;&nbsp;i++&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret[i]&nbsp;=&nbsp;byte(rno.IntN(256))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_GEN_MESSAGES:internal/harness/api.go
+</p>and also on a method on the <tt>ClientRepository</tt> to find users who are not the current submitter, which is dull and requires quite a bit of rework so I've not shown it here.  Again, you can check out the source if you're really interested.<br/>
+<h3>Putting it in a Loop
+</h3>
+Each client wants to publish multiple messages.  This is quite easy.  We simply configure the count for each client<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;CliConfig&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;client&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;count&nbsp;&nbsp;int<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ReadConfig()&nbsp;Config&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;HarnessConfig{nodeEndpoints:&nbsp;[]string{":5001",&nbsp;":5002"},&nbsp;clients:&nbsp;map[string][]CliConfig{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"http://localhost:5001":&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CliConfig{client:&nbsp;"https://user1.com/",&nbsp;count:&nbsp;10},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CliConfig{client:&nbsp;"https://user2.com/",&nbsp;count:&nbsp;2},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"http://localhost:5002":&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CliConfig{client:&nbsp;"https://user1.com/",&nbsp;count:&nbsp;5},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CliConfig{client:&nbsp;"https://user2.com/",&nbsp;count:&nbsp;7},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_PUBLISH_MANY:internal/harness/api.go
+</p>and store it in the configured client:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;ConfigClient&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;client.ClientRepository<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;submitter&nbsp;*client.Submitter<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;user&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;count&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;done&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chan&nbsp;struct{}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_PUBLISH_MANY:internal/harness/api.go
+</p>copying it across in <tt>PrepareClients</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;node,&nbsp;clis&nbsp;:=&nbsp;range&nbsp;m&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;cli&nbsp;:=&nbsp;range&nbsp;clis&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;s,&nbsp;err&nbsp;:=&nbsp;repo.SubmitterFor(node,&nbsp;cli.client);&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;append(ret,&nbsp;&amp;ConfigClient{repo:&nbsp;&amp;repo,&nbsp;submitter:&nbsp;s,&nbsp;user:&nbsp;cli.client,&nbsp;count:&nbsp;cli.count,&nbsp;done:&nbsp;make(chan&nbsp;struct{})})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_PUBLISH_MANY:internal/harness/api.go
+</p>And then put <tt>makeMessage</tt> and <tt>Submit</tt> in a loop, being very careful to keep the <tt>done</tt> notification at the end:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(cli&nbsp;*ConfigClient)&nbsp;Begin()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;func()&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i&nbsp;:=&nbsp;0;&nbsp;i&nbsp;&lt;&nbsp;cli.count;&nbsp;i++&nbsp;{<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;err&nbsp;:=&nbsp;makeMessage(cli)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;cli.submitter.Submit(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cli.done&nbsp;&lt;-&nbsp;struct{}{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}()<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_PUBLISH_MANY:internal/harness/api.go
+</p>Now we are publishing a good number of messages, but unfortunately because they are all random, we are never resolving any of them.<br/>
+<h3>Cooperating with Counter-signatories
+</h3>
+What we need to do, of course, is to get the other counter-signatories that we have randomly allocated to each message to also submit a copy of the same message that we have just created.<br/>
+<br/>
+And this requires us to have more goroutines and more channels.  And, sadly, even then it isn't all that simple.<br/>
+<br/>
+The problem really comes down to termination: when do we stop?  If we are going to add a goroutine which listens for other peoples' messages and then signs and submits them, how do we know to end this goroutine?  The simple answer is "when they tell us", but how can they do that?<br/>
+<br/>
+Go provides a <tt>close</tt> method which indicates when the sender has finished sending messages down the channel.  We can use that, but only if there is only one sender, otherwise the first sender to finish will close the channel, ruining the party for everyone.<br/>
+<br/>
+All my instincts scream "you can't possibly solve this by having one channel between each pair of clients, and then one goroutine reading each channel", but maybe you can.  I'm told that both channels and goroutines are cheap - much cheaper than real threads or processes.  So let's start there, and with relatively simple code, and then let's worry about the consequences if and when they come to bite us.<br/>
+<br/>
+So, what we're going to do is, in <tt>Begin</tt>, for each client goroutine that we create, we are going to create a channel and a goroutine <i>for each other registered user</i>.  Each of those goroutines will be responsible for listening on its corresponding channel, and submitting its version of the transaction when it receives a message.  Meanwhile, we will create a map of user id to channel and in the "main" goroutine we will send messages to each of the channels associated with the other signers.<br/>
+<br/>
+We are not going to send <tt>Transaction</tt> objects over the channels, but rather the ingredients needed to assemble one.  This ensures we don't accidentally share any state (such as signatures) between the two goroutines.<br/>
+<br/>
+Finally, we need to update our logic around when the <tt>done</tt> message is sent, because we need to wait for all the other channels to have closed before we can honestly say we're done.  We will use a <tt>WaitGroup</tt> for that.<br/>
+<br/>
+And, yes, I believe this is the "simple" solution.  I have considered a number of other more complicated solutions and rejected them all.  Take a deep breath, you may need it.<br/>
+<br/>
+I opted to do this in two phases.  The first phases puts the channels in place, adds the readers, closes the channels and makes sure the program still terminates.  The second phase actually deals with the necessary changes to make the messages flow and be resolved.<br/>
+<br/>
+Each configured client now needs two collections of channels: one ("writer channels") is a map by user name of a channel to send a request to cosign; the other ("reader channels") is a slice of channels that it is going to read from until they have all been closed.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;ConfigClient&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;client.ClientRepository<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;submitter&nbsp;*client.Submitter<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;user&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;count&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;int<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;cosigners&nbsp;map[string]chan&lt;-&nbsp;PleaseSign<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;signFor&nbsp;&nbsp;&nbsp;[]&lt;-chan&nbsp;PleaseSign<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;done&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chan&nbsp;struct{}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_COSIGN_CHANNELS:internal/harness/api.go
+</p>Go allows you to be specific about what you intend to do with a channel (either just reading or just writing).  In this case I have been explicit that the <tt>cosigners</tt> map should be channels that can be written but not read; the <tt>signFor</tt> slice is channels that can be read but not written.<br/>
+<br/>
+The <tt>PleaseSign</tt> struct is pretty much a placeholder at the moment; in phase 2 we will refactor <tt>makeMessage</tt> to create a <tt>PleaseSign</tt> object that we can distribute to all the signatories; they will use it to create a <tt>Transaction</tt> to submit.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;PleaseSign&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_COSIGN_CHANNELS:internal/harness/api.go
+</p>Most of the work happens in <tt>Begin</tt>.  First we create a <tt>WaitGroup</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(cli&nbsp;*ConfigClient)&nbsp;Begin()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;We&nbsp;need&nbsp;to&nbsp;coordinate&nbsp;activity&nbsp;across&nbsp;all&nbsp;the&nbsp;cosigner&nbsp;threads,&nbsp;so&nbsp;create&nbsp;a&nbsp;waitgroup<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;wg&nbsp;sync.WaitGroup<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_COSIGN_CHANNELS:internal/harness/api.go
+</p>A <tt>WaitGroup</tt> is a simple synchronization primitive.  We could use it instead of <tt>done</tt> to synchronize the fact that all our threads have finished.  This choice is more one of style and feel than anything else.  I have chosen to use <tt>WaitGroup</tt> here, because all of the usage is within this one function <tt>Begin</tt> and it's very easy to see what is going on.  A channel is a better fit (in my mind) when you are only considering one end of the problem.<br/>
+<br/>
+A <tt>WaitGroup</tt> works by having a counter which you increment each time you "Add" a responsibility to be waited for: generally, just before you start a goroutine.  When that signals "Done", the counter is decremented.  Meanwhile (or later) a goroutine somewhere is "Wait"ing on the <tt>WaitGroup</tt>, and when the counter reaches zero, it releases the goroutine.<br/>
+<br/>
+It is obviously very important to make sure that you arrange things so that the counter is never zero "temporarily".  Always call <tt>Add</tt> <i>before</i> you launch your goroutine, not inside it, and if you ever have a situation where you are about to call <tt>Done</tt>, make sure you make any <i>new</i> calls to <tt>Add</tt> before that.<br/>
+<br/>
+We now want to spin up a bunch of goroutines, one to listen to each of the channels through which we may be asked to sign transactions created by "other" users.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;c&nbsp;:=&nbsp;range&nbsp;cli.signFor&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;wg.Add(1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;func()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;wg.Done()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;ps&nbsp;:=&nbsp;range&nbsp;c&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;message&nbsp;to&nbsp;sign:&nbsp;%v\n",&nbsp;ps)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_COSIGN_CHANNELS:internal/harness/api.go
+</p>At is happens, we're not going to receive any messages down this channel right now, so the fact that we don't do anything other than log them is neither here nor there.<br/>
+<br/>
+If you have not seen <tt>defer</tt> before, this is a statement that says "however I leave this function, I want to call the indicated method <i>just before I do</i>".  Note that, somewhat counterintuitively, but completely correctly, if you call <tt>defer</tt> multiple times within a function, the calls form a stack, so that the last one you specify is the first one called.  This is an application of the old C++ rule that "destructors are called in the reverse order of the constructors".<br/>
+<br/>
+Finally, we enhance our existing goroutine:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;func()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Publish&nbsp;all&nbsp;of&nbsp;"our"&nbsp;messages<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i&nbsp;:=&nbsp;0;&nbsp;i&nbsp;&lt;&nbsp;cli.count;&nbsp;i++&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;err&nbsp;:=&nbsp;makeMessage(cli)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;cli.submitter.Submit(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Tell&nbsp;all&nbsp;of&nbsp;the&nbsp;remote&nbsp;cosigners&nbsp;that&nbsp;we&nbsp;have&nbsp;finished&nbsp;by&nbsp;closing&nbsp;the&nbsp;channels<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;c&nbsp;:=&nbsp;range&nbsp;cli.cosigners&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;close(c)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Make&nbsp;sure&nbsp;all&nbsp;of&nbsp;our&nbsp;cosigners&nbsp;have&nbsp;finished<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;wg.Wait()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Now&nbsp;we&nbsp;can&nbsp;report&nbsp;that&nbsp;we&nbsp;are&nbsp;fully&nbsp;done<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cli.done&nbsp;&lt;-&nbsp;struct{}{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}()<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_COSIGN_CHANNELS:internal/harness/api.go
+</p>The first loop here is unchanged; it publishes all the messages we "want" to generate.  After that, it goes through all of the channels we created to send messages to other signers and closes them.  This indicates that we are done and enables those goroutines to terminate and thus wind up their work.  As they do so, they notify the <tt>WaitGroup</tt>.  Then we have to wait for all of the co-signing goroutines we started at the top of <tt>Begin</tt> to be closed by their peers before we can proceed: the <tt>wg.Wait()</tt> takes care of that.<br/>
+<br/>
+Then, finally, as before, we can indicate to the wider world that we are done.<br/>
+<br/>
+Sadly, however, we are not done with the exposition of this piece of code.  All of those channels have to come from somewhere.  The heavy lifting is done in <tt>PrepareClients</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Create&nbsp;all&nbsp;the&nbsp;clients&nbsp;that&nbsp;will&nbsp;publish,&nbsp;and&nbsp;make&nbsp;sure&nbsp;that&nbsp;they&nbsp;also&nbsp;have&nbsp;all&nbsp;the&nbsp;corresponding&nbsp;listeners<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make([]Client,&nbsp;0)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;node,&nbsp;clis&nbsp;:=&nbsp;range&nbsp;m&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Figure&nbsp;out&nbsp;all&nbsp;the&nbsp;users&nbsp;on&nbsp;this&nbsp;node,&nbsp;and&nbsp;thus&nbsp;the&nbsp;cross-product&nbsp;of&nbsp;co-signing&nbsp;channels&nbsp;we&nbsp;need<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allUsers&nbsp;:=&nbsp;usersOnNode(clis)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;chans&nbsp;:=&nbsp;crossChannels(allUsers)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Now&nbsp;create&nbsp;the&nbsp;submitters&nbsp;and&nbsp;thus&nbsp;the&nbsp;clients&nbsp;and&nbsp;build&nbsp;a&nbsp;list<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;cli&nbsp;:=&nbsp;range&nbsp;clis&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;s,&nbsp;err&nbsp;:=&nbsp;repo.SubmitterFor(node,&nbsp;cli.client);&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;client&nbsp;:=&nbsp;ConfigClient{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;repo:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&amp;repo,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;submitter:&nbsp;s,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;user:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cli.client,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;count:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cli.count,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;signFor:&nbsp;&nbsp;&nbsp;chanReceivers(chans,&nbsp;cli.client),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cosigners:&nbsp;chanSenders(chans,&nbsp;cli.client),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;done:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;make(chan&nbsp;struct{}),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;append(ret,&nbsp;&amp;client)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_COSIGN_CHANNELS:internal/harness/api.go
+</p>First, we have to figure out who all the users are who are connected to the node we are currently considering.  We don't want to involve users who are not on the same node, since they will not be able to submit their versions of the transaction.  Then we build a two-dimensional cross-product of all these users, ignoring the identity case, since a user will not need to send a message to themselves.<br/>
+<br/>
+The functions <tt>chanReceivers</tt> and <tt>chanSenders</tt> are then used to extract all the "rows" and "columns" of this cross-product respectively for the current user.<br/>
+<br/>
+And I'm not going to describe all the supporting functions, just show them.  They are just vanilla data structure operations.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+//&nbsp;Find&nbsp;all&nbsp;the&nbsp;users&nbsp;in&nbsp;a&nbsp;list&nbsp;of&nbsp;clients&nbsp;associated&nbsp;with&nbsp;a&nbsp;given&nbsp;node<br/>
+<b>func</b>&nbsp;usersOnNode(clis&nbsp;[]CliConfig)&nbsp;[]string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make([]string,&nbsp;0)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;c&nbsp;:=&nbsp;range&nbsp;clis&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;slices.Index(ret,&nbsp;c.client)&nbsp;==&nbsp;-1&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;append(ret,&nbsp;c.client)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+<br/>
+//&nbsp;Create&nbsp;a&nbsp;cross-product&nbsp;of&nbsp;all&nbsp;the&nbsp;channels&nbsp;that&nbsp;request&nbsp;counterparties&nbsp;to&nbsp;sign<br/>
+<b>func</b>&nbsp;crossChannels(allUsers&nbsp;[]string)&nbsp;map[string]map[string]chan&nbsp;PleaseSign&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make(map[string]map[string]chan&nbsp;PleaseSign)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;from&nbsp;:=&nbsp;range&nbsp;allUsers&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;to&nbsp;:=&nbsp;range&nbsp;allUsers&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;from&nbsp;==&nbsp;to&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;m1,&nbsp;e1&nbsp;:=&nbsp;ret[from]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!e1&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;m1&nbsp;=&nbsp;make(map[string]chan&nbsp;PleaseSign)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret[from]&nbsp;=&nbsp;m1<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;m1[to]&nbsp;=&nbsp;make(chan&nbsp;PleaseSign)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+<br/>
+//&nbsp;Extract&nbsp;all&nbsp;the&nbsp;"from"&nbsp;entries&nbsp;<b>for</b>&nbsp;a&nbsp;given&nbsp;user&nbsp;as&nbsp;a&nbsp;map&nbsp;of&nbsp;user&nbsp;id&nbsp;-&gt;&nbsp;sending&nbsp;channel<br/>
+<b>func</b>&nbsp;chanSenders(chans&nbsp;map[string]map[string]chan&nbsp;PleaseSign,&nbsp;user&nbsp;string)&nbsp;map[string]chan&lt;-&nbsp;PleaseSign&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make(map[string]chan&lt;-&nbsp;PleaseSign,&nbsp;0)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;u,&nbsp;c&nbsp;:=&nbsp;range&nbsp;chans[user]&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret[u]&nbsp;=&nbsp;c<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+<br/>
+//&nbsp;Extract&nbsp;all&nbsp;the&nbsp;"to"&nbsp;entries&nbsp;<b>for</b>&nbsp;a&nbsp;given&nbsp;user&nbsp;as&nbsp;receiving&nbsp;channels<br/>
+<b>func</b>&nbsp;chanReceivers(chans&nbsp;map[string]map[string]chan&nbsp;PleaseSign,&nbsp;user&nbsp;string)&nbsp;[]&lt;-chan&nbsp;PleaseSign&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make([]&lt;-chan&nbsp;PleaseSign,&nbsp;0)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;m&nbsp;:=&nbsp;range&nbsp;chans&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;u,&nbsp;c&nbsp;:=&nbsp;range&nbsp;m&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;u&nbsp;==&nbsp;user&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;append(ret,&nbsp;c)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_COSIGN_CHANNELS:internal/harness/api.go
+</p>So with all the channels in place, that's phase one complete, and the harness successfully runs and terminates.  But we still aren't resolving any transactions for the simple reason that we aren't distributing the messages and getting them cosigned.<br/>
+<br/>
+This is almost all a messy refactoring.  So messy I'm not even going to show the supporting changes to the client repository.  Again, it's all there in the  <a href='https://github.com/gmmapowell/ChainLedger/compare/HARNESS_COSIGN_CHANNELS...HARNESS_COSIGN_MESSAGES'>git repository</a> if you want to take a look.<br/>
+<br/>
+First and foremost, we need to complete the <tt>PleaseSign</tt> struct:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;PleaseSign&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;content&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hash&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;types.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;originator&nbsp;url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cosigners&nbsp;&nbsp;[]url.URL<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_COSIGN_MESSAGES:internal/harness/api.go
+</p>It's important to remember that the idea here is that this is all the information you need to build and submit a transaction; we don't want to be sending the transactions themselves around in case they end up sharing signatures or something.  So <tt>content</tt> is going to be the content URL, but is currently a string; <tt>hash</tt> is the alleged hash; <tt>originator</tt> is the URL of the user who created the message; and <tt>cosigners</tt> is the array of counterparties who were dragged into it and are now expected to be sent it for signing.<br/>
+<br/>
+Within <tt>Begin</tt>, we created goroutines to sign these messages.  As the messages arrive, we now want to turn them into actual transactions and submit them.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;c&nbsp;:=&nbsp;range&nbsp;cli.signFor&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;wg.Add(1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;func()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;wg.Done()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;ps&nbsp;:=&nbsp;range&nbsp;c&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;err&nbsp;:=&nbsp;makeTransaction(ps,&nbsp;cli.user)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;cli.submitter.Submit(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_COSIGN_MESSAGES:internal/harness/api.go
+</p>The call to <tt>makeTransaction</tt> takes a <tt>PleaseSign</tt> and the current user.  It creates a transaction from the <tt>PleaseSign</tt> object listing as signatories the originator and all the cosigners <i>except</i> the named user.<br/>
+<br/>
+In the code to publish "our own" messages, we now have two steps.  The first step is to call <tt>makeMessage</tt> as before, but this now returns a <tt>PleaseSign</tt>:<br/>
+<br/>
+We then pass this to <tt>makeTransaction</tt> passing in the submitting user (who, in this case will always be the originator) and then we submit that transaction.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Publish&nbsp;all&nbsp;of&nbsp;"our"&nbsp;messages<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i&nbsp;:=&nbsp;0;&nbsp;i&nbsp;&lt;&nbsp;cli.count;&nbsp;i++&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ps,&nbsp;err&nbsp;:=&nbsp;makeMessage(cli)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;err&nbsp;:=&nbsp;makeTransaction(ps,&nbsp;cli.user)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;cli.submitter.Submit(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;u&nbsp;:=&nbsp;range&nbsp;ps.cosigners&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cli.cosigners[u.String()]&nbsp;&lt;-&nbsp;ps<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_COSIGN_MESSAGES:internal/harness/api.go
+</p>After we have submitted the transaction ourselves, we send a copy of the <tt>PleaseSign</tt> object off to each channel associated with each of the cosigners.<br/>
+<br/>
+And finally, I am going to present <tt>makeMessage</tt> and <tt>makeTransaction</tt> without comment.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+//&nbsp;Create&nbsp;a&nbsp;random&nbsp;message&nbsp;and&nbsp;<b>return</b>&nbsp;it&nbsp;as&nbsp;a&nbsp;PleaseSign<br/>
+<b>func</b>&nbsp;makeMessage(cli&nbsp;*ConfigClient)&nbsp;(PleaseSign,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;content&nbsp;:=&nbsp;"http://tx.info/"&nbsp;+&nbsp;randomPath()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;sha512.New()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(randomBytes(16))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;h&nbsp;:=&nbsp;hasher.Sum(nil)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;PleaseSign{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;content:&nbsp;&nbsp;&nbsp;&nbsp;content,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hash:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;h,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;originator:&nbsp;cli.repo.URLFor(cli.user),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cosigners:&nbsp;&nbsp;cli.repo.OtherThan(cli.user),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},&nbsp;nil<br/>
+}<br/>
+<br/>
+//&nbsp;Create&nbsp;a&nbsp;transaction&nbsp;from&nbsp;a&nbsp;PleaseSign&nbsp;request<br/>
+<b>func</b>&nbsp;makeTransaction(ps&nbsp;PleaseSign,&nbsp;submitter&nbsp;string)&nbsp;(*api.Transaction,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;err&nbsp;:=&nbsp;api.NewTransaction(ps.content,&nbsp;ps.hash)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;s&nbsp;:=&nbsp;range&nbsp;ps.cosigners&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;s.String()&nbsp;==&nbsp;submitter&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;tx.Signer(&amp;s)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ps.originator.String()&nbsp;!=&nbsp;submitter&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;tx.Signer(&amp;ps.originator)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;tx,&nbsp;nil<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_COSIGN_MESSAGES:internal/harness/api.go
+</p>Whether you consider we have now achieved testing at scale is up to you: everything is definitional.  But we certainly have all the mechanisms in place to exercise the code at scale.<br/>
+<h2>What does Performance Mean, Anyway?
+</h2>
+Performance is always an interesting question.  The most interesting thing is "what should you count, and what shouldn't you?"  Is it fair to report performance numbers that don't include creating clients?  What about interacting with local databases?  Should we turn tracing off?  On client or node or both?  What about the costs of running on one machine vs many?<br/>
+<br/>
+The only real answer is that you should believe a number that has a description that feels close to what you are going to do in the real world.  And in that case, only the node performance is really a concern, and the latency between clients and nodes is neither here nor there since it is only "seen" by the clients.  Our node to node communication will be designed to be "latency agnostic", as you will see.<br/>
+<br/>
+As I have run this code over and over while writing/testing/enhancing/debugging it, I have seen a range of values for "the same test case" from about 13ms to 89ms.  None of these meet the threshold of 1000tx/s that I'm looking for, but at the same time I haven't done anything yet to try and parallelize, optimize or hack performance.<br/>
+<h2>Configuring from a File
+</h2>
+And finally for this episode, let's move the (limited) configuration we have out into a json file so that we can have multiple configurations that we can talk about and test as we move forward.<br/>
+<br/>
+What I want to do is to be able to put a <tt>HarnessConfiguration</tt> in a JSON file, and supply the name of that on the command line.  The same harness can then be run with multiple JSON files.  So the first thing I want to do is to create a JSON file corresponding to the current built-in configuration:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"nodes":&nbsp;[":5001",&nbsp;":5002"],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"clients":&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"http://localhost:5001":&nbsp;[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{&nbsp;"user":&nbsp;"https://user1.com/",&nbsp;"count":&nbsp;10&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{&nbsp;"user":&nbsp;"https://user2.com/",&nbsp;"count":&nbsp;2&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"http://localhost:5002":&nbsp;[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{&nbsp;"user":&nbsp;"https://user1.com/",&nbsp;"count":&nbsp;5&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{&nbsp;"user":&nbsp;"https://user2.com/",&nbsp;"count":&nbsp;6&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_JSON_CONFIG:config/harness/node_2.json
+</p>Referring to the  <a href='https://github.com/golang-standards/project-layout/tree/master/configs'>standard go project layout</a>, it seems that the most reasonable place to put this is in a directory called <tt>configs</tt>, under which I created a directory <tt>harness</tt> to make it clear what the configurations were for.  This is called <tt>node_2.json</tt>.<br/>
+<br/>
+That file then needs to be read by the harness, so we add a command line argument to obtain the name of the file.  In Go, command line arguments are obtained from a "global" array, <tt>os.Args</tt>, but otherwise work in the "normal" way: <tt>os.Args[0]</tt> is the name of the program, <tt>len(os.Args)</tt> is one more than the number of arguments, and <tt>os.Args[1]</tt> is the first argument.  So we check that there is one argument (i.e. <tt>len(os.Args)</tt> is 2) and then pass <tt>os.Args[1]</tt> to the <tt>ReadConfig</tt> method:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"time"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/harness"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(os.Args)&nbsp;!=&nbsp;2&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("Usage:&nbsp;harness&nbsp;&lt;json&gt;\n")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("starting&nbsp;harness")<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config&nbsp;:=&nbsp;harness.ReadConfig(os.Args[1])<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_JSON_CONFIG:cmd/harness/main.go
+</p>We also need to pass in an argument from the <tt>launch.json</tt> file in VSCode, using the <tt>args</tt> property of the launch configuration.  Because this has a "working directory" next to the binary (in the <tt>cmd/harness</tt> directory), we need to put "../../" on the front of the actual path.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"name": "chainledger",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"type": "go",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"request": "launch",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"program": "cmd/chainledger"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"name": "ledgerclient",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"type": "go",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"request": "launch",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"program": "cmd/ledgerclient"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"name": "harness",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"type": "go",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"request": "launch",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"program": "cmd/harness",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"args": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"../../config/harness/node_2.json"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}]<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_JSON_CONFIG:.vscode/launch.json
+</p>In <tt>harness/api.go</tt>, we take this file name, read it, and unmarshal the JSON into our <tt>struct</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;ReadConfig(file&nbsp;string)&nbsp;Config&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fd,&nbsp;err&nbsp;:=&nbsp;os.Open(file)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;fd.Close()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bytes,&nbsp;_&nbsp;:=&nbsp;io.ReadAll(fd)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ret&nbsp;HarnessConfig<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;json.Unmarshal(bytes,&nbsp;&amp;ret)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_JSON_CONFIG:internal/harness/api.go
+</p><tt>os.Open</tt> is responsible for opening a file and returning a file descriptor of some sort.  After checking it works, we add a deferred call to <tt>Close</tt> to make sure the file is closed whatever happens when we leave the function.  Then we use <tt>io.ReadAll</tt> to read the entire contents of the file into a byte array.<br/>
+<br/>
+To unpack the JSON we declare the object we want to obtain and then call <tt>json.Unmarshal</tt>, passing it a pointer to the object since the function needs to update the object passed in.  It turns out that this only works with public fields, so I had to rename various fields to be public.<br/>
+<h2>Conclusion
+</h2>
+This has been quite a bit more of a digression that I had been expecting, and it's probably the case that we now have more code in our test harness that we do in our "production" code.  Still, that's not necessarily a bad thing, and we're in good shape for when we want to start testing.<br/>
+<br/>
+You may have noticed that I did not couple the lists of nodes and clients in the JSON file and might wonder why.  Is this not duplication that could be eliminated?  Maybe, maybe not.  The list of nodes are the nodes you want the test to <i>start</i>, while the clients map lists the nodes you want the clients to <i>connect to</i>, so there is a case for them being separate.  In the wider world, keeping these separate allows us to configure the harness to connect to pre-configured nodes, such as those running in an AWS environment.  On the other hand, it feels redundant.  I may review this as new use cases come up.<br/>
+<br/>
+Finally, our 350 lines of harness code feel sprawling and tangled.  I don't think it should be this way, so off-camera I am now going to try and refactor harness into multiple files reflecting its structure.  This will be checked in as <tt>HARNESS_REFACTORED</tt>.<br/>

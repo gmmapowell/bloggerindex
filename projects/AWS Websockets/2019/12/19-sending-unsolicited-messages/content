@@ -1,0 +1,153 @@
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/using-api-gateway-with-java.html"><i>Go to the Table of Contents for the Java API Gateway</i></a><br />
+<br />
+Finally we are in a position to send messages to a group of connected clients.<br />
+<br />
+As I have previously commented, the "normal" thing to do from here is to have the handler send out the incoming message to all the connected clients.&nbsp; That is certainly possible, and is left as an exercise for the reader.<br />
+<br />
+But that is not the way I usually work.&nbsp; In general, I have clients connect, express an interest in something happening in the system and then receive updates whenever that happens, completely disconnected from incoming messages from other clients.<br />
+<br />
+To most easily simulate that behavior in this example, I've opted to use a timer.<br />
+<br />
+This is on the tag <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">API_GATEWAY_UNSOLICITED</span>.<br />
+<h3>
+Timers</h3>
+<div>
+A timer in AWS is allegedly a "Cloudwatch Event" but its actual provenance seems more murky than that.&nbsp; However, there is a CloudFormation type called <a href="https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-resource-events-rule.html"><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">AWS::Events::Rule</span></a>, documented under <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">EventBridge</span> which can be used to create a timer which can then be connected to a Lambda.<br />
+<br />
+This is what we are going to do first.&nbsp; We are going to create a new lambda, a timer and connect the two together using a "Lambda Permission" (basically an invocation rule, much like the one that enables API Gateway to call our existing lambda).<br />
+<br />
+Why a new Lambda?&nbsp; Well, that's a good question and it comes back to the basic software engineering question of when do you think you are duplicating something and when do you think something is significantly different.<br />
+<br />
+We could expand upon our technique from the last post and check the context to see the structure of the event and handle it appropriately.&nbsp; That may, in certain contexts, be the right choice.&nbsp; But in spite of overlap and connections - both lambdas will use websockets and Couchbase and reference the same list of subscribers in Couchbase, this <i>feels</i>&nbsp;different to me and so I am going to put it in a separate lambda.&nbsp; If forced to justify my decision, I would look at the amount of <i>actual user code</i>&nbsp;(as opposed to infrastructure code or libraries) that they shared.&nbsp; If they shared a great deal, I would humbly reverse my decision and merge the two into a single lambda.<br />
+<br />
+This also requires changes to our create, update and package scripts to correctly package and deploy the new lambda.<br />
+<br />
+Note that this lambda is going to fire every minute until you tear it down; that is 1440 times a day, or around 45,000 times a month.&nbsp; This is a waste, but well below the "free" limit of 1,000,000 lambda invocations a month.<br />
+<h3>
+Handling a Timer</h3>
+</div>
+<div>
+In addition to creating a new lambda, we identified a new entry point in our configuration: <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">blog.ignorance.timer.OnTimer</span>.&nbsp; This is, in fact, the main motivation for the new lambda declaration: for our purposes I would be happy enough to share the code - and indeed exactly the same contents are put into both lambdas for now.</div>
+<div>
+<br /></div>
+<div>
+<span style="font-family: Courier New, Courier, monospace; font-size: x-small;">OnTimer</span>, like its cousin <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">TDAHandler</span>, is basically there to provide a buffer between AWS and AWS-independent code.&nbsp; As with <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">TDAHandler</span>, it delegates the creation of internal state to a private <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">TDACentralConfiguration</span> object.&nbsp; Note that the semantics of static creation in Java gives rise to a prospect of there being two such objects created; the simplest fix is to make sure that only one of these two packages is placed in any given lambda; alternatives include sharing or abstracting the central configuration singleton.&nbsp; All such approaches are left as an exercise for the reader.</div>
+<div>
+<br /></div>
+<div>
+<span style="font-family: Courier New, Courier, monospace; font-size: x-small;">OnTimer</span>&nbsp;needs to instantiate a handler class; again, there are many ways in which this can be done - I feel the most correct way would be to extract something from the incoming event, but for now I have just hardcoded the <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">TimerHandler</span> class being used in this example.</div>
+<div>
+<br /></div>
+<div>
+The handler code thus looks like this:</div>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public TimerResponse handleRequest(TimerEvent ev, Context cx) {
+  cx.getLogger().log(new Date() + ": timer invoked by " + cx.getAwsRequestId());
+  TimerRequest userHandler = new TimerHandler();
+  if (userHandler instanceof DesiresLogger) {
+    ServerLogger logger = new AWSLambdaLogger(cx.getLogger());
+    ((DesiresLogger)userHandler).provideLogger(logger);
+  }
+  if (userHandler instanceof WithCouchbase) {
+    central.applyCouchbase((WithCouchbase) userHandler);
+  }
+  userHandler.onTimer();
+  return new TimerResponse();
+}
+</code></pre>
+<div>
+We can now do most of the work of sending an unsolicited message - everything except sending it, that is.&nbsp; &nbsp;We create the hardcoded <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">TimerHandler</span>, letting it implement the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">TimerRequest</span> interface and the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">WithCouchbase</span> interface.&nbsp; It can then read the members object, create a message to send and iterate over the members.<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public void onTimer() {
+  try {
+    JsonDocument doc = this.bucket.get("groups/everybody");
+    if (doc == null || doc.content() == null || !doc.content().containsKey("members"))
+      return;
+    JsonArray ja = doc.content().getArray("members");
+    String msg = "Time is now " + new Date().toString();
+    for (int i=0;i&lt;ja.size();i++) {
+       // need to send the message
+    }
+  } catch (Throwable t) {
+    logger.log("couchbase error", t);
+  }
+}
+</code></pre>
+So how do we send the message?&nbsp; Well, that involves the same logic we provided in the implementation of <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">WSResponder</span>, just with a different value for <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">connectionId</span> - the id of the connection we want to send it to.<br />
+<br />
+As it happens, that's just the thing we have in our hand - the element of the array is an abstract representation of the connection; in our case an AWS <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">connectionId</span>.<br />
+<br />
+What we need though is an abstraction that isolates the hard work from the application logic.&nbsp; Let's call it <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">WSConnections</span>.<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public interface WSConnections {
+  boolean sendTo(String connection, String data);
+}
+</code></pre>
+Pretty simple really.  It has one method that takes the connectionId and the data to send.  It returns a <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">boolean</span> which indicates if the connection was valid (true if valid, false otherwise).<br />
+<br />
+Of course, it's not quite enough to have this interface - we need an instance of it provided to our handler.  Following our pattern of injection, we declare our handler to implement the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">ProvideWSConnections</span> interface which receives a concrete instance of this interface for our use:<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public interface ProvideWSConnections {
+  void wsConnections(WSConnections connections);
+}
+</code></pre>
+We can then implement this in our handler class:<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public void wsConnections(WSConnections connections) {
+  this.connections = connections;
+}
+</code></pre>
+And then use it in our handler.  Again, life becomes a little bit tricky because of the potential for failure and Couchbase not directly supporting a "remove" operation, so most of this code goes into handling that bookkeeping:
+<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">JsonArray copyTo = JsonArray.ja();
+for (int i=0;i&lt;ja.size();i++) {
+  if (connections.sendTo(ja.getString(i), msg))
+    copyTo.add(ja.getString(i));
+}
+doc.content().put("members", copyTo);
+bucket.replace(doc);
+</code></pre>
+Strictly speaking, replacing the document is only necessary if we have made any changes.  This is probably a change worth making in the real world if only because it would avoid contention on the document - especially likely if multiple writers notice around the same time that the list of members has changed.
+<br />
+<h3>
+AWS Implementation of Sender</h3>
+Finally, we are ready to present the AWS implementation of <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">WSConnections</span> in <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">TDACentralConfiguration</span>.&nbsp; Because this is basically the same code as the responder, we will start by refactoring that to extract a <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">sendMessageTo</span> method.<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">private boolean sendMessageTo(ServerLogger logger, String endpoint,
+                              String connId, String text, String hint) {
+  try {
+    AmazonApiGatewayManagementApi wsapi =
+      AmazonApiGatewayManagementApiClientBuilder
+       .standard()
+       .withEndpointConfiguration(
+          new EndpointConfiguration(endpoint, System.getenv("AWS_REGION"))
+       ).build();
+    PostToConnectionRequest msg = new PostToConnectionRequest();
+    msg.setConnectionId(connId);
+    msg.setData(ByteBuffer.wrap(text.getBytes()));
+    wsapi.postToConnection(msg);
+    return true;
+  } catch (GoneException ex) {
+    return false;
+  } catch (Throwable t) {
+    logger.log(hint, t);
+    return true;
+  }
+}
+</code></pre>
+and the WSResponder caller now looks like:
+<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public boolean send(String text) {
+  return
+    sendMessageTo(logger, domainName + "/" + stage, connId, text, "error responding");
+}
+</code></pre>
+We have all the information we need in the abstract <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">connectionName</span> string, formatted as <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">endpoint<b>:</b>connectionId</span>.  We can extract this and pass it to our extracted function as follows:
+<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public boolean sendTo(String connection, String data) {
+  String[] split = connection.split(":");
+  return 
+    sendMessageTo(logger, split[0], split[1], data, "error sending to " + connection);
+}
+</code></pre>
+This is presented as a nested class within a function that is called to inject the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">connections</span> object through <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">ProvideWSConnections</span>.<br />
+<h3>
+Conclusion</h3>
+And that is that.&nbsp; When clients connect, they are automatically bombarded - around once a minute - with a message reminding them of the time.&nbsp; When they disconnect (or are found to have been disconnected), the code cleans up its memory of the connection.&nbsp; While they remain connected, they receive the timer events as they crop up.<br />
+<br />
+<a href="http://foo.com/"><i>Back to the Table of Contents&nbsp;</i></a><br />
+<br /></div>

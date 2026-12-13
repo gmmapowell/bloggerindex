@@ -1,0 +1,33 @@
+What we really need to be able to do is to visualize the intersect plane, that is, the curve that results by finding all the points on these cones that have the value <i>z</i>&nbsp;= 0.&nbsp; I've tried and failed a couple of approaches: I was unable to have two WebGL applications showing in different canvases; and, while you weren't looking, I tried adding a plane to the model but the results weren't adequate.<br />
+<br />
+So what we are going to do now is to add another event handler - for click this time - and this will switch between the "3D cone" and "2D conic section" modes.&nbsp; All the rest of the functionality will work in both modes; you are just somewhat "in the dark" about what you are doing when you are in "intersect" mode.<br />
+<h2>
+Showing the Intersect</h2>
+<div>
+The basic approach we are going to use for this is to instruct the camera to only show a small amount of the full 3D space; everything else is hidden.&nbsp; The camera has the feature to ignore everything that is too close or two far away, thus allowing the appearance of X-ray vision.&nbsp; But by limiting our view to just around the <i>z </i>= 0 plane, we are able to see the intersection of the curve and the plane.&nbsp; This is exactly what we were originally going to do in the right hand canvas; it's just that we are now doing it "modally" rather than in parallel; time-slicing rather than window-slicing if you like.</div>
+<div>
+<br /></div>
+<div>
+Because we have defined the camera to be at <i>z</i>&nbsp;= 99, we would like to define the view to be exactly 99.&nbsp; However, when we do that, nothing shows up.&nbsp; Instead, we have to define it to be "a little bit" either side of that exact amount.&nbsp; The consequence of this is that the lines are not perfect lines but "a little bit fat" but this is just a demonstration, so I'm not that bothered.</div>
+<div>
+<br /></div>
+<div>
+We start by introducing a variable to remind us of which mode we are in:</div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+var showIntersect = false;<br />
+</span>
+</blockquote>
+Then we add an event handler to change between the modes:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+onClick: function(e) {<br />&nbsp; showIntersect = !showIntersect;<br />&nbsp; if (showIntersect) {<br />&nbsp; &nbsp; this.camera.near = 98.75;<br />&nbsp; &nbsp; this.camera.far = 99.25;<br />&nbsp; } else {<br />&nbsp; &nbsp; this.camera.near = 10;<br />&nbsp; &nbsp; this.camera.far = 200;<br />&nbsp; }<br />&nbsp; this.camera.update();<br />
+}<br />
+</span>
+</blockquote>
+This first handles the event by inverting the value of showIntersect.&nbsp; Then, if the value is now true, it limits the camera range to a very small window around the <i>z</i>&nbsp;axis (from <i>z</i>&nbsp;= -0.25 to <i>z</i>&nbsp;= 0.25), causing something approximating the intersection plane to be shown.&nbsp; If the value is now false, it goes back to the approximate defaults of showing a wide range.<br />
+<br />
+As with everything else, it is not sufficient to update these variables; it is necessary to call <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">update()</span> (on the <i>camera</i> this time), and then the next redraw event will change the image on the screen.<br />
+<h2>
+Summary</h2>
+Although my previous attempts had met with failure, this approach to showing the intersect plane, while not perfect, was remarkably easy to implement.&nbsp; The code can be checked out at <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">SHOW_CONES_INTERSECT_PLANE</span>.

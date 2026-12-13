@@ -1,0 +1,466 @@
+Let's start on the Go end, partly because we haven't done anything there yet and partly because it will be easier to develop the Android app if the terminal is just sitting there waiting for a tap.<br/>
+<br/>
+I think we have enough to get started, so let's just do that.  First off, we can create a project with a <tt>cmd</tt> directory for the <tt>receipt_term</tt> application; copying in the <tt>launch.json</tt> we already have and adding the PCSC project as a dependency.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ mkdir receipt_term_go<br/>
+$ cd receipt_term_go<br/>
+$ go mod init github.com/gmmapowell/ignorance/receipt_term<br/>
+go: creating new go.mod: module github.com/gmmapowell/ignorance/receipt_term<br/>
+$ mkdir cmd<br/>
+$ mkdir receipt_term<br/>
+$ mkdir .vscode<br/>
+$ cp ~/acs1552u/gopcsc/.vscode/launch.json .vscode/<br/>
+$ go get github.com/deeper-x/gopcsc<br/>
+go: downloading github.com/deeper-x/gopcsc v1.9.9<br/>
+go: added github.com/deeper-x/gopcsc v1.9.9<br/>
+</span>
+</blockquote>
+We can then fill in the minimal amount of code to make sure that we can connect to a card (basically copying extracts from our existing <tt>show-atr</tt> and <tt>apdu</tt> commands:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/deeper-x/gopcsc/smartcard"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Create&nbsp;a&nbsp;context<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ctx,&nbsp;err&nbsp;:=&nbsp;smartcard.EstablishContext()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;ctx.Release()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;doCardInteraction(ctx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;doCardInteraction(ctx&nbsp;*smartcard.Context)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;reader,&nbsp;err&nbsp;:=&nbsp;ctx.WaitForCardPresent()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;card,&nbsp;err&nbsp;:=&nbsp;reader.Connect()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("connected&nbsp;to&nbsp;smart&nbsp;card\n")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tryToSendReceipt(card)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;card.Disconnect()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;reader.WaitUntilCardRemoved()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("disconnected&nbsp;from&nbsp;smart&nbsp;card\n")<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;tryToSendReceipt(card&nbsp;*smartcard.Card)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("placeholder&nbsp;to&nbsp;send&nbsp;receipt&nbsp;to&nbsp;card&nbsp;%v\n",&nbsp;card)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GO_TERMINAL_RECEIPT_MINIMAL:receipt_term_go/cmd/receipt_term/main.go
+</p>And the launch configuration is fairly simple:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// Use IntelliSense to learn about possible attributes.<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// Hover to view descriptions of existing attributes.<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"version": "0.2.0",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"configurations": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"name": "receipt_term",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"type": "go",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"request": "launch",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"program": "cmd/receipt_term",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"args": []<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GO_TERMINAL_RECEIPT_MINIMAL:receipt_term_go/.vscode/launch.json
+</p>And, not surprisingly, it all works when we tap the phone or a room key:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/01/15 22:42:05 connected to smart card<br/>
+2025/01/15 22:42:05 placeholder to send receipt to card &amp;{0xc0001944f0 181793975 2 [59 128 128 1 1]}<br/>
+2025/01/15 22:42:05 disconnected from smart card<br/>
+</span>
+</blockquote>
+<h2>Selecting the Receipt Application
+</h2>
+The first step is to select the receipt application on the "card" (or phone, as you will).  Obviously, we need to consider error cases because no cards, and very few phones, will actually have this application loaded.  Now, we can limit the number of error cases by having a UX on the terminal that says "How would you like your receipt?" where the options include "TapReceipt, Inc." or some such.  But for now, we are just going to either proceed or silently (ish) fail.<br/>
+<br/>
+Borrowing code from the APDU program, we can write this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;tryToSendReceipt(card&nbsp;*smartcard.Card)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("selecting&nbsp;receipt&nbsp;app&nbsp;on&nbsp;card\n")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;select&nbsp;command<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;apdu&nbsp;:=&nbsp;[]byte{0x00,&nbsp;0xA4,&nbsp;0x04,&nbsp;0x00}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;AID<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;apdu&nbsp;=&nbsp;append(apdu,&nbsp;0x10,&nbsp;0xF1,&nbsp;0x67,&nbsp;0x6d,&nbsp;0x6d,&nbsp;0x61,&nbsp;0x70,&nbsp;0x6f,&nbsp;0x77,&nbsp;0x65,&nbsp;0x6c,&nbsp;0x6c,&nbsp;0x2d,&nbsp;0x61,&nbsp;0x70,&nbsp;0x70,&nbsp;0x31)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Le&nbsp;-&nbsp;expected&nbsp;response&nbsp;length<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;apdu&nbsp;=&nbsp;append(apdu,&nbsp;0x00)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cmd&nbsp;:=&nbsp;smartcard.CommandAPDU(apdu)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!cmd.IsValid()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(fmt.Sprintf("invalid&nbsp;apdu&nbsp;from&nbsp;%v",&nbsp;apdu))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("issuing&nbsp;cmd&nbsp;%s\n",&nbsp;cmd)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;res,&nbsp;err&nbsp;:=&nbsp;card.TransmitAPDU(cmd)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("&lt;&lt;&nbsp;%s\n",&nbsp;res)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;res&nbsp;==&nbsp;nil&nbsp;||&nbsp;len(res)&nbsp;!=&nbsp;2&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("result&nbsp;was&nbsp;not&nbsp;2&nbsp;bytes")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;res[0]&nbsp;!=&nbsp;0x90&nbsp;||&nbsp;res[1]&nbsp;!=&nbsp;0x00&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("response&nbsp;was&nbsp;not&nbsp;0x90&nbsp;0x00")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("still&nbsp;need&nbsp;to&nbsp;transmit&nbsp;receipt")<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GO_TERMINAL_RECEIPT_SELECT:receipt_term_go/cmd/receipt_term/main.go
+</p>This simply just builds up the same APDU string we used before and then passes it to the <tt>smartcard</tt> package for processing.  It doesn't handle errors well at the moment (it would not be good to have a PoS terminal that paniced this much!) but it does distinguish between the clear "success" case and the various "error" cases.  It's worth noting that if you don't have your phone turned on, the reader "beeps" but the application is not selected and an error code (our old friend <tt>6A 82</tt>) is returned.<br/>
+<h2>Writing the Receipt
+</h2>
+There's a design decision to be made here, and I have made it; I accept there are other ways to go about this, and you are free to explore them on your own time.<br/>
+<br/>
+Part of the basic APDU protocol is the ability to write "blocks" of data to the smart card.  This is probably obvious if you are familiar with the way the technology is physically implemented, but it makes sense to me that a card would have a fixed number of fixed-size blocks.  Each of these can be individually written using an APDU  <a href='https://docs.springcard.com/books/SpringCore/PCSC_Operation/APDU_Interpreter/Standard_instructions/UPDATE_BINARY'>Update Binary</a> command.  Basically, this just says "write this data to this block" and I assume that the assumption is that either you will write exactly the right number of bytes, or that the rest of the block will be blanked.  Anyway, none of that matters much to me.  What does matter is that we can specify two byte-sized integers that give a reference to a "page" and then can write up to 64K of data to that page.  My intention is to write each "line" of the receipt as a separate page.<br/>
+<br/>
+Because I can, I'm going to use the two keys somewhat independently: the first one is going to identify a "type" of line, and the second is going to be an "index" or "count".<br/>
+<br/>
+Specifically, I am going to use P1 as follows:<br/>
+<ul>
+  <li>0x11: this is a generic header line
+  <li>0x12: this is a preface line, such as MID or PID
+  <li>0x21: this is an individual item line
+  <li>0x22: this is a comment on an individual item line, such as a "weight" or a "discount code"
+  <li>0x31: this is a subtotal line
+  <li>0x32: this is an adjustment line (e.g. discounts)
+  <li>0x33: this is a tax indicator
+  <li>0x3f: this is the final total
+  <li>0x41: this indicates a payment
+  <li>0x51: generic footer lines
+</ul>
+And then I am going to use P2 to count through these lines, so that, for example, for the item lines:<br/>
+<ul>
+  <li>0x01 is the first item
+  <li>0x02 is the second item
+  <li>If the third line has P1 = 0x22, 0x01 indicates that this is the first comment on the previous 0x21 line
+  <li>And so on
+</ul>
+In general, I would expect every combination of P1 and P2 in the receipt to be unique EXCEPT for the 0x22 lines, where they may repeat because the P2 will reset to 0x01 for each new 0x01.<br/>
+<br/>
+I hope that's clear.<br/>
+<h3>Generating Receipts
+</h3>
+For fun, and because it will make for more interesting output and a wider range of experiences, I am going to generate each receipt from scratch.  This requires quite a bit of work, most of which has nothing to do with what we're here for.  So I'm just going to present the interfaces which have the end result and leave it to anyone interested in the details to dig in themselves.  All of this code is in <tt>internal/store</tt> and <tt>internal/receipt</tt>.  Suffice it to say that I have put more effort into this than it deserves in the context, but less effort than it would take to make it realistic.<br/>
+<br/>
+A <tt>Store</tt> is basically just an interface behind which most of the code is buried and represents the "real world" concept of a shop or store:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;store<br/>
+<br/>
+<b>import</b>&nbsp;"github.com/gmmapowell/ignorance/receipt_term/internal/receipt"<br/>
+<br/>
+<b>type</b>&nbsp;Store&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;MakePurchase()&nbsp;*receipt.Receipt<br/>
+}<br/>
+</span>
+</blockquote>
+The <tt>Receipt</tt> is an assemblage of structs:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;receipt<br/>
+<br/>
+<b>type</b>&nbsp;Receipt&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Headers&nbsp;&nbsp;&nbsp;[]string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Preface&nbsp;&nbsp;&nbsp;[]Preface<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;LineItems&nbsp;[]LineItem<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Totals&nbsp;&nbsp;&nbsp;&nbsp;[]TotalLine<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Payments&nbsp;&nbsp;[]PaymentLine<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Footers&nbsp;&nbsp;&nbsp;[]string<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;Preface&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Title&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Value&nbsp;string<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;LineItem&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Desc&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Price&nbsp;&nbsp;&nbsp;&nbsp;Money<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Comments&nbsp;[]LineItemComment<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;LineItemComment&nbsp;<b>interface</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;LineItemQuant&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Quant&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;UnitPrice&nbsp;Money<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;LineItemMultiBuy&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Explanation&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Discount&nbsp;&nbsp;&nbsp;&nbsp;Money<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;TotalLine&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Text&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Amount&nbsp;Money<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;PaymentLine&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Method&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Amount&nbsp;Money<br/>
+}<br/>
+</span>
+</blockquote>
+With these in place, we can write the code that generates a receipt ready to transmit it inside the context of an APDU communication:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;tryToSendReceipt(card&nbsp;*smartcard.Card)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("selecting&nbsp;receipt&nbsp;app&nbsp;on&nbsp;card\n")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;select&nbsp;command<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;apdu&nbsp;:=&nbsp;[]byte{0x00,&nbsp;0xA4,&nbsp;0x04,&nbsp;0x00}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;AID<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;apdu&nbsp;=&nbsp;append(apdu,&nbsp;0x10,&nbsp;0xF1,&nbsp;0x67,&nbsp;0x6d,&nbsp;0x6d,&nbsp;0x61,&nbsp;0x70,&nbsp;0x6f,&nbsp;0x77,&nbsp;0x65,&nbsp;0x6c,&nbsp;0x6c,&nbsp;0x2d,&nbsp;0x61,&nbsp;0x70,&nbsp;0x70,&nbsp;0x31)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Le&nbsp;-&nbsp;expected&nbsp;response&nbsp;length<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;apdu&nbsp;=&nbsp;append(apdu,&nbsp;0x00)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cmd&nbsp;:=&nbsp;smartcard.CommandAPDU(apdu)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!cmd.IsValid()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(fmt.Sprintf("invalid&nbsp;apdu&nbsp;from&nbsp;%v",&nbsp;apdu))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("issuing&nbsp;cmd&nbsp;%s\n",&nbsp;cmd)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;res,&nbsp;err&nbsp;:=&nbsp;card.TransmitAPDU(cmd)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("&lt;&lt;&nbsp;%s\n",&nbsp;res)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;res&nbsp;==&nbsp;nil&nbsp;||&nbsp;len(res)&nbsp;!=&nbsp;2&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("result&nbsp;was&nbsp;not&nbsp;2&nbsp;bytes")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;res[0]&nbsp;!=&nbsp;0x90&nbsp;||&nbsp;res[1]&nbsp;!=&nbsp;0x00&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("response&nbsp;was&nbsp;not&nbsp;0x90&nbsp;0x00")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;store&nbsp;:=&nbsp;store.AnyStore()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;store&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("no&nbsp;store&nbsp;found")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;receipt&nbsp;:=&nbsp;store.MakePurchase()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;receipt&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("no&nbsp;receipt&nbsp;generated")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;transmitReceipt(card,&nbsp;receipt)<br/>
+</span>}<br/>
+<br/>
+<b>func</b>&nbsp;transmitReceipt(_&nbsp;*smartcard.Card,&nbsp;_&nbsp;*receipt.Receipt)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("transmit&nbsp;receipt&nbsp;here")<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GO_TERMINAL_RECEIPT_TYPES:receipt_term_go/cmd/receipt_term/main.go
+</p>Where the highlighted lines choose a store, create a receipt and then transmit it.<br/>
+<h3>Transmitting Receipts
+</h3>
+From the perspective of the "main" code, transmitting a receipt consists of first translating it into a set of <tt>WireBlock</tt>s, that is, the individual messages for each line of the receipt that we are going to transmit as separate "blocks" or "pages" of information, and then sending them across using APDU.<br/>
+<br/>
+This isn't that hard to code at the top level:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;transmitReceipt(card&nbsp;*smartcard.Card,&nbsp;send&nbsp;*receipt.Receipt)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;blocks&nbsp;:=&nbsp;send.AsWire()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sender&nbsp;:=&nbsp;apdu.Sender(card)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;blk&nbsp;:=&nbsp;range&nbsp;blocks&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("sending&nbsp;blk&nbsp;%d",&nbsp;i)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;sender.Transmit(blk)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("failed&nbsp;to&nbsp;send")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;sender.Close()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("failed&nbsp;to&nbsp;close")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("finished&nbsp;sending&nbsp;receipt\n")<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GO_TERMINAL_TRANSMIT_RECEIPT:receipt_term_go/cmd/receipt_term/main.go
+</p>Each of the blocks is a <tt>WireBlock</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;receipt<br/>
+<br/>
+<b>import</b>&nbsp;"encoding/binary"<br/>
+<br/>
+<b>type</b>&nbsp;WireBlock&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;P1,&nbsp;P2&nbsp;byte<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Data&nbsp;&nbsp;&nbsp;[]byte<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GO_TERMINAL_TRANSMIT_RECEIPT:receipt_term_go/internal/receipt/wirefmt.go
+</p>I'm not going to show the code that encodes the receipt into these blocks (it's in the <tt>receipt</tt> package if you want to look) but assume that it works in the way I described above.  Each <tt>WireBlock</tt> contains the appropriate P1 and P2 values for the page and, with the caveat for the item comments I outlined above, they are all unique.<br/>
+<br/>
+But let's have a look at the APDU <tt>BlockSender</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;apdu<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/deeper-x/gopcsc/smartcard"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/receipt_term/internal/receipt"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;BlockSender&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Transmit(receipt.WireBlock)&nbsp;error<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Close()&nbsp;error<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+This is the interface which is used by the main code; and there is a corresponding method to create a <tt>Sender</tt> which is also used by the main code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;Sender(card&nbsp;*smartcard.Card)&nbsp;BlockSender&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ApduSender{card:&nbsp;card}<br/>
+}<br/>
+</span>
+</blockquote>
+The implementing struct is <tt>ApduSender</tt> as created there:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;ApduSender&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;card&nbsp;*smartcard.Card<br/>
+}<br/>
+</span>
+</blockquote>
+And there are two "top level" methods which have a lot in common.  I'm tempted to refactor, but the differences are just too annoying:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(sender&nbsp;*ApduSender)&nbsp;Transmit(blk&nbsp;receipt.WireBlock)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cmd&nbsp;:=&nbsp;writeBlock(blk.P1,&nbsp;blk.P2,&nbsp;blk.Data)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;reply,&nbsp;err&nbsp;:=&nbsp;sender.card.TransmitAPDU(cmd)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!isOK(reply)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("invalid&nbsp;response&nbsp;from&nbsp;phone")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(sender&nbsp;*ApduSender)&nbsp;Close()&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("closing&nbsp;communication&nbsp;after&nbsp;sending&nbsp;receipt")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;writing&nbsp;to&nbsp;0,0&nbsp;says&nbsp;"we're&nbsp;done".&nbsp;&nbsp;The&nbsp;data&nbsp;is&nbsp;irrelevant&nbsp;but&nbsp;we&nbsp;need&nbsp;to&nbsp;write&nbsp;at&nbsp;least&nbsp;one&nbsp;byte<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cmd&nbsp;:=&nbsp;writeBlock(0,&nbsp;0,&nbsp;[]byte{0x00})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;reply,&nbsp;err&nbsp;:=&nbsp;sender.card.TransmitAPDU(cmd)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!isOK(reply)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("invalid&nbsp;response&nbsp;from&nbsp;phone")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;We&nbsp;could&nbsp;disconnect,&nbsp;but&nbsp;the&nbsp;main&nbsp;loop&nbsp;does&nbsp;that&nbsp;anyway<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;a.card.Disconnect()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+Both of these delegate the writing of the block to <tt>writeBlock</tt> and then call the smartcard library to transmit the resulting block to the phone.  <tt>writeBlock</tt> thus does the heavy lifting of generating an APDU <tt>UPDATE BINARY</tt> command from the fields we have in a <tt>WireBlock</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;writeBlock(p1&nbsp;byte,&nbsp;p2&nbsp;byte,&nbsp;data&nbsp;[]byte)&nbsp;smartcard.CommandAPDU&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(data)&nbsp;&lt;&nbsp;1&nbsp;||&nbsp;len(data)&nbsp;&gt;&nbsp;65535&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(fmt.Sprintf("cannot&nbsp;write&nbsp;block&nbsp;of&nbsp;size&nbsp;%d",&nbsp;len(data)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;apdu&nbsp;:=&nbsp;[]byte{0xFF,&nbsp;0xD6,&nbsp;p1,&nbsp;p2}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;apdu&nbsp;=&nbsp;xxLen(apdu,&nbsp;len(data))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;apdu&nbsp;=&nbsp;append(apdu,&nbsp;data...)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;smartcard.CommandAPDU(apdu)<br/>
+}<br/>
+</span>
+</blockquote>
+<tt>0xFF 0xD6</tt> is the basic command for <tt>UPDATE BINARY</tt>.  The <tt>p1</tt> and <tt>p2</tt> are the block parameters as described above.  The length of the data is then written in the <tt>XX</tt> format, which has the rules:<br/>
+<ul>
+  <li>If the value is 01-FF, write one byte
+  <li>If the value is 1000-FFFF, write a zero (which is not significant but is not a valid one byte value and thus differentiates the two cases), followed by the MSB (01-FF), followed by the LSB (00-FF)
+</ul>
+This is encoded in <tt>xxLen</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;xxLen(apdu&nbsp;[]byte,&nbsp;length&nbsp;int)&nbsp;[]byte&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;length&nbsp;&lt;&nbsp;256&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;append(apdu,&nbsp;byte(length))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;append(apdu,&nbsp;0x00,&nbsp;byte(length/256),&nbsp;byte(length%256))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+Finally, the <tt>isOK</tt> method wraps up the notion of checking for an <tt>90 00</tt> response.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;isOK(data&nbsp;[]byte)&nbsp;bool&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;data&nbsp;==&nbsp;nil&nbsp;||&nbsp;len(data)&nbsp;!=&nbsp;2&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;false<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;data[0]&nbsp;==&nbsp;0x90&nbsp;&amp;&amp;&nbsp;data[1]&nbsp;==&nbsp;0x00<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GO_TERMINAL_TRANSMIT_RECEIPT:receipt_term_go/internal/apdu/sender.go
+</p>And now we can tap and see the following come out of the Go command window:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/01/16 13:04:09 connected to smart card<br/>
+2025/01/16 13:04:09 selecting receipt app on card<br/>
+2025/01/16 13:04:09 issuing cmd 00 A4 04 00 10 F1676D6D61706F77656C6C2D61707031 00<br/>
+2025/01/16 13:04:09 &lt;&lt; 9000<br/>
+2025/01/16 13:04:09 sending blk 0<br/>
+2025/01/16 13:04:09 sending blk 1<br/>
+2025/01/16 13:04:09 sending blk 2<br/>
+2025/01/16 13:04:09 sending blk 3<br/>
+2025/01/16 13:04:09 sending blk 4<br/>
+2025/01/16 13:04:09 sending blk 5<br/>
+2025/01/16 13:04:09 sending blk 6<br/>
+2025/01/16 13:04:09 sending blk 7<br/>
+2025/01/16 13:04:09 sending blk 8<br/>
+2025/01/16 13:04:09 sending blk 9<br/>
+2025/01/16 13:04:09 sending blk 10<br/>
+2025/01/16 13:04:09 sending blk 11<br/>
+2025/01/16 13:04:09 sending blk 12<br/>
+2025/01/16 13:04:09 sending blk 13<br/>
+2025/01/16 13:04:09 sending blk 14<br/>
+2025/01/16 13:04:09 sending blk 15<br/>
+2025/01/16 13:04:10 sending blk 16<br/>
+2025/01/16 13:04:10 sending blk 17<br/>
+2025/01/16 13:04:10 sending blk 18<br/>
+2025/01/16 13:04:10 closing communication after sending receipt<br/>
+2025/01/16 13:04:10 finished sending receipt<br/>
+</span>
+</blockquote>
+Looking back over this as I check in, I can see some duplication here between what I've done in <tt>Sender</tt> and what I've done in <tt>main</tt>.  I'm going to eliminate that (off-camera), especially since there is altogether too much stuff in <tt>main</tt> already.<br/>
+<br/>
+Next time, we can improve our Android app to read and understand this information.<br/>
+<h2>Conclusion
+</h2>
+Now that we know what we're doing, and what we're trying to achieve, it's very easy to build out a server in Go.  We've managed to generate a receipt and encode that in a series of APDU UPDATE BINARY commands.  Now we need to read those on the Android side.<br/>

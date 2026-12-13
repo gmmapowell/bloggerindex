@@ -1,0 +1,103 @@
+I was originally going to use this page to describe all the tools that I discovered, but it turns out that all I really need is the Eclipse plugin.<br />
+<br />
+I use Eclipse for most of my Java development (and VSCode for JavaScript), so if there's an Eclipse plugin on offer, I'm going to take it.<br />
+<div>
+<br /></div>
+<div>
+The <a href="https://developer.roku.com/docs/developer-program/getting-started/ide-support.md#installing-eclipse-and-the-plugin">installation instructions</a> seem fairly clear and obvious.&nbsp; It suggests using a new workspace which seems a bit extreme, but I generally create a new installation of Eclipse before installing a plugin I've not used before, so I'll take their advice.</div>
+<div>
+<br /></div>
+<div>
+Unfortunately, as often seems to happen with Eclipse plugins, there are "unresolved dependencies" and, for reasons beyond my ken, Eclipse cannot handle these the way that Linux packaging tools, or Maven, or Ruby can: you are left to your own devices.</div>
+<div>
+<br />
+Fortunately, a quick google showed up <a href="https://community.roku.com/t5/Roku-Developer-Program/Eclipse-install-Roku-Plugin-failed/td-p/534905">this thread</a>, which included a comment that was spot on for me: you need to install the <a href="https://download.eclipse.org/technology/dltk/updates-dev/5.6/">dynamic languages toolkit</a> first.&nbsp; I'm not sure how much of this is actually required, and indeed not all of it would install for me (I'm using a fresh install of 2020-03) but between what would install and the Roku plugin, everything worked.<br />
+<br />
+The Roku plugin contains the usual source editor that you'd expect.&nbsp; It also includes the ability to export your applications to the device, monitor and debug them.&nbsp; All of these features will be covered as we try and develop an application to play videos in the next few posts.<br />
+<h2>
+Unit Testing</h2>
+I also found a <a href="https://github.com/rokudev/unit-testing-framework">unit test library</a>, which says it is modelled after JUnit 5.&nbsp; However, because it seems to be impossible to literally run Roku programs "inside" eclipse, this feels hard to use.&nbsp; I will probably circle around to it next time I am working with Roku and will probably blog about it then.<br />
+<h2>
+Roku Remote</h2>
+<div>
+To save you the hassle of having a remote on your desk, you can use the built-in Roku Remote view in Eclipse.</div>
+<div>
+<br /></div>
+<div>
+Before this will work, you need to add your device.&nbsp; Unfortunately, in the default perspective, you can't see all the controls to add the device.&nbsp; Make it take up the whole screen, configure it, and then bring it back down to gadget size.</div>
+<div>
+<br /></div>
+<div>
+As it happens, I found the actual remote on my desk to be more reliable.</div>
+<h2>
+Stream Testing</h2>
+</div>
+<div>
+Roku also offer a "Stream Testing" tool.&nbsp; This enables you to connect to a stream and see if it will play successfully on your Roku.</div>
+<div>
+<br /></div>
+<div>
+This is embedded in the Eclipse plug-in, but in order to enable it you need to (one time) install the appropriate channel on your Roku box.&nbsp; To do this, you need to <a href="http://devtools.web.roku.com/stream_tester/html/">open the stream tester</a> in a browser and click on the gear towards the top right corner and then click on the big box link that appears and then follow the instructions to install a new channel.</div>
+<div>
+<br /></div>
+<div class="separator" style="clear: both; text-align: center;">
+<a href="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgev-uqxChOM74ZsRDAO2cz0REBxiEfaqws5jTdoIXprl_nQupS1SxvXj6Blfm7ohR7FBR_bGXXCxu7OS_n54nbKzb_HOxKvwtOw5Orgpti62IfrgHx1BCXOL-thVkZ8XIodzMSHZVYfJE/s1600/StreamTester1.png" imageanchor="1" style="margin-left: 1em; margin-right: 1em;"><img border="0" data-original-height="377" data-original-width="959" height="125" src="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgev-uqxChOM74ZsRDAO2cz0REBxiEfaqws5jTdoIXprl_nQupS1SxvXj6Blfm7ohR7FBR_bGXXCxu7OS_n54nbKzb_HOxKvwtOw5Orgpti62IfrgHx1BCXOL-thVkZ8XIodzMSHZVYfJE/s320/StreamTester1.png" width="320" /></a></div>
+<div>
+It's then possible to use the Stream Tester either in the browser or in Eclipse.&nbsp; To use it in Eclipse, select it from the "Roku &gt; Web Tools" menu.</div>
+<div>
+<br /></div>
+<div>
+You will first need to connect it to your device using its IP address.&nbsp; You can then specify the video URL and press Play.&nbsp; The Roku should open the Stream Testing Channel and display your content.</div>
+<h3>
+Options</h3>
+<div>
+On the "General" tab, you can select the "Debug Video HUD" which shows banners at the top and bottom of the screen, telling you which files it is loading and playing, along with metadata about bit rates, subtitles and the like.</div>
+<div>
+<br /></div>
+<div>
+On the Cookies tab, you can provide cookies that you have established elsewhere to access protected content.</div>
+<div>
+<br /></div>
+<div>
+On the Headers tab, you can provide any headers that you need to access the content.</div>
+<div>
+<br /></div>
+<div>
+There is also a DRM tab which supports certain forms of DRM encryption if you know what you're doing (I don't).<br />
+<h2>
+Deploying with a Script</h2>
+Deploying using the Eclipse Export functionality gets very old, very quickly.&nbsp; If you don't want to do this, you can use the Makefile that they provide with various samples (it may just work out of the box; I haven't used make in 20 years and I wasn't about to go back).&nbsp; But I can still read Makefiles, so I dug through the various scripts and reconstructed what it is actually doing which is a zip followed by a curl.&nbsp; This is what I ended up with:<br />
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span class="s1" style="font-variant-ligatures: no-common-ligatures;"><br class="Apple-interchange-newline" />#!/bin/bash</span></div>
+<div class="p2" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal; min-height: 13px;">
+<span class="s1" style="font-variant-ligatures: no-common-ligatures;"></span><br /></div>
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span class="s1" style="font-variant-ligatures: no-common-ligatures;">if [ -z "$PASSWORD" ] ; then</span></div>
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span class="s1" style="font-variant-ligatures: no-common-ligatures;"><span class="Apple-converted-space">&nbsp;&nbsp;</span>echo "No PASSWORD"</span></div>
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span class="s1" style="font-variant-ligatures: no-common-ligatures;"><span class="Apple-converted-space">&nbsp;&nbsp;</span>exit 1</span></div>
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span class="s1" style="font-variant-ligatures: no-common-ligatures;">fi</span></div>
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span class="s1" style="font-variant-ligatures: no-common-ligatures;"><br /></span></div>
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span class="s1" style="font-variant-ligatures: no-common-ligatures;">rm $ZIP</span></div>
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span class="s1" style="font-variant-ligatures: no-common-ligatures;">zip -ro $ZIP *</span></div>
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span class="s1" style="font-variant-ligatures: no-common-ligatures;">curl --silent --user rokudev:$PASSWORD --digest -F mysubmit=Install -Farchive=@$ZIP http://$ROKUIP/plugin_install</span></div>
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<br /></div>
+<div class="p1" style="font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span style="font-family: inherit;">This really does want a password (so that you aren't saving it in a script) but the $ROKUIP and $ZIP could be variables or you could replace them with hardcoded versions.&nbsp; This script assumes it is running in the root directory of the project and that the ZIP file is going somewhere else.</span></div>
+<div class="p1" style="font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span style="font-family: inherit;"><br /></span></div>
+<div class="p1" style="font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span style="font-family: inherit;">I then connected this up as an "External Tool" in Eclipse (and passed PASSWORD in as an env var) so that I could push a single button and be deployed.</span></div>
+<h2 style="font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+Summary</h2>
+<div class="p1" style="font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+The Eclipse plugin is effective but flaky.&nbsp; If you use Eclipse, you should definitely get it.</div>
+<br />
+<br /></div>

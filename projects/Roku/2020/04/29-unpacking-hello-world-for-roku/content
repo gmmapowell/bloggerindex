@@ -1,0 +1,108 @@
+<div class="tr_bq">
+Having downloaded the hello world zip file and set up Eclipse for Roku development, I'm eager to try something.</div>
+<br />
+So I'm going to try doing "Hello, World" for myself - and then we'll try and tinker with some things.<br />
+<h2>
+Creating a Project</h2>
+<div>
+The Eclipse plugin comes with a New Project Wizard, so let's see that at work.</div>
+<div>
+<br /></div>
+<div>
+I can certainly find the wizard - it's right at the top of the list.&nbsp; When I open it, there are a lot of options here that I don't understand, but that's not too surprising.</div>
+<div>
+<br /></div>
+<div>
+I've unpacked the zip file to a directory, so I point the project there and fill in as few fields as I can manage.&nbsp; It's a bit disconcerting that I see a number of errors in the console window where I'm running eclipse - including a stack overflow - but it seems to take them all in its stride.</div>
+<div>
+<br />
+<div class="separator" style="clear: both; text-align: center;">
+<a href="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhpF7rFnlhnAHS-YrYK0J-4_EC1x1Pt3Wn0MTfetmAbILBC7sDIOwiCxoKmww-bg1018x7962YF2Efb2qNjCLJ_c33uMBpS1hYWaCBDbJQfO-O4cKTLh2OVDDtYCunOgcXOv-cf7GHmmI8/s1600/RokuNew.png" imageanchor="1" style="margin-left: 1em; margin-right: 1em;"><img border="0" data-original-height="1046" data-original-width="544" height="320" src="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhpF7rFnlhnAHS-YrYK0J-4_EC1x1Pt3Wn0MTfetmAbILBC7sDIOwiCxoKmww-bg1018x7962YF2Efb2qNjCLJ_c33uMBpS1hYWaCBDbJQfO-O4cKTLh2OVDDtYCunOgcXOv-cf7GHmmI8/s320/RokuNew.png" width="166" /></a></div>
+<br />
+It offers me the "BrightScript" perspective, which seems reasonable enough, so I take that.&nbsp; It has some "Roku Remote" on the right hand side; we will have to dig into that later.&nbsp; On the left hand side, I have the normal project explorer, so let's see if we can open some files.<br />
+<br /></div>
+<div>
+<div class="separator" style="clear: both; text-align: center;">
+<a href="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgCSrTBz3XS5BE_rpEk3bZq14MMVyOeqTqtgwOjIVwOLJTVFddsIJpHP2xzFh-sm4kV8rIcmeeNaaMGehWfcZHKXNfw45eymCv8UWytqeNV-duVbn0fytw-0hTxB6SV8XxPGgl-vVdIySM/s1600/RokuEclipse.png" imageanchor="1" style="margin-left: 1em; margin-right: 1em;"><img border="0" data-original-height="834" data-original-width="1131" height="235" src="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgCSrTBz3XS5BE_rpEk3bZq14MMVyOeqTqtgwOjIVwOLJTVFddsIJpHP2xzFh-sm4kV8rIcmeeNaaMGehWfcZHKXNfw45eymCv8UWytqeNV-duVbn0fytw-0hTxB6SV8XxPGgl-vVdIySM/s320/RokuEclipse.png" width="320" /></a></div>
+<div class="separator" style="clear: both; text-align: center;">
+</div>
+<br /></div>
+<div>
+There's a manifest which has its own editor - nice.&nbsp; There's a makefile that confuses me, mainly because of its simplicity.&nbsp; There's a single file under Source - "Main.brs" - which presumably does something; I had been considering that the simplest app might just be a splash screen.&nbsp; There's an XML configuration for a component which seems to be most of the work.&nbsp; And then there appear to be two images, each at three different resolutions.</div>
+<h2>
+Deploying a Project</h2>
+<div>
+Per <a href="https://developer.roku.com/docs/developer-program/getting-started/ide-support.md#installing-and-packaging-channels">the documentation</a>, the plugin has the ability to deploy a project to the Roku box.&nbsp; To do this, an option has been added to the "File&gt;Export..." menu.&nbsp; It's necessary to fill out a form with relevant information - such as IP address and developer password on the Roku box.&nbsp; Push "Finish" and ...&nbsp; it fails.&nbsp; Sadly, it would seem, because of timeout error.&nbsp; It does tell you how to fix this, but let's just try again.&nbsp; This time it works.&nbsp; Great!<br />
+<br />
+<div class="separator" style="clear: both; text-align: center;">
+<a href="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgGsmw-NHReAKeKmVlOCBMF6dLvpw2-a1y97C2AtoTCy-b_H446acFlJZsqQngUOkDKM7iNsdcuFPltHcBCOpT44SDplyO-JTXYc0vQFqpIQYfHdtl8Yz65W3GkJTDjqLlCNCccWmTzHBE/s1600/Export.png" imageanchor="1" style="margin-left: 1em; margin-right: 1em;"><img border="0" data-original-height="917" data-original-width="838" height="320" src="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgGsmw-NHReAKeKmVlOCBMF6dLvpw2-a1y97C2AtoTCy-b_H446acFlJZsqQngUOkDKM7iNsdcuFPltHcBCOpT44SDplyO-JTXYc0vQFqpIQYfHdtl8Yz65W3GkJTDjqLlCNCccWmTzHBE/s320/Export.png" width="292" /></a></div>
+<br /></div>
+<div>
+<br /></div>
+<div>
+Going back to the Roku box, everything seems to work, but I have to admit that it's hard to tell.&nbsp; We'll need to make a change and redeploy.&nbsp; But that's for another time.&nbsp; For now, let's dig into the code that we've got here.<br />
+<h2>
+Main.brs</h2>
+</div>
+<div>
+First off, here is the code:</div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;"><b>sub Main()<br />&nbsp; &nbsp; print "in showChannelSGScreen"<br /><br />&nbsp; &nbsp; 'Indicate this is a Roku SceneGraph application<br />&nbsp; &nbsp; screen = CreateObject("roSGScreen")<br />&nbsp; &nbsp; m.port = CreateObject("roMessagePort")<br />&nbsp; &nbsp; screen.setMessagePort(m.port)<br /><br />&nbsp; &nbsp; 'Create a scene and load /components/helloworld.xml<br />&nbsp; &nbsp; scene = screen.CreateScene("HelloWorld")<br />&nbsp; &nbsp; screen.show()<br /><br />&nbsp; &nbsp; while(true)<br />&nbsp; &nbsp; &nbsp; &nbsp; msg = wait(0, m.port)<br />&nbsp; &nbsp; &nbsp; &nbsp; msgType = type(msg)<br />&nbsp; &nbsp; &nbsp; &nbsp; if msgType = "roSGScreenEvent"<br />&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; if msg.isScreenClosed() then return<br />&nbsp; &nbsp; &nbsp; &nbsp; end if<br />&nbsp; &nbsp; end while<br />end sub</b></span></blockquote>
+<div>
+<div>
+I'm not sure how much detail to go into, so I'm going to assume that either you are familiar with BASIC-like languages or are smart enough to guess at the syntax.&nbsp; So leaving that aside, together with the debugging statements and comments, this falls into two sections.&nbsp; The first section is the setup, which is basically as follows:</div>
+<div>
+<ul>
+<li>create a new screen object</li>
+<li>create a new "message port"</li>
+<li>connect the message port to the screen</li>
+<li>populate the screen with the "hello, world" scene (as investigated in the next section)</li>
+<li>make the screen "object" project onto the actual (TV) screen</li>
+</ul>
+<div>
+The "ro" prefix appears to be common to all the components and presumably means "Roku" rather than, say, "read only".</div>
+<div>
+<br /></div>
+<div>
+Then the remaining code is a simple event loop which basically just goes around and around until it sees a "close screen" message at which point it exits.&nbsp; I'm not quite sure what triggers that event; I form the impression from reading the documentation that an application doesn't receive any notification if, for example, the "Home" button is pressed; and certainly the Roku box wouldn't want to be held to ransom by you failing to process the "close screen" event.</div>
+</div>
+<div>
+<br /></div>
+<div>
+One final mysterious item before we carry on: the message port is attached to an object called "m" for some reason.&nbsp; The actual reason why this done in this code <i>is</i>&nbsp;mysterious to me, but presumably it is just derived from "normal style".&nbsp; In any case, <a href="https://developer.roku.com/docs/references/brightscript/language/component-architecture.md#m-the-brightscript-this-pointer">the variable <i>m</i>&nbsp;is the "this" variable in BrightScript</a>.</div>
+<h2>
+helloworld.xml</h2>
+<div>
+As with many other programming environments (Android for example), Roku offers an XML alternative to building up a scene using "boilerplate" code.&nbsp; These components are <a href="https://developer.roku.com/docs/developer-program/core-concepts/xml-components/scenegraph-compilation.md">processed as the application is started</a> and put into a "library" from which they can be accessed, as by "CreateScene" above.</div>
+<div>
+<br /></div>
+<div>
+The XML comes with an embedded BrightScript script, but for now we will just consider the actual XML portion:</div>
+<blockquote>
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;"><b>&lt;?xml version="1.0" encoding="utf-8" ?&gt;<br />&lt;component name="HelloWorld" extends="Scene"&gt;<br />&nbsp; &lt;children&gt;<br />&nbsp; &nbsp; &lt;Label id="myLabel"<br />&nbsp; &nbsp; &nbsp; text="Hello World!"<br />&nbsp; &nbsp; &nbsp; width="1280"<br />&nbsp; &nbsp; &nbsp; height="720"<br />&nbsp; &nbsp; &nbsp; horizAlign="center"<br />&nbsp; &nbsp; &nbsp; vertAlign="center"<br />&nbsp; &nbsp; /&gt;<br />&nbsp; &lt;/children&gt;<br />&lt;!-- BrightScript Portion Elided --&gt;<br />&lt;/component&gt;</b></span></blockquote>
+<div>
+This is designed to create a "component" which appears to be much the same as a "class" in an object-oriented language.&nbsp; It defines the name of the component ("HelloWorld") which is the name by which it will be referenced in the component library.&nbsp; Because this is intended to be a scene, it extends the <a href="https://developer.roku.com/docs/references/scenegraph/abstract-nodes/scene.md">Scene</a>&nbsp;component.&nbsp; As with almost all modern UI toolkits, the UI elements form an object (in this case <i>component</i>) hierarchy.</div>
+<div>
+<br /></div>
+<div>
+Inside this, it creates a simple <a href="http://sdkdocs.roku.com/display/sdkdoc/Label#Label-Fields">Label</a>, showing the desired text.&nbsp; The width and height seem like random numbers, but presumably correspond to the most common screen resolution (i.e. full HD).&nbsp; The screen size <a href="https://developer.roku.com/docs/references/brightscript/interfaces/ifdeviceinfo.md#getdisplaysize-as-object">can be determined from the device info</a>.</div>
+<h3>
+The script</h3>
+<div>
+Inside this component, there is the ability to embed a script.&nbsp; As the component is transpiled from XML to BRS, this script appears to be inserted into it; presumably this means you can add anything you want, but the key thing is the ability to add an&nbsp;<a href="https://developer.roku.com/docs/references/scenegraph/component-functions/init.md">init</a>&nbsp;method which is called when the component is created.&nbsp; It is my understanding that this script is executed in the <i>scope</i>&nbsp;of the component and thus has access to things that elements outside the script do not (although there does not seem to be the notion of private and public members <i>per se</i>).</div>
+<div>
+<br /></div>
+<div>
+Here is the hello, world script:</div>
+<blockquote>
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><b>function init()<br /> &nbsp; m.top.setFocus(true)<br /> &nbsp; m.myLabel = m.top.findNode("myLabel")<br /> <br />&nbsp; 'Set the font size<br />&nbsp; m.myLabel.font.size=92<br /> <br />&nbsp; 'Set the color to light blue<br /> &nbsp; m.myLabel.color="0x72D7EEFF"<br /> end function</b></span></blockquote>
+As discussed before, <i>m</i>&nbsp;refers to the current component - that is, the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">HelloWorld</span> component.&nbsp; <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">top</span> refers to the top of the embedded hierarchy and <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">findNode</span> traverses the hierarchy to find a component with the given <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">id</span>.&nbsp; I think most of the rest of the code is self-explanatory (with the exception of the color constant which I think is RGBA).<br />
+<h2>
+Summary</h2>
+<div>
+So far, so good.&nbsp; I think I've understood (and possibly even explained) the basic operation of the "hello, world" Roku application.</div>
+<div>
+<br /></div>
+<div>
+So now let's try and do something a little different.</div>
+</div>

@@ -1,0 +1,164 @@
+<br/>
+So, if it's not obvious, there is something wrong with our "query" (which is not a query in the normal sense but something we are trying to do).<br/>
+<br/>
+So let's try something simpler.  Last time, I managed to get a very simple "query" to work from the command line:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ curl https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182/openCypher?query="RETURN%201"<br/>
+{<br/>
+&nbsp;&nbsp;"results": [{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"1": 1<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}]<br/>
+}<br/>
+</span>
+</blockquote>
+So let's see if we can get that working from within the Go program:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(nc&nbsp;*NodeCreator)&nbsp;Insert(label&nbsp;string)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r1&nbsp;:=&nbsp;"RETURN&nbsp;1"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;insertQuery&nbsp;:=&nbsp;neptunedata.ExecuteOpenCypherQueryInput{OpenCypherQuery:&nbsp;aws.String(r1)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;nc.svc.ExecuteOpenCypherQuery(context.TODO(),&nbsp;&amp;insertQuery)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;results&nbsp;[]map[string]any&nbsp;=&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;out.Results.UnmarshalSmithyDocument(&amp;results)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;m&nbsp;:=&nbsp;range&nbsp;results&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;k,&nbsp;v&nbsp;:=&nbsp;range&nbsp;m&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("result&nbsp;%s&nbsp;=&gt;&nbsp;%s\n",&nbsp;k,&nbsp;v)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_SIMPLER_QUERY:neptune/cmd/create/main.go
+</p>The "query" portion of this is really quite simple: we simply pass <tt>RETURN 1</tt> as <tt>OpenCypherQuery</tt>.  Processing the response is quite hard, though.  The structure is the same as we saw on the command line, so the output value has a <tt>Results</tt> member.  This can only be accessed however, through an inversion-of-control method <tt>UnmarshalSmithyDocument</tt> (this is  <a href='https://pkg.go.dev/github.com/aws/aws-sdk-go-v2/service/neptunedata@v1.10.4/document#Interface'>described here</a>).<br/>
+<br/>
+In order to get that to work, you need a variable of "the right type".  I figured this out by reading the error messages one at a time and fixing one issue at a time.  In retrospect, it's possible to look at the output above and see that we have a list of maps.  I don't understand enough about how openCypher works yet to understand what all the possibilities are, but suffice it to say that the <tt>1</tt> I wanted to <tt>RETURN</tt> is the value of the key <tt>"1"</tt> in the map.<br/>
+<br/>
+When I run this program, I get this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/07/12 12:06:53 result 1 =&gt; 1<br/>
+</span>
+</blockquote>
+Excellent.<br/>
+<h2>Creating Nodes
+</h2>
+Given that all the examples in the documentation use <tt>curl</tt>, let's try to do that and then try and back into what we really want.  So here's an example from  <a href='https://docs.aws.amazon.com/neptune/latest/userguide/access-graph-opencypher-queries.html'>the Neptune manual</a>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ curl https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182/openCypher -d "query=CREATE (n: Person { age: 25})"<br/>
+{"results":[]}<br/>
+</span>
+</blockquote>
+So this "works", so let's try that from Go:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(nc&nbsp;*NodeCreator)&nbsp;Insert(label&nbsp;string)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r1&nbsp;:=&nbsp;"CREATE&nbsp;(n:&nbsp;Person&nbsp;{&nbsp;age:&nbsp;25})"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;insertQuery&nbsp;:=&nbsp;neptunedata.ExecuteOpenCypherQueryInput{OpenCypherQuery:&nbsp;aws.String(r1)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;nc.svc.ExecuteOpenCypherQuery(context.TODO(),&nbsp;&amp;insertQuery)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_SIMPLE_CREATE:neptune/cmd/create/main.go
+</p>And, as you would expect, there is no output, since there are no return values (and no error).<br/>
+<h2>Parameters
+</h2>
+We want to create nodes with parameters, so let's try that.<br/>
+<br/>
+Parameterized queries are described  <a href='https://docs.aws.amazon.com/neptune/latest/userguide/opencypher-parameterized-queries.html'>in a separate section</a> of the manual, and there are no examples using create.  But we can adapt one of the match queries to our endpoint and try this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ curl -k   https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182/openCypher   -d "query=MATCH (n {name: \<tt>name, age: \</tt>age}) RETURN n"   -d "parameters={\"name\": \"john\", \"age\": 20}"<br/>
+{"results":[]}<br/>
+</span>
+</blockquote>
+Now, having come this far, I'm disappointed not to see any results.  So, given that we created a node above, before we convert this to Go, I'm going to try actually obtaining a match.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ curl -k   https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182/openCypher   -d "query=MATCH (n {age: \$age}) RETURN n"   -d "parameters={\"age\": 25}"<br/>
+{<br/>
+&nbsp;&nbsp;"results": [{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"n": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~id": "dfe31b9c-0925-4744-bfc8-15b233cf4f48",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~entityType": "node",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~labels": ["Person"],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~properties": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"age": 25<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"n": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~id": "f7fe6f4c-22cd-4d3e-9bbc-9dd755d5918d",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~entityType": "node",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~labels": ["Person"],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~properties": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"age": 25<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"n": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~id": "7510e8e0-36be-42e1-a18c-584d1e3e5b34",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~entityType": "node",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~labels": ["Person"],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"~properties": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"age": 25<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}]<br/>
+}<br/>
+</span>
+</blockquote>
+I have to admit, I'm somewhat surprised to have three results here, but that is presumably because I ran three different commands to insert (the same) record.<br/>
+<br/>
+Right, let's do that in Go.  The tricky thing is figuring out which of the quotes and backslashes above are just for the shell and which are needed, but after a couple of tries I came up with this, which seems to work:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(nc&nbsp;*NodeCreator)&nbsp;Insert(label&nbsp;string)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r1&nbsp;:=&nbsp;"MATCH&nbsp;(n&nbsp;{age:&nbsp;$age})&nbsp;RETURN&nbsp;n"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;params&nbsp;:=&nbsp;`{"age":&nbsp;25}`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;insertQuery&nbsp;:=&nbsp;neptunedata.ExecuteOpenCypherQueryInput{OpenCypherQuery:&nbsp;aws.String(r1),&nbsp;Parameters:&nbsp;aws.String(params)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;nc.svc.ExecuteOpenCypherQuery(context.TODO(),&nbsp;&amp;insertQuery)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_PARAM_MATCH:neptune/cmd/create/main.go
+</p><blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/07/12 12:45:11 result n =&gt; map[~entityType:node ~id:dfe31b9c-0925-4744-bfc8-15b233cf4f48 ~labels:[Person] ~properties:map[age:25]]<br/>
+2025/07/12 12:45:11 result n =&gt; map[~entityType:node ~id:f7fe6f4c-22cd-4d3e-9bbc-9dd755d5918d ~labels:[Person] ~properties:map[age:25]]<br/>
+2025/07/12 12:45:11 result n =&gt; map[~entityType:node ~id:7510e8e0-36be-42e1-a18c-584d1e3e5b34 ~labels:[Person] ~properties:map[age:25]]<br/>
+</span>
+</blockquote>
+<h2>Finally Back to Creation
+</h2>
+So, with all that in the bag, let's go back and try and do a parameterized creation in Neptune.  Again, it took a couple of goes to get where I wanted to be, but this does work:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(nc&nbsp;*NodeCreator)&nbsp;Insert(label&nbsp;string)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;create&nbsp;:=&nbsp;"CREATE&nbsp;(n:stock&nbsp;{symbol:&nbsp;$symbol})"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;params&nbsp;:=&nbsp;fmt.Sprintf(`{"symbol":&nbsp;"%s"}`,&nbsp;label)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;insertQuery&nbsp;:=&nbsp;neptunedata.ExecuteOpenCypherQueryInput{OpenCypherQuery:&nbsp;aws.String(create),&nbsp;Parameters:&nbsp;aws.String(params)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;nc.svc.ExecuteOpenCypherQuery(context.TODO(),&nbsp;&amp;insertQuery)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CREATE_STOCK:neptune/cmd/create/main.go
+</p>And I can run a query from the command line that checks that the entry was inserted.<br/>
+<h2>Conclusions
+</h2>
+This was a lot less painful than all the time I spent trying to figure out the connectivity issues.  And now we have managed to create a single stock in both Dynamo and Neptune.  I want to do a bit of refactoring, but then next time we will be in a position to create 2000 stocks and 100 users and couple them up.<br/>

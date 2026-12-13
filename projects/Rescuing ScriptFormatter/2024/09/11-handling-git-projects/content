@@ -1,0 +1,68 @@
+One of the key use cases I have for ScriptFormatter is "generating" this blog.  As I have said many times, I am incredibly lazy and not at all good at dealing with anything involving "pixels", whether images, pixel-perfect UI layouts, powerpoints or manipulating a blog page to look just the way I want it.<br/>
+<br/>
+What I would rather do is just type out (much as I am at the moment), a whole lot of words, group them according to meaning, and then have a tool translate all of that to "pixel-perfect" HTML.<br/>
+<br/>
+Even worse than pixel-perfect layouts, however, is all the effort involved in copying across code.  I just <i>hate</i> doing that.  Apart from anything else, there's the duplication.  And then the rework if you go back and fix a bug.<br/>
+<br/>
+So, at some point (certainly not initially), I came up with the idea of including my code samples <i>directly from git</i>.  (In fact, I thought this was such a good idea, I did it twice - we'll get to that.)  The idea here is that git already has <i>all</i> of the changes you made to your code, over time, so at any point (e.g. when you are regenerating your blog two years later), you can reach back in time and pluck out the code exactly as it stood back then - or alternatively, you can make a change back in history, follow it through, retag everything and regenerate the blog to reflect the code <i>as changed</i>, but with the correct history still in place.<br/>
+<br/>
+How does this work?<br/>
+<h2>A Simple Overview of Git
+</h2>
+I imagine most people who read this already know how <tt>git</tt> works, so I won't labour the obvious.  The key features I am going to rely on here are:<br/>
+<ul>
+  <li>Git keeps track of a series of versions of a file structure (a repository, itself located somewhere in the filesystem) and can, at any time, show you what changed between two versions of that structure, or any part of it;
+  <li>Git allows you to <i>tag</i> any given version with a <i>name</i> of your choosing: that name can later be moved if you want to point to a different version, but Git will manage the mapping of name to version;
+  <li>It is possible to pluck out what any given file looked like at any time in the past by giving the version number (or a tag) and the path to the file in the repository.
+</ul>
+<h2>My first technique
+</h2>
+The first thing that I did, and still the thing that I use most on this blog, is based on the idea that pretty much everything I write about proceeds on a commit-to-commit basis.  In other words, I write some code, get it working, check it in, give it a tag and then blog about it.  That being the case, almost every time I blog, I want to show you (the readers) what I changed and why.   The details are a little gory, but this basically consists of three steps:<br/>
+<ul>
+  <li>I indicate where the git repository is;
+  <li>I specify which tag I want to use and which file, and possibly starting and ending points in that file;
+  <li>The processor removes all the "annotation" lines, together with any lines that have been removed, and then pretties the result up for display and writes it into the output as if I had cut and paste it into the input myself.
+</ul>
+As an example, I can write this<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&amp;git "~/IgnoranceBlog"<br/>
+</span>
+</blockquote>
+which specifies the root of the repository.<br/>
+<br/>
+Then if I write this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&amp;import "FBAR_PLAYWRIGHT_DEMO" "build.gradle"<br/>
+</span>
+</blockquote>
+it will include the whole of a file (<tt>build.gradle</tt>) as it stood at a specific moment in time.  This works well for short files and especially for short files that have just been introduced into the project.<br/>
+<br/>
+If I only want to include an excerpt of a file, I can specify patterns to indicate where to start and end a selection:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&amp;import "FBAR_PLAYWRIGHT_CHROMIUM" "FBAR.java" "chromium" "navigate"<br/>
+</span>
+</blockquote>
+This includes the contents of the specified file at the specified point from the first line matching "chromium" to the first line from there matching "navigate".  For convenience, regular expressions are permitted.  If the <tt>to</tt> pattern is omitted, the entirety of the file from the <tt>from</tt> pattern is included.<br/>
+<h2>My Second Technique
+</h2>
+And that all worked fine while this blog stayed within its fundamental remit to be essentially "co-written" with the code.  If you look at the git history, you will see that almost every commit is tagged - for this very reason.<br/>
+<br/>
+But then one day I went "off the rails".  I wrote a lot of code, checked it in and then wanted to come back and comment on this and that that I'd done.  And, because of where my mind was that day, I was thinking of everything in terms of files and the code I'd previously written (for the <tt>doc</tt> processor), to include code samples in documentation.  And that works differently: you specify a file to include, and then specify the section of it you want to show, and then any sections you want to hide.<br/>
+<br/>
+Of course, there's no reason you can't do that with a file extracted from <tt>git</tt>.  So I put in a couple of hacks to say "well, you do need to specify the tag, because that isn't there - it's just pulling a file from a directory" and then, deep in the bowels of the <tt>include</tt> code, I need to say "ah, that file you want isn't <b>that</b> file, it's this thing that I've just pulled out of <tt>git</tt>".<br/>
+<h3>And we have a solution to that
+</h3>
+And as I looked at that code with my new-fangled "I can rewrite the file system better than it's ever been done before" hat on, I realized that I was describing a new way of thinking about <tt>git</tt>: as a filesystem provider.<br/>
+<br/>
+In other words, it's possible to view <tt>git</tt> as a filesystem provider with multiple "roots" - each tag or branch in each repository can be considered as a root.  So I could specify a path something like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+git:~/IgnoranceBlog:FBAR_PLAYWRIGHT_DEMO:playwright-fbar/build.gradle<br/>
+</span>
+</blockquote>
+In this case, the repository is <tt>~/IgnoranceBlog</tt>, the tag is <tt>FBAR_PLAYWRIGHT_DEMO</tt> and the path is <tt>playwright-fbar/build.gradle</tt> (which is relative to the repository).  And if I can construct this internally, I can use all of my existing code that handles importing without any difficulty.  (For full disclosure, the previous version did something not dissimilar to this, but had a specific hack in to make it work).<br/>
+<br/>
+Obviously there is a lot of work putting that filesystem provider together, and then there is a little more work integrating it into the processor, but, yeah.  It's that easy.<br/>

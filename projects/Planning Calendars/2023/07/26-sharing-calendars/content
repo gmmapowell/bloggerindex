@@ -1,0 +1,144 @@
+Now you have sorted out all the information you want and downloaded various calendars - and possibly created your own for inclusion - you want to share this with friends, family, coworkers, the internet.  But how?<br/>
+<br/>
+The simple answer is to create a JSON file with all your chosen settings in it, put it on the internet somewhere and send a link including that JSON file.  Simples.<br/>
+<br/>
+So, we need to add two more features: one to download the current set of settings as a JSON file and the other to parse a JSON file and configure the settings.<br/>
+<br/>
+It's fairly simple (these days) to download a file generated on the client.  I simply stole an example function from StackOverflow and put it in <tt>download.txt</tt>.  I then added a button and connected the button to a function which calls another to compute the desired settings and then calls the download function.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+function initSharing() {<br/>
+}<br/>
+<br/>
+function shareJson() {<br/>
+&nbsp;&nbsp;download("share-calendar.json", JSON.stringify(assemblePropertiesObject()));<br/>
+}<br/>
+<br/>
+function assemblePropertiesObject() {<br/>
+&nbsp;&nbsp;return {};<br/>
+}<br/>
+</span>
+</blockquote>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+// this function is from @johnpyp on stackoverflow - https://stackoverflow.com/a/45831280<br/>
+function download(filename, text) {<br/>
+&nbsp;&nbsp;var element = document.createElement('a');<br/>
+&nbsp;&nbsp;element.setAttribute('href', 'data:text/plain;charset=utf-8,' + encodeURIComponent(text));<br/>
+&nbsp;&nbsp;element.setAttribute('download', filename);<br/>
+<br/>
+&nbsp;&nbsp;element.style.display = 'none';<br/>
+&nbsp;&nbsp;document.body.appendChild(element);<br/>
+<br/>
+&nbsp;&nbsp;element.click();<br/>
+<br/>
+&nbsp;&nbsp;document.body.removeChild(element);<br/>
+}<br/>
+</span>
+</blockquote>
+Of course, the flaw in this so far is that we haven't actually created the object to store.  Fortunately, this is relatively simple: we just look at the controls and obtain the value of each one (I have opted not to save and restore the paper format controls because that usually ends badly).<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+function assemblePropertiesObject() {<br/>
+&nbsp;&nbsp;return {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;start: start.value,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;end: end.value,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;firstDay: first.value,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;calendars: Object.keys(calendars)<br/>
+&nbsp;&nbsp;};<br/>
+}<br/>
+</span>
+</blockquote>
+Obviously, if you want to share this, you either need to give it to someone (by email, thumb drive, carrier pigeon or otherwise) or put it somewhere on the internet where they can find it.  Files and URLs are treated differently in JavaScript for security reasons, so we will give them two ways of loading it:<br/>
+<ul>
+<li>From the UI, they can choose a local file and push a button to load it;
+<li>In the UI, they can paste the URL into a text box and push a button to load it;
+<li>They can pass it as an encoded URL as a query parameter, which makes it possible to share the whole URL directly.
+</ul>
+In each case, of course, once we have the file contents, we will redirect to a single function to parse the JSON, update the controls and redraw the screen.  This should, therefore, go more quickly than it may at first sound.<br/>
+<br/>
+First off, let's load the JSON from a file.  I think this is basically all vanilla JavaScript and HTML, so I think I'm going to let it pass without comment:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;label for="sharing-file"&gt;Load JSON from:&lt;/label&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;input type="file" id="sharing-file" onchange="loadJsonFromFile()"&gt;<br/>
+</span>
+</blockquote>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+var sharingFile;<br/>
+<br/>
+function initSharing() {<br/>
+&nbsp;&nbsp;sharingFile = document.getElementById('sharing-file');<br/>
+}<br/>
+</span>
+</blockquote>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+function loadJsonFromFile() {<br/>
+&nbsp;&nbsp;sharingFile.files[0].text().then(tx =&gt; configureWith(JSON.parse(tx)));<br/>
+}<br/>
+<br/>
+function configureWith(json) {<br/>
+&nbsp;&nbsp;start.value = json.start;<br/>
+&nbsp;&nbsp;end.value = json.end;<br/>
+&nbsp;&nbsp;first.value = json.firstDay;<br/>
+&nbsp;&nbsp;for (var i=0;i&lt;json.calendars.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;loadCalendar(json.calendars[i]);<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+function loadCalendar(url) {<br/>
+&nbsp;&nbsp;ajax(url, (status, response) =&gt; handleICS(url, status, response));<br/>
+}<br/>
+</span>
+</blockquote>
+It isn't very different to load it from a URL:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;input type="url" id="sharing-url" placeholder="https://calendar.com/sharing.json"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;input type="button" value="Load shared" onclick="loadSharedJson()"&gt;<br/>
+</span>
+</blockquote>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+function loadSharedJson() {<br/>
+&nbsp;&nbsp;var from = sharingURL.value;<br/>
+&nbsp;&nbsp;ajax(from, handleConfig);<br/>
+}<br/>
+<br/>
+function handleConfig(status, response) {<br/>
+&nbsp;&nbsp;if (status / 100 == 2) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;configureWith(JSON.parse(response));<br/>
+&nbsp;&nbsp;} else {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;console.log(status, response);<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+And, again, it isn't very different to do the work from the URL itself.  We want to do this during page load, so we want to attach it to the <tt>onload</tt> event.  Given that we have already trapped that and called the <tt>initSharing</tt> method, that seems like the obvious place to attach the call to try and read the parameter.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+function initSharing() {<br/>
+&nbsp;&nbsp;sharingFile = document.getElementById('sharing-file');<br/>
+&nbsp;&nbsp;sharingURL = document.getElementById('sharing-url');<br/>
+&nbsp;&nbsp;readConfigFromParameter();<br/>
+}<br/>
+</span>
+</blockquote>
+We can use <tt>URLSearchParams</tt> to decode all the query information, which, in turn, comes from <tt>window.location.search</tt>.  We need (obviously) to check that this parameter exists, and if so, we want to load it in exactly the same way that we did the explicitly provided URL.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+function readConfigFromParameter() {<br/>
+&nbsp;&nbsp;var params = new URLSearchParams(window.location.search);<br/>
+&nbsp;&nbsp;if (params.has("config")) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ajax(params.get("config"), handleConfig);<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+Everything is now checked in and tagged as <tt>PLANNING_CALENDAR_LOAD_SHARED_FROM_PARAMETER</tt>.<br/>
+<br/>
+I'm going to carry on developing this, because, as I said, it's something I use, and you can see the latest on the head of the <tt>master</tt> branch of the repository.<br/>
+<br/>
+It's also live at <tt>https://gmmapowell.com/calendar</tt>.<br/>

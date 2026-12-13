@@ -1,0 +1,45 @@
+Finally, we want to be able to change the aspect ratio on the cones, that is, how their base compares to their height.&nbsp; We are going to control this by limiting the scroll wheel action of moving backwards and forwards to the area around the origin and allowing the same gesture further away to cause the radius to expand and contract.<br />
+<h2>
+Calculating the Ratio&nbsp;</h2>
+The first thing I tried was to simply update the radius on the cone but, predictably enough, once you have created the cone it stays created.&nbsp; I suppose it would be possible to remove the cones and create new ones, but that seemed excessive.&nbsp; Instead, what we are going to do is to <i>scale</i>&nbsp;the cone but not symmetrically: we are only going to scale it in the <i>x</i>&nbsp;and <i>z</i>&nbsp;directions.&nbsp; Because scaling is the first operation to be performed in our update sequence, the base of the cone will always be in the <i>xz</i>&nbsp;plane and so scaling in those directions is sufficient.<br />
+<br />
+In order to make this work we need to keep track of the "current intended radius" and express the scaling as a ratio between that and the "actual radius" of the cone.&nbsp; We hardcoded that to 20 earlier, so our first step is to extract that; at the same time we'll extract the height of the cone which is used in a number of different places in the code.<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">var rad = 20;<br />
+var baserad = 20;<br />
+var ht = 50;<br />
+</span>
+</blockquote>
+<h2>
+Identifying the cases</h2>
+Then we need to identify whether we want to continue using the current event handling - moving the cones backwards and forwards - or the new apex angle adjustment based on the mouse location.&nbsp; The mouse events provided are based on the canvas coordinates, but have been adjusted to reflect the origin.&nbsp; Thus by saying "close to center" we really do mean something like within a 60-pixel radius of (0, 0).&nbsp; This function uses Pythagoras' theorem to determine that:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+function closeToCenter(e) {<br />&nbsp; var r = e.x * e.x + e.y * e.y;<br />&nbsp; return r &lt; 3600;<br />
+}<br />
+</span>
+</blockquote>
+<h2>
+The Updated Event Handler</h2>
+<div>
+Finally, we can implement the updated event handler.&nbsp; The existing logic to update the depth is now made conditional on the event being sufficiently close to the center.&nbsp; The new logic that is applied in the other case updates the "current radius" and then scales both the <i>x</i>&nbsp;and <i>z</i>&nbsp;dimensions based on the ratio of the "current radius" to the original "base radius".&nbsp;</div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+if (closeToCenter(e)) {<br />&nbsp; depth -= e.wheel;<br />
+} else {<br />&nbsp; rad -= e.wheel;<br />
+&nbsp; top.scale.x = rad / baserad;<br />
+&nbsp; top.scale.z = rad / baserad;<br />
+&nbsp; bottom.scale.x = rad / baserad;<br />
+&nbsp; bottom.scale.z = rad / baserad;<br />
+}</span></blockquote>
+Either way, the existing code to actually update the object's matrix will be called once the new values have been calculated.<br />
+<h2>
+Summary</h2>
+<div>
+That finishes up our conic section viewer.&nbsp; This post is tagged <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">SHOW_CONES_INTERSECT_PLANE</span>.<br />
+<br />
+The viewer is not as slick or perfect as I would like, but it does work.&nbsp; More importantly, I now feel I have a handle on what it takes to build WebGL applications with PhiloGL.</div>
+<div>
+<br /></div>
+<div>
+Since there is a lot more to WebGL than this, I may well be back to try and dig into additional topics such as custom rendering, blending and the like which seem to require a deeper understanding of the <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">WebGLContext</span>, and possibly even some embedded script programming.</div>

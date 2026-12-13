@@ -1,0 +1,33 @@
+Given that our code didn't work first time, how do we go about debugging it?<br />
+<h2>
+Eclipse integration</h2>
+<div>
+In the console view in Eclipse, there's an option to view the Roku console.&nbsp; When this is selected, it is necessary to enter the IP address of the Roku device.&nbsp; Then the console connects and displays all the information being logged.&nbsp; I have had issues with this "disconnecting" and then it seems to be hard to convince it to reconnect.</div>
+<div>
+<br /></div>
+<div>
+The Roku issues a series of debug messages as it loads, compiles and starts applications.&nbsp; These all appear in the console.&nbsp; All the messages from the translation and compilation process, including any errors and warnings, are also copied onto the console.</div>
+<h2>
+Print Statements</h2>
+<div>
+For logging purposes, it is possible to just use BrightScript print statements.&nbsp; These are automatically channeled into the console stream and will show up in Eclipse.</div>
+<h2>
+Debugger</h2>
+<div>
+The Roku box also offers an&nbsp;<a href="https://developer.roku.com/docs/developer-program/debugging/debugging-channels.md#brightscript-console-port-8085-commands">embedded debugger&nbsp;</a>which operates on port 8085.&nbsp; This is automatically chanelled through the Console View and there is&nbsp;<a href="https://developer.roku.com/docs/developer-program/debugging/debugging-channels.md#accessing-the-debug-console">a debugging console</a>&nbsp;provided.<br />
+<br />
+I haven't yet found any way to set an explicit breakpoint in the code<sup>1</sup>, but from the console it is possible to type CTRL-C at any point to interrupt the flow.&nbsp; The debugger then offers a series of commands that can be used to investigate what's going on.</div>
+<h2>
+Check Access Logs</h2>
+<div>
+With regard to our specific problem, it's possible to consider the server end and see if the file has been accessed from the server.</div>
+<h2>
+Wireshark</h2>
+<div>
+Because this is clearly a network problem, we need to try and debug the communications traffic.&nbsp; The Roku guide actually has a <a href="https://developer.roku.com/docs/developer-program/debugging/capturing-and-decrypting-ssl-packets.md">whole page</a> on the topic.&nbsp; This discusses SSL decryption in some detail; but my MP4 is not on a secure site so it should be possible to debug this without having to decrypt the SSL packets.<br />
+<h2>
+Summary</h2>
+There are a range of tools for debugging Roku applications.&nbsp; Let's see if we can apply these to our problems.</div>
+<hr />
+<sup>1&nbsp;</sup><span style="font-size: x-small;">It turns out you don't add breakpoints as such, but insert <span style="font-family: Courier New, Courier, monospace;">STOP</span> into your code, much like using <span style="font-family: Courier New, Courier, monospace;">debugger</span> in JavaScript
+</span>

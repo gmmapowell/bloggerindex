@@ -1,0 +1,76 @@
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/using-api-gateway-with-java.html"><i>Go to the Table of Contents for the Java API Gateway</i></a><br />
+<br />
+Apologies if that previous post seemed to end abruptly.&nbsp; The simple reason is that I realized I had painted myself into something of a corner.&nbsp; In every other environment I have used, web socket handlers are long-lived, leading to stickiness on the server.&nbsp; That is, the websocket handler goes through a lifecycle of being created, receiving messages and being closed.&nbsp; All on the same in-memory object.<br />
+<br />
+For all I know, API Gateway takes the same approach internally.&nbsp; But the separation of concerns, by which it delegates processing to a lambda, means that even if the actual socket connection is sticky, the lambda which is invoked quite possibly has no recollection of every having dealt with this connection before.<br />
+<br />
+I was hoping that it would be simple enough to "respond" to the "calling" websocket and then defer the broader issues of connections to this post, but (reasonably enough) AWS takes the attitude that all websockets are equal and all must be accessed through the same mechanism.<br />
+<br />
+In a moment, we'll look at that mechanism, but what stopped me in my tracks was a broken abstraction: in the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">WSProcessor</span> abstraction presented in the previous post, the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">open</span> method is handed a <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">WSResponder</span> and expected to hold onto it.&nbsp; We simply can't do that here, because we don't know that an object in a given lambda will see the operations in the correct order.<br />
+<br />
+So it's time for a new abstraction.&nbsp; For now, we don't need to do anything too dramatic, although when we (finally) get around to considering <i>other</i>&nbsp;connections (as well as data storage), we will need to update the abstraction again.<br />
+<br />
+For now, the code can be found in the repository tagged <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">API_GATEWAY_RESPOND</span>.<br />
+<h3>
+The Updated Abstraction</h3>
+In the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">WSProcessor</span> class, we have methods for handling the opening, closing and error conditions on websockets as well as processing messages.&nbsp; In the original abstraction, only the open method is provided with the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">WSResponder</span> object.&nbsp; We need to change that so that the message processing method <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">onText</span> is provided with it every time as well.&nbsp; Remember that <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">WSResponder</span> is just an interface: it doesn't give away how it's implemented; it just sends messages back to where they came from.&nbsp; At the moment, neither <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">error</span> nor <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">close</span> need this handle: they cannot actually respond.<br />
+<br />
+This makes it easy to finish our implementation of <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">onText</span> in <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">CounterSocket</span>:<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; outline: none; padding: 0px;"><span style="color: #333333; font-family: monospace , monospace;"><span style="font-size: 12px; white-space: pre-wrap;">public void onText(WSResponder responder, String text) {
+  responder.send("Length: " + text.length());
+}</span></span><span style="color: rgba(0 , 0 , 0 , 0); font-family: monospace , monospace;"><span style="white-space: pre-wrap;">
+</span></span></code></pre>
+But this obviously won't work until we have completed the behind-the-scenes implementation.<br />
+<h3>
+Posting to Connections in API Gateway</h3>
+The key to writing to connection in API Gateway is to use the <a href="https://docs.aws.amazon.com/AWSJavaSDK/latest/javadoc/com/amazonaws/services/apigatewaymanagementapi/AmazonApiGatewayManagementApi.html"><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">AmazonApiGatewayManagementApi</span></a>&nbsp;interface in their client library.&nbsp; This has a method <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">postToConnection</span> which enables you to send a message to an arbitrary connection by id.<br />
+<br />
+The skeleton code for this seems quite easy.&nbsp; We just "create" one of these somewhere and then call it with an appropriate object.&nbsp; There is a small complexity in that the post method wants a byte buffer, but briefly ignoring character encodings, we can make that happen.<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">AmazonApiGatewayManagementApi wsapi = ...
+PostToConnectionRequest msg = new PostToConnectionRequest();
+msg.setConnectionId(connId);
+msg.setData(ByteBuffer.wrap(text.getBytes()));
+wsapi.postToConnection(msg);
+</code></pre>
+The problems start to come when you try and create the <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">ApiGatewayManagementApi</span> object.&nbsp; First off, you need to include a jar with it in (at time of writing,&nbsp;<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">aws-java-sdk-apigatewaymanagementapi-1.11.688.jar</span>).&nbsp; This also has a string of dependencies (which are automatically resolved if you are using maven or gradle, but make quite a difference in my hand-rolled <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">package.sh</span>).&nbsp; It needs to know how to reach the API Gateway, which requires the current region, the domain name and the stage name:<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">AmazonApiGatewayManagementApi wsapi =
+  AmazonApiGatewayManagementApiClientBuilder.standard()
+    .withEndpointConfiguration(
+       new EndpointConfiguration(domainName + "/" + stage, System.getenv("AWS_REGION"))
+    )
+    .build();
+</code></pre>
+Where can we get these from?&nbsp; The region (as shown) comes from an environment variable.&nbsp; The domain name and stage name are included in the request context, so we can provide these to the function from the calling site.<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public WSResponder responderFor(ServerLogger logger, String connId,
+                                String domainName, String stage) {
+  return new WSResponder() {
+    ...
+  }
+}
+</code></pre>
+The calling site is in <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">ProcessorRequest</span>, well away from user code.<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">wsproc.onText(
+  central.responderFor(logger,
+                       (String)context.get("connectionId"),
+                       (String)context.get("domainName"),
+                       (String)context.get("stage")
+  ),
+  body
+);
+</code></pre>
+Unfortunately, that is not everything that you need.&nbsp; If you run the code in this state, it fails.&nbsp; It actually took me quite a long time to figure out why, in part because (as previously noted), the debug loop when you are depending on lambdas is quite long.<br />
+<br />
+One problem I had was I had failed to understand how to correctly configure the Gateway Management Api (the code shown above is correct, but there are a number of other ways of trying to configure it which are wrong).<br />
+<br />
+But more importantly, I kept getting "OutOfMemory" errors.&nbsp; These are very unusual in normal Java development, but AWS Lambda has a default memory limit of 128MB.&nbsp; Amazingly, 128MB is <i>not</i>&nbsp;enough to load in all the libraries we now need.&nbsp; As I upped the limit, I found (in my environment) that 150MB or so was required.&nbsp; I gave it 256MB and it still didn't work.&nbsp; It kept timing out.&nbsp; I increased the timeout to 25s and it returned (on cold start) in about 15s, and about 3s thereafter.&nbsp; While that probably counts as "working", I wasn't pleased.<br />
+<br />
+It turns out if you increase the memory limit more, you also get a bigger slice of all the other pies: specifically CPU time.&nbsp; I found at around 1GB, I was getting performance I considered acceptable.&nbsp; Your mileage may vary.<br />
+<h3>
+Conclusion</h3>
+I was surprised by how very hard it was just to respond to the client calling you.&nbsp; I can't help feeling I'm missing something - especially since every message returns a response to the gateway and whenever the handler throws an exception the gateway automatically sends a message back to the client.&nbsp; But it certainly doesn't seem to directly couple your response to the gateway response.<br />
+<br />
+There is a further wrinkle which is that I have used lambda proxies everywhere because that seemed to be the best fit when I was working with REST APIs (in particular, being able to obtain headers).&nbsp; There is a lot of information in the documentation about building response routes and response integrations <i>but</i>&nbsp;that only applies if you are using non-proxy integrations.&nbsp; I did not - but possibly should - take the time to investigate that.<br />
+<br />
+I was also surprised by the complexity and slowness of the overall mechanism of writing to clients in general.&nbsp; It concerns me that, if it takes 2-3s just to respond to one client, it is going to be unscalable when we try writing to hundreds of clients.<br />
+<br />
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/integrating-couchbase.html">Next: Integrating Couchbase to Store Connected Clients</a>

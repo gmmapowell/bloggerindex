@@ -1,0 +1,461 @@
+Given that we now have something that works, it's time to start trying to generate "that" (or something like that) from the actual accounts data that we've downloaded and calculated from Google Sheets.<br/>
+<br/>
+I am obviously going to do this by using an iXBRL abstraction and then use that to generate the iXBRL (as XML) from the data using an appropriate class.  I'll need two such classes: one for the accounts and one for the computations.<br/>
+<br/>
+To avoid having to deal with too many errors at once, I'm going to deal with the accounts first, and then come back to the computations; so while I do that, I'm going to go back to giving pathetic excuses for not submitting computations.<br/>
+<br/>
+Starting at the beginning, we have to change <tt>submit</tt> to use an <tt>AccountsGenerator</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;Submit(conf&nbsp;*config.Config)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;utr&nbsp;:=&nbsp;conf.Utr<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;utr&nbsp;==&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;utr&nbsp;=&nbsp;conf.Business.TaxNum<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ctr&nbsp;:=&nbsp;&amp;govtalk.IRenvelope{Business:&nbsp;conf.Business,&nbsp;ReturnType:&nbsp;"new",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Sender:&nbsp;"Company",&nbsp;//&nbsp;the&nbsp;<b>type</b>&nbsp;of&nbsp;business&nbsp;we&nbsp;are,&nbsp;I&nbsp;believe.&nbsp;&nbsp;The&nbsp;schema&nbsp;limits&nbsp;it&nbsp;to&nbsp;a&nbsp;handful&nbsp;of&nbsp;options<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;UTR:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;utr,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PeriodStart:&nbsp;"2025-01-01",&nbsp;PeriodEnd:&nbsp;"2025-12-31",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Turnover:&nbsp;100000.0,&nbsp;TradingProfits:&nbsp;0,&nbsp;LossesBroughtForward:&nbsp;0,&nbsp;TradingNetProfits:&nbsp;0,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CorporationTax:&nbsp;0,<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;AccountsGenerator:&nbsp;conf.AccountsGenerator(),<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;AccountsIXBRL:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"ct600/micro-accounts.xml",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;ComputationIXBRL:&nbsp;"ct600/sample-ctcomp.xhtml",<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NoComputationsReason:&nbsp;"Not&nbsp;within&nbsp;charge&nbsp;to&nbsp;CT",<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_IXBRL_GENERATION:accounts/internal/ct600/submission/submit.go
+</p>What is this <tt>AccountsGenerator</tt>?  It's an interface (one of a pair) that I've introduced in <tt>gnucash/config</tt> (note that because of the code's history, there's also a <tt>ct600/config</tt>).<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;config<br/>
+<br/>
+<b>import</b>&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/ct600/ixbrl"<br/>
+<br/>
+<b>type</b>&nbsp;AccountsGenerator&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Generate()&nbsp;*ixbrl.IXBRL<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;ComputationsGenerator&nbsp;<b>interface</b>&nbsp;{<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_IXBRL_GENERATION:accounts/internal/gnucash/config/generators.go
+</p>And it's created in the config object:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;config<br/>
+<br/>
+<b>import</b>&nbsp;"fmt"<br/>
+<br/>
+<b>type</b>&nbsp;Configuration&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;APIKey&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;OAuth&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Token&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;RedirectPort&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Spreadsheet&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Output&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Business&nbsp;Business<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Accounts&nbsp;[]Account<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Verbs&nbsp;&nbsp;&nbsp;&nbsp;[]Verb<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;VerbMap&nbsp;&nbsp;map[string]*Verb<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(config&nbsp;*Configuration)&nbsp;AccountsGenerator()&nbsp;AccountsGenerator&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;GnuCashAccountsIXBRLGenerator{config:&nbsp;config}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_IXBRL_GENERATION:accounts/internal/gnucash/config/config.go
+</p>The actual implementation class is <tt>GnuCashAccountsIXBRLGenerator</tt> which can be found in <tt>config/accountsixbrl.go</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;config<br/>
+<br/>
+<b>import</b>&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/ct600/ixbrl"<br/>
+<br/>
+<b>type</b>&nbsp;GnuCashAccountsIXBRLGenerator&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config&nbsp;*Configuration<br/>
+}<br/>
+<br/>
+//&nbsp;Generate&nbsp;implements&nbsp;AccountsGenerator.<br/>
+<b>func</b>&nbsp;(g&nbsp;GnuCashAccountsIXBRLGenerator)&nbsp;Generate()&nbsp;*ixbrl.IXBRL&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ixbrl.NewIXBRL()<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_IXBRL_GENERATION:accounts/internal/gnucash/config/accountsixbrl.go
+</p>But I don't imagine it will be long before I move that off into its own package.<br/>
+<br/>
+At the moment, of course, it isn't doing very much; just returning a new <tt>IXBRL</tt> object, which is itself a new concept:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;ixbrl<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/ct600/xml"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/unix-world/smartgoext/xml-utils/etree"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;IXBRL&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(i&nbsp;*IXBRL)&nbsp;AsEtree()&nbsp;*etree.Element&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;xml.ElementWithNesting("html")<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewIXBRL()&nbsp;*IXBRL&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;IXBRL{}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_IXBRL_GENERATION:accounts/internal/ct600/ixbrl/ixbrl.go
+</p>This class is going to (eventually) do a lot of the heavy lifting around iXBRL generation, but for now, it's just returning an empty <tt>&lt;html&gt;</tt> node.<br/>
+<br/>
+Also, for reasons of project circularity, I had to move the <tt>Element*</tt> code out of <tt>govtalk</tt> and into its own package, <tt>xml</tt>. This makes the checkin quite a bit bigger that would otherwise be necessary.<br/>
+<br/>
+Not surprisingly, it doesn't work all that well:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2 error(s) reported:<br/>
+&nbsp;&nbsp;Code  Raised By            Location   Type       Message                                           <br/>
+&nbsp;&nbsp;3001  Department                      business   The submission of this document has failed due to departmental specific business logic in the Body tag.<br/>
+&nbsp;&nbsp;4065  ChRIS                /hd:GovTalkMessage[1]/hd:Body[1]/ct:IRenvelope[1]/ct:CompanyTaxReturn[1]/ct:AttachedFiles[1]/ct:XBRLsubmission[1]/ct:Accounts[1]/ct:Instance[1]/ct:InlineXBRLDocument[1]/ct:html[1] schema     Invalid content found at element 'html'           <br/>
+submission failed: 2 error(s) reported<br/>
+</span>
+</blockquote>
+<h2>Generating an Outline
+</h2>
+Regardless of the content of an iXBRL file, it will have some standard features: a set of schemas in the <tt>html</tt> element; a head; a body; a hidden <tt>ix:header</tt> element; and a series of pages.  We are going to encode this structure into our <tt>IXBRL</tt> class.<br/>
+<br/>
+Here's a start:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;ixbrl<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/ct600/xml"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/unix-world/smartgoext/xml-utils/etree"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;IXBRL&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;title&nbsp;string<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(i&nbsp;*IXBRL)&nbsp;AsEtree()&nbsp;*etree.Element&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;metaContent&nbsp;:=&nbsp;xml.ElementWithNesting("meta")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;metaContent.Attr&nbsp;=&nbsp;append(metaContent.Attr,&nbsp;etree.Attr{Key:&nbsp;"content",&nbsp;Value:&nbsp;"application/xhtml+xml;&nbsp;charset=UTF-8"},&nbsp;etree.Attr{Key:&nbsp;"http-equiv",&nbsp;Value:&nbsp;"Content-Type"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;title&nbsp;:=&nbsp;xml.ElementWithText("title",&nbsp;i.title)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;head&nbsp;:=&nbsp;xml.ElementWithNesting("head",&nbsp;metaContent,&nbsp;title)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;body&nbsp;:=&nbsp;xml.ElementWithNesting("body",&nbsp;i.ixHeader())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;xml.ElementWithNesting("html",&nbsp;head,&nbsp;body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Key:&nbsp;"xmlns",&nbsp;Value:&nbsp;"http://www.w3.org/1999/xhtml"},&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"xsi",&nbsp;Value:&nbsp;"http://www.w3.org/2001/XMLSchema-instance"})<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"ix",&nbsp;Value:&nbsp;"http://www.xbrl.org/2013/inlineXBRL"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"ixt",&nbsp;Value:&nbsp;"http://www.xbrl.org/inlineXBRL/transformation/2010-04-20"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"ixt2",&nbsp;Value:&nbsp;"http://www.xbrl.org/inlineXBRL/transformation/2011-07-31"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"xbrli",&nbsp;Value:&nbsp;"http://www.xbrl.org/2003/instance"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"xbrldi",&nbsp;Value:&nbsp;"http://xbrl.org/2006/xbrldi"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"link",&nbsp;Value:&nbsp;"http://www.xbrl.org/2003/linkbase"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"xlink",&nbsp;Value:&nbsp;"http://www.w3.org/1999/xlink"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"iso4217",&nbsp;Value:&nbsp;"http://www.xbrl.org/2003/iso4217"})<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(i&nbsp;*IXBRL)&nbsp;ixHeader()&nbsp;*etree.Element&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ixhidden&nbsp;:=&nbsp;xml.ElementWithNesting("ix:hidden")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ixrefs&nbsp;:=&nbsp;xml.ElementWithNesting("ix:references")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ixresources&nbsp;:=&nbsp;xml.ElementWithNesting("ix:resources")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ixheader&nbsp;:=&nbsp;xml.ElementWithNesting("ix:header",&nbsp;ixhidden,&nbsp;ixrefs,&nbsp;ixresources)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;xml.ElementWithNesting("div",&nbsp;ixheader)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Key:&nbsp;"style",&nbsp;Value:&nbsp;"display:&nbsp;none"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewIXBRL()&nbsp;*IXBRL&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;IXBRL{}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_IXBRL_GENERATE_OUTLINE:accounts/internal/ct600/ixbrl/ixbrl.go
+</p>I'm going to say it's an improvement, even though we now have three errors rather than just 2:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+3 error(s) reported:<br/>
+&nbsp;&nbsp;Code  Raised By            Location   Type       Message                                           <br/>
+&nbsp;&nbsp;3001  Department                      business   The submission of this document has failed due to departmental specific business logic in the Body tag.<br/>
+&nbsp;&nbsp;0     ChRIS                Accounts   xbrl.core.xml.SchemaValidationError.cvc-complex-type<i>2</i>4_b cvc-complex-type.2.4.b: The content of element 'ix:hidden' is not complete. One of '{"http://www.xbrl.org/2013/inlineXBRL":footnote, "http://www.xbrl.org/2013/inlineXBRL":fraction, "http://www.xbrl.org/2013/inlineXBRL":nonFraction, "http://www.xbrl.org/2013/inlineXBRL":nonNumeric, "http://www.xbrl.org/2013/inlineXBRL":tuple}' is expected.<br/>
+&nbsp;&nbsp;0     ChRIS                Accounts   xbrl.core.xml.SchemaValidationError.cvc-complex-type<i>2</i>4_b cvc-complex-type.2.4.b: The content of element 'ix:references' is not complete. One of '{"http://www.xbrl.org/2003/linkbase":schemaRef, "http://www.xbrl.org/2003/linkbase":linkbaseRef}' is expected.<br/>
+submission failed: 3 error(s) reported<br/>
+</span>
+</blockquote>
+<h2>Generating Accounts Structure
+</h2>
+To make further progress, we need to start adding more abstractions and providing those from the Accounts Generator.  You may have noticed that we already slipped a <tt>title</tt> member into the IXBRL struct. We'll now add a <tt>schema</tt> to that (which is the schema to be defined in <tt>ix:references</tt>) and add lists for custom schema definitions and hidden properties<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;IXBRL&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;schema&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;title&nbsp;&nbsp;string<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hidden&nbsp;&nbsp;[]*IXProp<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;schemas&nbsp;[]*ixSchema<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;ixSchema&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;id,&nbsp;schema&nbsp;string<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;IXProp&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Type&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Context&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Name&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Format&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Decimals&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Unit&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Text&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+}<br/>
+<br/>
+const&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;NonNumeric&nbsp;=&nbsp;iota<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;(i&nbsp;*IXBRL)&nbsp;AddSchema(id,&nbsp;schema&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;i.schemas&nbsp;=&nbsp;append(i.schemas,&nbsp;&amp;ixSchema{id:&nbsp;id,&nbsp;schema:&nbsp;schema})<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(i&nbsp;*IXBRL)&nbsp;AddHidden(h&nbsp;*IXProp)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;i.hidden&nbsp;=&nbsp;append(i.hidden,&nbsp;h)<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_GENERATE_ACCOUNTS_STRUCTURE:accounts/internal/ct600/ixbrl/ixbrl.go
+</p>We can now make sure to include those schemas along with the pre-defined ones:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(i&nbsp;*IXBRL)&nbsp;AsEtree()&nbsp;*etree.Element&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;metaContent&nbsp;:=&nbsp;xml.ElementWithNesting("meta")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;metaContent.Attr&nbsp;=&nbsp;append(metaContent.Attr,&nbsp;etree.Attr{Key:&nbsp;"content",&nbsp;Value:&nbsp;"application/xhtml+xml;&nbsp;charset=UTF-8"},&nbsp;etree.Attr{Key:&nbsp;"http-equiv",&nbsp;Value:&nbsp;"Content-Type"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;title&nbsp;:=&nbsp;xml.ElementWithText("title",&nbsp;i.title)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;head&nbsp;:=&nbsp;xml.ElementWithNesting("head",&nbsp;metaContent,&nbsp;title)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;body&nbsp;:=&nbsp;xml.ElementWithNesting("body",&nbsp;i.ixHeader())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;xml.ElementWithNesting("html",&nbsp;head,&nbsp;body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Key:&nbsp;"xmlns",&nbsp;Value:&nbsp;"http://www.w3.org/1999/xhtml"},&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"xsi",&nbsp;Value:&nbsp;"http://www.w3.org/2001/XMLSchema-instance"})<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"ix",&nbsp;Value:&nbsp;"http://www.xbrl.org/2013/inlineXBRL"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"ixt",&nbsp;Value:&nbsp;"http://www.xbrl.org/inlineXBRL/transformation/2010-04-20"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"ixt2",&nbsp;Value:&nbsp;"http://www.xbrl.org/inlineXBRL/transformation/2011-07-31"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"xbrli",&nbsp;Value:&nbsp;"http://www.xbrl.org/2003/instance"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"xbrldi",&nbsp;Value:&nbsp;"http://xbrl.org/2006/xbrldi"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"link",&nbsp;Value:&nbsp;"http://www.xbrl.org/2003/linkbase"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"xlink",&nbsp;Value:&nbsp;"http://www.w3.org/1999/xlink"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;"iso4217",&nbsp;Value:&nbsp;"http://www.xbrl.org/2003/iso4217"})<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;s&nbsp;:=&nbsp;range&nbsp;i.schemas&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Space:&nbsp;"xmlns",&nbsp;Key:&nbsp;s.id,&nbsp;Value:&nbsp;s.schema})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_GENERATE_ACCOUNTS_STRUCTURE:accounts/internal/ct600/ixbrl/ixbrl.go
+</p>Then in the <tt>ix:header</tt>, we can add the hidden elements:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(i&nbsp;*IXBRL)&nbsp;ixHeader()&nbsp;*etree.Element&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ixhidden&nbsp;:=&nbsp;xml.ElementWithNesting("ix:hidden")<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;ixp&nbsp;:=&nbsp;range&nbsp;i.hidden&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ixhidden.AddChild(ixp.AsEtree())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+</span>And then the <tt>ix:references</tt> section should include the schema link:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;schemaLink&nbsp;:=&nbsp;xml.ElementWithNesting("link:schemaRef")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;schemaLink.Attr&nbsp;=&nbsp;append(schemaLink.Attr,&nbsp;etree.Attr{Space:&nbsp;"xlink",&nbsp;Key:&nbsp;"href",&nbsp;Value:&nbsp;i.schema})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;schemaLink.Attr&nbsp;=&nbsp;append(schemaLink.Attr,&nbsp;etree.Attr{Space:&nbsp;"xlink",&nbsp;Key:&nbsp;"type",&nbsp;Value:&nbsp;"simple"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ixrefs&nbsp;:=&nbsp;xml.ElementWithNesting("ix:references",&nbsp;schemaLink)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ixresources&nbsp;:=&nbsp;xml.ElementWithNesting("ix:resources")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ixheader&nbsp;:=&nbsp;xml.ElementWithNesting("ix:header",&nbsp;ixhidden,&nbsp;ixrefs,&nbsp;ixresources)<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_GENERATE_ACCOUNTS_STRUCTURE:accounts/internal/ct600/ixbrl/ixbrl.go
+</p>Then we need to go to the <tt>AccountsGenerator</tt> and make it generate the appropriate elements:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+//&nbsp;Generate&nbsp;implements&nbsp;AccountsGenerator.<br/>
+<b>func</b>&nbsp;(g&nbsp;*GnuCashAccountsIXBRLGenerator)&nbsp;Generate()&nbsp;*ixbrl.IXBRL&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;ixbrl.NewIXBRL(g.config.Business.Name+"&nbsp;-&nbsp;Financial&nbsp;Statements",&nbsp;"https://xbrl.frc.org.uk/FRS-102/2025-01-01/FRS-102-2025-01-01.xsd")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.AddSchema("bus",&nbsp;"http://xbrl.frc.org.uk/cd/2025-01-01/business")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.AddHidden(&amp;ixbrl.IXProp{Type:&nbsp;ixbrl.NonNumeric,&nbsp;Context:&nbsp;"CY",&nbsp;Name:&nbsp;"bus:NameProductionSoftware",&nbsp;Text:&nbsp;"Ziniki&nbsp;HMRC"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_GENERATE_ACCOUNTS_STRUCTURE:accounts/internal/gnucash/config/accountsixbrl.go
+</p>And then we can try submitting again:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2 error(s) reported:<br/>
+&nbsp;&nbsp;Code  Raised By            Location   Type       Message                                           <br/>
+&nbsp;&nbsp;3001  Department                      business   The submission of this document has failed due to departmental specific business logic in the Body tag.<br/>
+&nbsp;&nbsp;0     ChRIS                Accounts   xbrl.ixbrl.UnknownContext Cannot find context definition with id 'CY' on element '{http://xbrl.frc.org.uk/cd/2025-01-01/business}NameProductionSoftware'.<br/>
+submission failed: 2 error(s) reported<br/>
+</span>
+</blockquote>
+So, yes, we have referencede the context <tt>CY</tt> (for current year) but we haven't defined it.  Let's do that.<br/>
+<h2>Defining Contexts
+</h2>
+Contexts are by far the most confusing aspects of this whole iXBRL thing (in my opinion, at least).  I have gained some insight by reducing the computations iXBRL file to a minimal skeleton.  In spite of the fact that the computations only cover one year, I still need four contexts.  There appear to be two reasons for this: one is that there are things that want an "instant" (or at least a single date) when a fact is true, while others want a date range (such as a financial year); and the other is that there are multiple "dimensions" which are needed for a given fact, and the context must include those dimensions explicitly.<br/>
+<br/>
+I also notice from the <tt>micro-accounts.xml</tt> file which I'm currently trying to recreate computationally, that there is an <tt>xbrli:entity</tt> element with an <tt>xbrli:identifier</tt> and an optional <tt>xbrli:segment</tt> with an <tt>explicitMember</tt>.  Hopefully, we'll discover why these exist as we go through the process.<br/>
+<br/>
+But for now, let's just define the context that we need:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+//&nbsp;Generate&nbsp;implements&nbsp;AccountsGenerator.<br/>
+<b>func</b>&nbsp;(g&nbsp;*GnuCashAccountsIXBRLGenerator)&nbsp;Generate()&nbsp;*ixbrl.IXBRL&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;ixbrl.NewIXBRL(g.config.Business.Name+"&nbsp;-&nbsp;Financial&nbsp;Statements",&nbsp;"https://xbrl.frc.org.uk/FRS-102/2025-01-01/FRS-102-2025-01-01.xsd")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.AddSchema("bus",&nbsp;"http://xbrl.frc.org.uk/cd/2025-01-01/business")<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.AddContext(&amp;ixbrl.Context{ID:&nbsp;"CY",&nbsp;IdentifierScheme:&nbsp;"http://www.companieshouse.gov.uk/",&nbsp;Identifier:&nbsp;g.config.Business.ID,&nbsp;FromDate:&nbsp;ixbrl.NewDate(g.config.Ranges["Curr"].Start),&nbsp;ToDate:&nbsp;ixbrl.NewDate(g.config.Ranges["Curr"].End)})<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;ret.AddHidden(&amp;ixbrl.IXProp{Type:&nbsp;ixbrl.NonNumeric,&nbsp;Context:&nbsp;"CY",&nbsp;Name:&nbsp;"bus:NameProductionSoftware",&nbsp;Text:&nbsp;"Ziniki&nbsp;HMRC"})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_FIRST_CONTEXT:accounts/internal/gnucash/config/accountsixbrl.go
+</p>Which obviously depends on the existence of a context object:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;IXBRL&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;schema&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;title&nbsp;&nbsp;string<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hidden&nbsp;&nbsp;&nbsp;[]*IXProp<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;schemas&nbsp;&nbsp;[]*ixSchema<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;contexts&nbsp;[]*Context<br/>
+</span>}<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Context&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ID&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;IdentifierScheme&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Identifier&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;FromDate&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Date<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ToDate&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Date<br/>
+}<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(i&nbsp;*IXBRL)&nbsp;AddContext(c&nbsp;*Context)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;i.contexts&nbsp;=&nbsp;append(i.contexts,&nbsp;c)<br/>
+}<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(cx&nbsp;*Context)&nbsp;AsEtree()&nbsp;*etree.Element&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;xml.ElementWithNesting("xbrli:context")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Attr&nbsp;=&nbsp;append(ret.Attr,&nbsp;etree.Attr{Key:&nbsp;"id",&nbsp;Value:&nbsp;cx.ID})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;entity&nbsp;:=&nbsp;xml.ElementWithNesting("xbrli:entity")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;identifier&nbsp;:=&nbsp;xml.ElementWithNesting("xbrli:identifier")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;identifier.Attr&nbsp;=&nbsp;append(identifier.Attr,&nbsp;etree.Attr{Key:&nbsp;"scheme",&nbsp;Value:&nbsp;cx.IdentifierScheme})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;entity.AddChild(identifier)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.AddChild(entity)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;period&nbsp;:=&nbsp;xml.ElementWithNesting("xbrli:period")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sd&nbsp;:=&nbsp;xml.ElementWithText("xbrli:startDate",&nbsp;cx.FromDate.isoDate)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;period.AddChild(sd)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ed&nbsp;:=&nbsp;xml.ElementWithText("xbrli:endDate",&nbsp;cx.ToDate.isoDate)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;period.AddChild(ed)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.AddChild(period)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_FIRST_CONTEXT:accounts/internal/ct600/ixbrl/ixbrl.go
+</p>Most of the work here is obviously done in <tt>AsEtree</tt>, which converts the context created above into the appropriate XML.<br/>
+<br/>
+Finally, we have previously hacked in the date ranges, but that is no longer acceptable, so they are now part of the configuration file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Configuration&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;APIKey&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;OAuth&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Token&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;RedirectPort&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Spreadsheet&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Output&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Business&nbsp;Business<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;Ranges&nbsp;&nbsp;&nbsp;map[string]DateRange<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;Accounts&nbsp;[]Account<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Verbs&nbsp;&nbsp;&nbsp;&nbsp;[]Verb<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;VerbMap&nbsp;&nbsp;map[string]*Verb<br/>
+}<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;DateRange&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Start&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;End&nbsp;&nbsp;&nbsp;string<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_FIRST_CONTEXT:accounts/internal/gnucash/config/config.go
+</p>And then we can try submitting again:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+16 error(s) reported:<br/>
+&nbsp;&nbsp;Code  Raised By            Location   Type       Message                                           <br/>
+&nbsp;&nbsp;3001  Department                      business   The submission of this document has failed due to departmental specific business logic in the Body tag.<br/>
+&nbsp;&nbsp;3312  ChRIS                Accounts   business   Company Reference Number (bus:UKCompaniesHouseRegisteredNumber) is missing.<br/>
+&nbsp;&nbsp;3318  ChRIS                Accounts   business   The period to which this Return's Accounts applies does not coincide with the effective from/to dates of the referenced Accounts Taxonomy. Please correct and re-submit.<br/>
+&nbsp;&nbsp;3312  ChRIS                Accounts   business   Legal form of entity (bus:LegalFormEntity) is missing.<br/>
+&nbsp;&nbsp;3312  ChRIS                Accounts   business   Accounts type, full or abbreviated (bus:AccountsType) is missing.<br/>
+&nbsp;&nbsp;3312  ChRIS                Accounts   business   Balance Sheet Date of Approval (core:DateAuthorisationFinancialStatementsForIssue) is missing.<br/>
+&nbsp;&nbsp;3312  ChRIS                Accounts   business   Description of principal activities (bus:DescriptionPrincipalActivities) is missing.<br/>
+&nbsp;&nbsp;3312  ChRIS                Accounts   business   Accounts status, audited or unaudited (bus:AccountsStatusAuditedOrUnaudited) is missing.<br/>
+&nbsp;&nbsp;3312  ChRIS                Accounts   business   Trading/non-trading indicator (bus:EntityTradingStatus) is missing.<br/>
+&nbsp;&nbsp;3312  ChRIS                Accounts   business   Accounting standards applied (bus:AccountingStandardsApplied) is missing.<br/>
+&nbsp;&nbsp;3312  ChRIS                Accounts   business   Period Start Date (bus:StartDateForPeriodCoveredByReport) is missing.<br/>
+&nbsp;&nbsp;3312  ChRIS                Accounts   business   Balance Sheet Date (bus:BalanceSheetDate) is missing.<br/>
+&nbsp;&nbsp;3312  ChRIS                Accounts   business   Period End Date (bus:EndDateForPeriodCoveredByReport) is missing.<br/>
+&nbsp;&nbsp;3312  ChRIS                Accounts   business   Company Name (bus:EntityCurrentLegalOrRegisteredName) is missing.<br/>
+&nbsp;&nbsp;3312  ChRIS                Accounts   business   Dormant/non-dormant indicator (bus:EntityDormantTruefalse) is missing.<br/>
+&nbsp;&nbsp;3312  ChRIS                Accounts   business   Name of Director Approving Balance Sheet (core:DirectorSigningFinancialStatements) is missing.<br/>
+submission failed: 16 error(s) reported<br/>
+</span>
+</blockquote>
+After months of struggling with errors that make no sense, I finally feel a sense of relief at the appearance of this list of errors.  It makes sense!  Yes, that is a fairly accurate summary of some (all?) of the things I still have to do.<br/>
+<h2>Conclusion
+</h2>
+We have done the outline of the submission.  I think most of the next chunk of work is fairly boilerplate, so I'm going to do it off camera (although I'll still check in publicly).  I'll probably return with the next episode when it's time to put the actual accounts and computations into the iXBRL.<br/>

@@ -1,0 +1,130 @@
+I don't like duplication.  And I generally don't like graphical things.  I do, on the other hand, like things that are shared seamlessly between environments.<br/>
+<br/>
+So when it comes to writing documents, I have moved towards <i>writing</i> everything in Google Docs.  But I don't <i>format</i> anything there.  At least, I don't use the Google Docs formatting tools.<br/>
+<br/>
+One reason is that I prefer structure over appearance: while it's important to me to be able to indicate that I want certain words to be <b>bold</b> or <i>italic</i> at the drop of a hat, I want to be explicit about chapter and section breaks and not have to guess what's going on based on fonts.<br/>
+<br/>
+So when I was writing a movie script during lockdown, I didn't "format" it in my word processor, I just wrote what came naturally and then said "I'll write a program to transform that to the appropriate standard".  And I did.<br/>
+<br/>
+It was a quick hack, and it was somewhat experimental - it involved downloading from Google Docs, and it involved generating PDFs.  And while I had sort of done those things before, all of this was basically new to me, so I just went ahead and did it.  And I hardcoded things like styles as well.<br/>
+<br/>
+When I wanted to format some documentation, I thought "well, I've got that, so I could just...".<br/>
+<br/>
+When I wanted to write a book, I said "well, it isn't so very different...".<br/>
+<br/>
+When I became completely bored of formatting this blog in the Blogger tools, I said, "well, I could integrate with Blogger...".<br/>
+<br/>
+When I wanted to work on a presentation, I said, "it would be cool if I could extend this..."<br/>
+<br/>
+And now I have a mess.<br/>
+<h2>The Good
+</h2>
+The good news is that with the amount of experience I have, I did at least lay out a basic design and structure first time up that reflects at least a four-stage pipeline.  There are the obvious two stages of "front end" (parsing all the input files into an intermediate form) and "back end" (turning that into something readable).  There are also the stages of collecting the input files (e.g. from Google Drive) and uploading the final result somewhere (e.g. to Blogger).  The process of configuring the tool might be considered a separate stage (or two).  So we can say that there are six stages, and they are largely separated in the code.<br/>
+<ul>
+<li>Read a configuration file,
+<li>Configure the tool, finding any local files and loading modules,
+<li>Download source files from all appropriate remote locations,
+<li>Parse the source files,
+<li>Generate the output file(s),
+<li>Upload the files.
+</ul>
+The individual processors are currently all classes in separate packages within the project, and have a flexible configuration mechanism.  A lot of the processors use inheritance to share code, although in a haphazard way.<br/>
+<h2>The Bad
+</h2>
+Everything is currently monolithic and in the same project, and there is no ability to extend this.<br/>
+<br/>
+There is quite a bit of duplication.  For example, I have two different pieces of code (which work slightly differently) to access GIT repositories - one for the documentation tool and one for the blogger tool.<br/>
+<br/>
+There are basically no tests of any description.<br/>
+<h2>The Ugly
+</h2>
+This is not really a piece of software that "does one thing well".  In fact, it does a whole bunch of different things fairly well, but with no real consistency or vision.  In other words, it's a hack.<br/>
+<br/>
+I guess in a lot of ways, that's what I paid for when I built it.  But it's not what I want now, and certainly not what I want going forward.<br/>
+<br/>
+Often I up my game when I want to add new features.  I don't see how to add a new feature without retrenching.  On this occasion, however, it's just simply that I've reached a point where I can see more clearly what to "do one thing well" would look like.  And thus how to factor (or modularize) this whole thing correctly.<br/>
+<br/>
+For now, I'm going to do it all within one project, but I want to build it out to be extensible across multiple projects.<br/>
+<h2>The Larger Design Space
+</h2>
+In the original version of his paper on <a href='https://dl.acm.org/doi/pdf/10.1145/99370.99385'>the spineless, tagless, G-machine</a>, Simon Peyton-Jones described how different implementations of functional language machines originally "appeared as isolated 'islands'" but later it was possible to see how they related to each other in a "larger design space".  Something very similar has happened here: I have five or six applications all of which fall into the overall design space of "converted annotated input from somewhere (possibly with additional metadata from elsewhere) into some readable document somewhere".<br/>
+<br/>
+That is the one thing we want to do well.  Including, of necessity, the task of finding all the modules that the user wants to incorporate and plugging them all together.<br/>
+<h2>Testing and Testability
+</h2>
+One thing I'm going to insist on as we do this is that everything I build should be testable at multiple levels:<br/>
+<ul>
+<li>I want lots of unit tests wrapped around the individual "functions" within modules;
+<li>I want to be able to test the configuration tool works correctly;
+<li>I want some tests which assert that the interfaces to the external world (e.g. Google Drive, Blogger, git) work;
+<li>I want the ability to create "golden" tests for whole phases - particularly the "front end" - that enable me to assert that certain collections of features work together nicely.
+</ul>
+I tend to distinguish between testing and testability for a couple of reasons: one is that I am simply not very good at always "testing first" - I am often driven more by the overall goal or sweep of a story rather than specifically writing tests; the other is that it takes a lot more effort to make something testable than it does to write a specific test - so once you have made something "testable", it becomes a lot easier to actually test it.<br/>
+<br/>
+My goal of this rescue project is to do the hard yards of making everything testable.  I can then write tests as and when I feel like it.<br/>
+<h2>Testability and the File System
+</h2>
+"Always design to interfaces, not classes", we are told, and then we are given filesystem abstractions that are nothing like that.  I don't understand why.<br/>
+<br/>
+Over my life, I have tried fifty different ways to resolve and simplify the poor tools that we are given for dealing with files.  So here is number 51.  The main goal is testability, but I'm also keen on reducing bloat, making sure that it is easy to do the things I want to do, thus reducing duplication, and encouraging a "tell-don't-ask" style.<br/>
+<h3>The Universe/World/Region/Place model
+</h3>
+If you start of thinking about "content" rather than files, you immediately move to something like a URI notation rather than a path.  I'm going for something similar, except I want more "active" objects rather than just a path that you then need to do something with.<br/>
+<br/>
+So every content document is somewhere in "the Universe".  This "Universe" consists of providers, some of which are going to be on your local filesystem, some could be on remote servers (such as NFS or SMB), some could be in databases, and some could be in the cloud (Google Drive, iCloud or S3).  I am going to model each of these providers as a "World", although I accept that there might be situations where a single provider would offer multiple "Worlds" for some reason (e.g. AWS might offer S3v1 and S3v2, built against V1 and V2 of the S3 client library).<br/>
+<br/>
+Each world can offer a default "root" and multiple named "roots".  A root is basically the starting point for navigation and gives you access to a "Region".  Loosely, a "Region" corresponds to a directory, a folder, a label or a prefix (in S3).  Each Region can then nest other Regions, and finally, within some Regions it is possible to find "Place"s.  A Place is simply a content file.<br/>
+<br/>
+The only solid class you need to create to make all of this happen is the Universe - after that, you go the Universe to ask it for a World; you ask the World for a Region; Regions for subregions and Places; and you ask Places for their contents.<br/>
+<br/>
+Each of these objects also has other operations you can perform - such as creating new Regions and Places, or writing to a Place.  And each of these operations happens by interacting with an object you have already been given, <i>not</i> by creating a new concrete reader or writer implementation.<br/>
+<br/>
+This, of course, makes the whole thing testable:  simply have your <tt>main()</tt> implementation create the "real" Universe and pass it in to your code; alternatively, create a double of the Universe (or smaller object) in your test code and pass that in to a class under test.<br/>
+<br/>
+In addition to be testable, this is also extensible: either explicitly or by using a service provider model, it is possible to have the "real" Universe pick up drivers for other Worlds and configure them appropriately.  As long as they implement all the necessary methods, they should just slot straight in.<br/>
+<h4>Initial Impressions
+</h4>
+Basically, I'm really happy with this.  It took me a couple of days (admittedly, spread out over a week or two, but that's just the pace at which I'm working at the moment) to convert everything and implement most of this, along with unit tests and integration tests against Google Drive.<br/>
+<br/>
+One of the things that I struggled with was how much of the code was very similar and extracting that.  I don't think I want all of these things to inherit from some base classes, so I created some utility classes instead that can take the abstract references (to Worlds, Regions and Places) and then do the hard work in a central place.  One of the things I wanted Places to do was offer a <tt>lines</tt> method, that did all the hard work to provide the contents of the Place one line at a time: I found myself duplicating code about <tt>LineNumberReader</tt>s all over the place.  Of course, I don't want to do that; I want to share that code, while having the code that can acquire a <tt>Reader</tt> from the Place.<br/>
+<h2>Configuration and Modularity
+</h2>
+In every project, there is a "bootstrapping" problem.  In this case, it is: "how do you find the configuration file?".  There are two parts to the answer to this question.  The first part is that the application is going to take exactly one command-line argument, which is the name of the configuration file.  The second part is that the configuration file must be somewhere in "the Universe" before configuration happens.  For me, for now, that means it is on my local file system, and the driver for the local filesystem is loaded into "the Universe" in <tt>main()</tt>.  After that, other worlds can be configured as modules in the configuration file.<br/>
+<br/>
+This is, of course, not the only way of doing this.  One alternative is to use some kind of "service provider" pattern in which any World implementation found on the classpath is automatically added to the Universe <b>before</b> looking for the configuration file.  I have done this in other places on other occasions.  I have never been as happy with it as I would have liked.  It gives the <i>appearance</i> of reducing duplication, because you are not specifying a driver both in the classpath and in the configuration file.  And when everything works, this is great.  But when things do not work, you can spend forever trying to track down an obscure bug (I had this recently trying to use the <tt>javax.mail</tt> replacement: there was a nested dependency I had not included, and none of my IMAP messages were being decoded; four hours of my life I will not get back).  But the thing is, at the end of the day, we are not talking about <i>true</i> duplication here: the classpath specifies where to look for what drivers are <b>available</b>; the configuration file selects which of these should be <b>used</b>.  The real advantage is that if you want to use something that is not available, you fail early: an error message tells you that the driver you want is not available.<br/>
+<h2>A Modular Pipeline
+</h2>
+So, basically the tool that we are building is a configurable pipeline which:<br/>
+<ul>
+<li>Reads the configuration file;
+<li>Identifies the modules to be loaded and loads them;
+<li>Figures out which modules should be used in this configuration;
+<li>Configures them with any options the user might have provided;
+<li>Asks the "download" modules to collect all the relevant files;
+<li>Asks the "front end" modules to interpret the files and produce an intermediate form;
+<li>Asks the "back end" modules to convert the intermediate form into a final form;
+<li>Asks the "distribution" modules to upload files as necessary.
+</ul>
+Note the plurals there.  I think it is very reasonable that you could want, for example, multiple sources for your input files.  Possibly multiple locations from the same system, or possibly a combination of systems (e.g. some local files and some from Google Drive).  It's also possible you want to generate PDF, EPUB and HTML from the same intermediate form.<br/>
+<br/>
+The core code then, should be very simple.  Probably 20-30 classes with a total of about 1-2 kloc.  All the hard work will be done in the modules.  But this is great, because the more modular everything is, the easier it is to test close to the bone.  The main code should be very short indeed (10 lines?) with only a couple of concrete class names being invoked in order to get everything started.<br/>
+<h2>Testing from the Top
+</h2>
+But the current implementation has few, if any, tests.  How do I know if I'm going to break anything?<br/>
+<br/>
+Good question.  I'm going to have a three part strategy:<br/>
+<ul>
+<li>First off, I can eyeball things if I want to.  For example, I'm writing this blog post in parallel with making the changes, and I'm checking through it as I go.  If I break something obvious in the Blogger pipeline, it will show up.
+<li>I can compare "before" and "after" files somewhat automatically.  For example, I can generate (but not upload), all my historical blog posts and then compare the output HTML to the HTML actually on my blog.  Actually, I think I could add a different "distribution" module which directly compared the generated HTML to what's already up there (rather than uploading it).  I love it when you can use something you're developing to help you solve its own problems!  It is possible to do much the same for PDF using Acrobat.
+<li>I am going to (early on) add code to "capture" the intermediate form in a file.  After doing this, I will be able to write "golden tests" for the front end which transform a known input in a test directory and then assert that it generates the correct intermediate form.
+</ul>
+And then I hope to strangle the rest of it by adding more and more tests.<br/>
+<h2>Right Now
+</h2>
+I've implemented the "Universe" model - at least as far I need to - although I still want to clean it up and factor more things out.<br/>
+<br/>
+Before getting in to the hard work, I want to save the intermediate form to a file to make "big picture" testing easier.<br/>
+<br/>
+Then I want to try and separate out the "pipeline" from the modules, while currently hardwiring in the modules so that things keep on working.  My goal is to try and reduce <tt>main()</tt> to about 10 lines which reflect the claims I made above about it being an 8 step pipeline.<br/>
+<br/>
+I'm not going to blog continously about this, (or generally provide code samples), but you can find all of the code on <a href='git@github.com:gmmapowell/scriptFormatter.git'>github</a>.  From time to time, particularly if I have done anything interesting, or feel I have achieved something clear, I may follow up with another post.<br/>

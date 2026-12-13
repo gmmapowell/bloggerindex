@@ -1,0 +1,259 @@
+Looking at these tools, I'm not quite sure where to start. As I often do, when forced into a corner I try and find a working example.&nbsp; Roku offer a&nbsp;<a href="https://github.com/rokudev/samples">github repository</a>&nbsp;of samples, one of which is a&nbsp;<a href="https://github.com/rokudev/samples/tree/master/media/VideoExample">VideoExample</a>.&nbsp; Unfortunately, at least in my environment, the official sample doesn't work any better than mine - it starts and then hangs trying to load the video.&nbsp; It doesn't help that their example has suffered software rot and references a URL that even curl can't load - although the problem is just that the server has been made secure in the meantime and the URL needs to be changed to reflect that.<br />
+<div>
+<br /></div>
+<div>
+There are a number of other problems with the sample, including only supporting SD resolution, requiring the Roku to switch to 720p - which my monitor does&nbsp;<i>not</i>&nbsp;support.</div>
+<div>
+<br />
+I went and looked at the access logs - the file is not being referenced.<br />
+<br />
+Using wireshark seemed to show up nothing, but it can be a difficult tool to use and I'm not 100% sure I'm capturing all the traffic I need too.<br />
+<br /></div>
+<div>
+So what else can we do?&nbsp; Well, the debugger looks promising.<br />
+<h2>
+Debugging BrightScript</h2>
+<div>
+I don't really know what I'm doing, so I'm guessing based on the description in the previous post.</div>
+<div>
+<br /></div>
+<div>
+I run up the application and wait for it to hang.&nbsp; While I'm doing this, it spits out a bunch of debug statements:</div>
+<div>
+<br /></div>
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">04-19 19:53:03.969 [beacon.signal] |AppLaunchInitiate ---------&gt; TimeBase(0)</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">04-19 19:53:03.972 [beacon.signal] |AppCompileInitiate --------&gt; TimeBase(3 ms)</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">04-19 19:53:03.973 [scrpt.cmpl] Compiling 'Hello World', id 'dev'</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">04-19 19:53:03.992 [scrpt.load.mkup] Loading markup dev 'Hello World'</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">04-19 19:53:03.999 [scrpt.unload.mkup] Unloading markup dev 'Hello World'</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">04-19 19:53:04.008 [scrpt.parse.mkup.time] Parsed markup dev 'Hello World' in 16 milliseconds</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;"><br /></span>
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">------ Compiling dev 'Hello World' ------</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">04-19 19:53:04.028 [scrpt.ctx.cmpl.time] Compiled 'Hello World', id 'dev' in 13 milliseconds</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">04-19 19:53:04.041 [scrpt.proc.mkup.time] Processed markup dev 'Hello World' in 9 milliseconds</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">04-19 19:53:04.046 [beacon.signal] |AppCompileComplete --------&gt; Duration(74 ms), 2.14 KiP</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">04-19 19:53:04.084 [ui.frm.plugin.running.enter] Entering PLUGIN_RUNNING for dev</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">04-19 19:53:04.086 [beacon.signal] |AppLaunchInitiate ---------&gt; TimeBase(0)</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">04-19 19:53:06.727 [scrpt.ctx.run.enter] UI: Entering 'Hello World', id 'dev'</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;"><br /></span>
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">------ Running dev 'Hello World' main ------</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">in showChannelSGScreen</span><br />
+<br />
+OK, well, so far, so good.&nbsp; We have the message telling us it is setting up the screen.&nbsp; But then ... nothing.<br />
+<br />
+The instructions say to press "Ctrl C", so I do that and am rewarded with a slew of information and then a debugger prompt.&nbsp; Excellent.<br />
+<br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">^C</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">BrightScript Micro Debugger.</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Enter any BrightScript statement, debug commands, or HELP.</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;"><br /></span>
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Suspending threads...</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Thread selected:&nbsp; 0*&nbsp; &nbsp;pkg:/source/Main.brs(20)&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; msg = wait(0, m.port)</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;"><br /></span>
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Current Function:</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">012:&nbsp; &nbsp; &nbsp; m.port = CreateObject("roMessagePort")</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">013:&nbsp; &nbsp; &nbsp; screen.setMessagePort(m.port)</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">014:</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">015:&nbsp; &nbsp; &nbsp; 'Create a scene and load /components/helloworld.xml'</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">016:&nbsp; &nbsp; &nbsp; scene = screen.CreateScene("HelloWorld")</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">017:&nbsp; &nbsp; &nbsp; screen.show()</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">018:</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">019:&nbsp; &nbsp; &nbsp; while(true)</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">020:*&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;msg = wait(0, m.port)</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">021:&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; msgType = type(msg)</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">022:&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; if msgType = "roSGScreenEvent"</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">023:&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; if msg.isScreenClosed() then return</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">024:&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; end if</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Break in 20</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">020:&nbsp; &nbsp; &nbsp; &nbsp; &nbsp;msg = wait(0, m.port)</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Backtrace:</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">#0&nbsp; Function main() As Void</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp;file/line: pkg:/source/Main.brs(20)</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Local Variables:</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">global&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;Interface:ifGlobal</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">m&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; roAssociativeArray refcnt=2 count:1</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">screen&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;roSGScreen refcnt=1</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">scene&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; roSGNode:HelloWorld refcnt=1</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">msg&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &lt;uninitialized&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">msgtype&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &lt;uninitialized&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Threads:</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">ID&nbsp; &nbsp; Location&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; Source Code</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;0*&nbsp; &nbsp;pkg:/source/Main.brs(20)&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; msg = wait(0, m.port)</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; *selected</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;"><br /></span>
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Brightscript Debugger&gt;</span><br />
+<br />
+What I think I want to do is dig into the video component, but how to find it?&nbsp; There's a command <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">bsc</span> which lists all the active components.&nbsp; Let's try that.<br />
+<br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Brightscript Debugger&gt; bsc</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;roGlobal refcnt=1&nbsp; [&lt;roGlobal&gt;]</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; &nbsp;roAssociativeArray refcnt=2&nbsp; [{port:&lt;roMessagePort&gt;}]</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;roSGScreen refcnt=1&nbsp; [&lt;roSGScreen&gt;]</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;roList refcnt=1&nbsp; [L[]]</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; roMessagePort refcnt=2&nbsp; [&lt;roMessagePort&gt;]</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; roSGNode:HelloWorld refcnt=1&nbsp; [&lt;roSGNode&gt;]</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">6 component(s) total.</span><br />
+<br />
+On second thoughts, I'm intimidated by that.&nbsp; I'm not quite sure what do with that.&nbsp; Let's try another tack.&nbsp; The listing above showed me the variables that are in scope, so let's try looking into those.&nbsp; The <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">scene</span> seems like the root of everything good, so let's print that and see what we get.<br />
+<br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Brightscript Debugger&gt; print scene</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;Component: roSGNode:PlayVideo&gt; =</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">{</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; backExitsScene: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; backgroundColor: 589505535</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; backgroundUri: ""</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; currentDesignResolution: &lt;Component: roAssociativeArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; dialog: &lt;Component: roInvalid&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; limitBackgroundToUIResolution: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; childRenderOrder: "last"</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; clippingRect: &lt;Component: roAssociativeArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; enableRenderTracking: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; inheritParentOpacity: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; inheritParentTransform: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; muteAudioGuide: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; opacity: 1</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; renderPass: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; renderTracking: "disabled"</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; rotation: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; scale: &lt;Component: roArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; scaleRotateCenter: &lt;Component: roArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; translation: &lt;Component: roArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; visible: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; change: &lt;Component: roAssociativeArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; focusable: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; focusedChild: &lt;Component: roSGNode:Video&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; id: ""</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">}</span><br />
+<br />
+I feel this should have a list of children but I'm not really seeing that.&nbsp; But there is a <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">focusedChild</span> which is the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">Video</span> component, so that seems like it might be worth further investigation.<br />
+<br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Brightscript Debugger&gt; print scene.focusedChild</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;Component: roSGNode:Video&gt; =</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">{</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; allowOptionsKeyOverride: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; alwaysShowVideoPlanes: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; audioFormat: ""</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; audioTrack: ""</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; autoPlayAfterSeek: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; availableAudioTracks: &lt;Component: roArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; availableSubtitleTracks: &lt;Component: roArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; bifDisplay: &lt;Component: roSGNode:BifDisplay&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; bufferingBar: &lt;Component: roSGNode:ProgressBar&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; bufferingBarVisibilityAuto: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; bufferingBarVisibilityBounds: &lt;Component: roAssociativeArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; bufferingBarVisibilityHint: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; bufferingStatus: invalid</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; bufferingTextColor: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; capFontPath: ""</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; capFontSize: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; captionStyle: invalid</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; cgms: "norestriction"</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; clipId: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; completedStreamInfo: invalid</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; content: &lt;Component: roInvalid&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; contentBlocked: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; contentIndex: -1</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; contentIsPlaylist: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; control: "play"</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; currentAudioTrack: ""</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; currentSubtitleTrack: ""</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; disableScreenSaver: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; downloadedSegment: invalid</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; duration: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; enableScreenSaverWhilePlaying: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; enableTrickPlay: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; enableUI: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; errorCode: -4</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; errorInfo: &lt;Component: roAssociativeArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; errorMsg: "No streams were provided for playback."</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; errorStr: "player agent play"</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; globalCaptionMode: "Instant replay"</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; height: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; licenseStatus: invalid</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; loop: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; manifestData: invalid</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; maxVideoDecodeResolution: &lt;Component: roArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; mute: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; nextContentIndex: -1</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; notificationInterval: 0.5</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; pauseBufferEnd: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; pauseBufferOverflow: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; pauseBufferPosition: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; pauseBufferStart: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; position: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; retrievingBar: &lt;Component: roSGNode:ProgressBar&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; retrievingBarVisibilityAuto: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; retrievingBarVisibilityBounds: &lt;Component: roAssociativeArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; retrievingBarVisibilityHint: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; retrievingTextColor: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; seek: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; seekClip: invalid</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; state: "error"</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; streamInfo: invalid</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; streamingSegment: invalid</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; subtitleTrack: ""</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; supplementaryAudioVolume: 50</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; suppressCaptions: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; thumbnailTiles: invalid</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; timedMetaData: invalid</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; timedMetaData2: invalid</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; timedMetaDataSelectionKeys: &lt;Component: roArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; timeToStartStreaming: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; tracks: &lt;Component: roArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; trickPlayBackground: &lt;Component: roInvalid&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; trickPlayBar: &lt;Component: roSGNode:TrickPlayBar&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; trickPlayBarVisibilityAuto: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; trickPlayBarVisibilityHint: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; videoFormat: ""</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; width: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; childRenderOrder: "last"</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; clippingRect: &lt;Component: roAssociativeArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; enableRenderTracking: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; inheritParentOpacity: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; inheritParentTransform: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; muteAudioGuide: false</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; opacity: 1</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; renderPass: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; renderTracking: "disabled"</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; rotation: 0</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; scale: &lt;Component: roArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; scaleRotateCenter: &lt;Component: roArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; translation: &lt;Component: roArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; visible: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; change: &lt;Component: roAssociativeArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; focusable: true</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; focusedChild: &lt;Component: roSGNode:Video&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; id: "playit"</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">}</span><br />
+<br />
+I don't know about you, but what jumps out to me in this are the error fields:<br />
+<br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; errorCode: -4</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; errorInfo: &lt;Component: roAssociativeArray&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; errorMsg: "No streams were provided for playback."</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; errorStr: "player agent play"</span><br />
+<br />
+No streams were provided for playback?&nbsp; What?&nbsp; Were you not looking?&nbsp; Oh, and by the way, thanks for hiding a fairly important error message deep in your object hierarchy rather than printing it out on the console where we can all benefit ...<br />
+<h2>
+One Day Later</h2>
+Not really knowing what else to do, I walked away.&nbsp; But I kept turning this over in my mind and from time to time googling this and that as they occurred to me.<br />
+<br />
+I checked my model number and OS level in the Settings/System/About screen to make sure that everything I thought was supported really was and, yes, I'm on the latest version of the OS and my model - a 2710X - is still supported.<br />
+<br />
+The console stream - while not telling me about the small matter of there not being any streams - did keep telling me that my streamformat wasn't valid.&nbsp; I couldn't - and still can't - figure out why that would be.&nbsp; But it made me start to think about XML and types.&nbsp; In XML everything is an element or a string.&nbsp; But that doesn't mean that the two are interchangeable.<br />
+<br />
+And it occurred to me that although I was setting the content to what seemed like a reasonable value, that the Roku might be expecting an element rather than a string.&nbsp; Comparing what I'd done to what the sample application had done, I realized that they had done a lot more in their component's <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">init()</span> method, possibly for a good reason.<br />
+<br />
+I reworked my playvideo.xml as follows:<br />
+<blockquote class="tr_bq">
+<span style="color: blue;"><b><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;?xml version="1.0" encoding="utf-8" ?&gt;</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;component name="PlayVideo" extends="Scene"&gt;&nbsp;</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &lt;children&gt;</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; &lt;ContentNode id="damian"</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;"><span style="white-space: pre;"> </span>url="http://www.gmmapowell.com/downloads/Damian2018.mp4"</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;"><span style="white-space: pre;"> </span>StreamFormat="mp4"</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; /&gt;</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; &lt;Video id="playit"&nbsp;</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; &nbsp; control="play"</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; <span style="white-space: pre;"> </span>width="0"&nbsp;</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; <span style="white-space: pre;"> </span>height="0"&nbsp;</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; <span style="white-space: pre;"> </span>/&gt;</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &lt;/children&gt;</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;script type="text/brightscript" &gt;</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;![CDATA[</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; function init()</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; video = m.top.findNode("playit")</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; video.content = m.top.findNode("damian")</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; video.setFocus(true)</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; video.control = "play"</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; end function</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">]]&gt;</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;/script&gt;</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;/component&gt;</span></b></span></blockquote>
+This still creates the two components using XML, but connects them using BrightScript and "finding" the content node to attach it to the video node.<br />
+<br />
+What do you know? It works.<br />
+<h2>
+Summary</h2>
+<div>
+Debugging a Roku application is much like debugging anything else - it's equal parts tools, investigation and inspiration.&nbsp; This problem was solved by finding out what the problem was using the debugger, then applying research and inspiration to understand what could be the issue and then fixing it.<br />
+<br />
+The result is the ability to what some quality <a href="https://www.chiefs.co.nz/">Chiefs</a>' rugby</div>
+</div>

@@ -1,0 +1,119 @@
+I bought a new computer today.&nbsp; It's a bright, shiny 2019 MacBook Pro with 32GB of memory and the super-fast i9 processor.&nbsp; Now I need to set it up.<br />
+I don't buy development machines very often.&nbsp; My current machine was purchased in 2013 and since then I've become a cloud afficianado.&nbsp; I don't expect to have to set boxes up by hand; that should happen automatically.&nbsp; In those six years, I've set up - and torn down - thousands of virtual machines, mainly on AWS but also on my own fleet of Zini and Raspberry PI boxes.&nbsp; Basically all by remote control (they may need a bit of initial manual setup, but after that ...).<br />
+So, although I'm tempted to see what would happen if I did the Apple recommended thing and tried to restore from TimeMachine (especially since I've spent a lot of time and effort backing up over the past six years), I'm going to go the opposite way and say "what would happen if I tried to treat this as a cloud box".<br />
+One thing I'm fairly sure will happen is that I will waste a lot of time with this.<br />
+Hopefully I'll also learn a thing or two.<br />
+<h2>
+The Strategy</h2>
+My fundamental strategy is to create a script on my personal webserver that has all the relevant setup commands in it.&nbsp; Then I'll download that and execute it.&nbsp; It should go off and do three sets of things:<br />
+<ul>
+<li>Download and install any tools that can be done on auto-pilot;</li>
+<li>Recover any and all git repositories I want to clone locally;</li>
+<li>Help me get started with other tasks that cannot be done on auto-pilot.</li>
+</ul>
+<div>
+I'm not (at this point) sure what's in the third category; but I'm thinking of software that I might need to purchase or that needs a complicated login to access.&nbsp; If I can't do it all automatically, I'm hoping that I might be able to open the relevant pages in Chrome.</div>
+<h2>
+The First Script</h2>
+<div>
+So this is what I'm going to run:</div>
+<div>
+<br /></div>
+<div>
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">$ curl https://gmmapowell.com/autopilot/macbook.sh | bash -x</span></div>
+<div>
+<br /></div>
+<div>
+This references a script that I've put up there from an existing machine linking all the things I'll need to do.&nbsp; You should be able to reference it (it shouldn't have any of my personal data in it, unless you consider the things I find useful on a development machine personal).<br />
+<br />
+First off, it sets up ssh by creating an SSH key and turning on the ssh daemon.<br />
+<br />
+<span style="font-family: Courier New, Courier, monospace;">mkdir -p .ssh</span><br />
+<span style="font-family: Courier New, Courier, monospace;"><br /></span>
+<span style="font-family: Courier New, Courier, monospace;">if [ ! -r .ssh/id_rsa ] ; then</span><br />
+<span style="font-family: Courier New, Courier, monospace;">&nbsp; ssh-keygen -f .ssh/id_rsa -t rsa -b 4096 -q -N ""</span><br />
+<span style="font-family: Courier New, Courier, monospace;">fi</span><br />
+<span style="font-family: Courier New, Courier, monospace;"><br /></span>
+<span style="font-family: Courier New, Courier, monospace;">if sudo systemsetup -getremotelogin | grep -q Off ; then</span><br />
+<span style="font-family: Courier New, Courier, monospace;">&nbsp; sudo systemsetup -setremotelogin On</span><br />
+<span style="font-family: Courier New, Courier, monospace;">fi</span><br />
+<br />
+Then it creates a directory to put things it's going to download from the internet, rather than downloading into <span style="font-family: Courier New, Courier, monospace;">Downloads</span> as you'd expect.<br />
+<br />
+<span style="font-family: Courier New, Courier, monospace;">mkdir -p autosetup</span><br />
+<br />
+Then it starts to download and install things.&nbsp; I've had to figure these recipes out by hand, and they'll probably have changed by the next time I want to do this, but "treating it as a cloud" for a moment ...<br />
+<br />
+I can install Chrome:<br />
+<br />
+<span style="font-family: Courier New, Courier, monospace;">if [ ! -d "/Applications/Google Chrome.app" ] ; then</span><br />
+<span style="font-family: Courier New, Courier, monospace;">&nbsp; curl -s -o autosetup/chrome.dmg</span><br />
+<span style="font-family: &quot;Courier New&quot;, Courier, monospace;">&nbsp; &nbsp; &nbsp; https://dl.google.com/chrome/mac/stable/GGRO/googlechrome.dmg</span><br />
+<span style="font-family: &quot;Courier New&quot;, Courier, monospace;">&nbsp; &nbsp; &nbsp; autosetup/chrome.dmg</span><br />
+<span style="font-family: Courier New, Courier, monospace;">&nbsp; volume=`hdiutil attach autosetup/chrome.dmg |</span><br />
+<span style="font-family: Courier New, Courier, monospace;">&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; sed -n 's/.*\(\/Volumes.*\)/\1/p'`</span><br />
+<span style="font-family: Courier New, Courier, monospace;">&nbsp; cp -r "$volume/Google Chrome.app"</span><br />
+<span style="font-family: Courier New, Courier, monospace;">&nbsp; &nbsp; &nbsp; &nbsp; "/Applications/Google Chrome.app"</span><br />
+<span style="font-family: Courier New, Courier, monospace;">&nbsp; hdiutil detach "$volume"</span><br />
+<span style="font-family: Courier New, Courier, monospace;">fi</span><br />
+<br />
+Note: I've used indenting to show line wrapping, but in reality long lines are all on one line.<br />
+<br />
+The <span style="font-family: Courier New, Courier, monospace;">if</span> block makes sure that we don't put all this effort in multiple times.&nbsp; If you do want to put it in (for example, to move to a later version) you just need to move the existing app into the trash.<br />
+<br />
+The <span style="font-family: Courier New, Courier, monospace;">curl</span> line downloads the appropriate <span style="font-family: Courier New, Courier, monospace;">dmg</span> file into the <span style="font-family: Courier New, Courier, monospace;">autosetup</span> directory.&nbsp; This is basically exactly what you'd do with the browser downloading into <span style="font-family: Courier New, Courier, monospace;">Downloads</span>.<br />
+<br />
+To understand <span style="font-family: Courier New, Courier, monospace;">hdiutil</span>, I'd suggest going to google; to understand what I've done with it, I'd just suggest running the command and playing with it.&nbsp; Basically, I'm mounting (or opening if you prefer) the <span style="font-family: Courier New, Courier, monospace;">dmg</span> file and figuring out where on the file system the directory is placed.&nbsp; I'm then able to find the actual app on that <span style="font-family: Courier New, Courier, monospace;">dmg</span> and <span style="font-family: Courier New, Courier, monospace;">cp</span> it into <span style="font-family: Courier New, Courier, monospace;">Applications</span>.&nbsp; Obviously the final step is to unmount the <span style="font-family: Courier New, Courier, monospace;">dmg</span>.<br />
+<br />
+I'm hoping to use Docker a lot to simplify application configuration and avoid downloading and setting up a lot of things.&nbsp; I'm a relative Docker noob, so you'll see other posts dealing with this, but there is a similar construct to install the main Docker runtime.<br />
+<br />
+I run multiple copies of Eclipse, generally with different configurations and plugins, but they basically all start from the same dmg; I download this in much the same way (although the path needs a certain amount of construction) and then copy it into different places as needed.</div>
+<div>
+<br />
+I found I can install git in much the same way using a package from newcontinuum on sourceforge.&nbsp; This avoids installing XCode (for me, as I don't generally do much MacOS or iOS development) and I'm hoping it will be a more up-to-date and complete version.<br />
+<br />
+Moving onwards into the realms of "dodgy" software (i.e. not open source, so probably somewhat guarded), I'm going to consider Microsoft Office 365, Quickbooks and Adobe Creative Cloud.<br />
+<br />
+Office surprised me: there was even a web page telling you exactly what to do.&nbsp; It was almost the easiest thing I did.&nbsp; Of course, you need to register and log in once you've installed it; and I don't think that can be automated.<br />
+<br />
+Quickbooks meandered through the purchase process and then provided me with a download link.&nbsp; I <i>think</i>&nbsp;it's time-limited and all that, but I'm not really sure why.&nbsp; When you download it and open it you still have to enter your credentials.<br />
+<br />
+Adobe Creative Cloud defeated me.&nbsp; It's download appears to be open, but it's hidden behind visiting another page and involves invoking some javascript.&nbsp; I'm sure if I'd tried hard enough, I could have figured it out, but I get bored easily and I need to move on ...<br />
+<h2>
+Git Repos</h2>
+</div>
+<div>
+In order to access git, I needed to add the new computer as a collaborator.&nbsp; I probably should have put the effort in to automatically upload the SSH key to the server, but I didn't (I did it by hand).</div>
+<div>
+<br /></div>
+<div>
+From there, I wrote another script that attached the SSH key both to the server's authorized_keys map, and also as a github key using the V3 API:</div>
+<div>
+<br /></div>
+<div>
+<div>
+<span style="font-family: Courier New, Courier, monospace;">curl -u&lt;user&gt; -XPOST -H"Content-Type: application/json"</span></div>
+<div>
+<span style="font-family: Courier New, Courier, monospace;">&nbsp; &nbsp; --data '{"title":"'"$PUB"'","key":"'"`cat $PUB`"'"}'</span></div>
+<div>
+<span style="font-family: Courier New, Courier, monospace;">&nbsp; &nbsp; https://api.github.com/user/keys</span></div>
+</div>
+<div>
+<span style="font-family: Courier New, Courier, monospace;"><br /></span></div>
+<div>
+<span style="font-family: Times, Times New Roman, serif;">Then I was able to run another script which downloaded all of my personal scripts and configuration and ran all the checkout commands on the various git repos.</span></div>
+<div>
+<h2>
+Lessons Learned</h2>
+It certainly is possible to treat the install of a new desktop machine as a cloud install.&nbsp; Many of the problems are the same: much software is not packaged to be easily deployed this way, particularly on a Mac compared to a Linux box.<br />
+<br />
+But the payback in the cloud environment is that you do this literally many times a day; on a development machine you probably want to aim for no more than once every couple of years as a freelancer.&nbsp; In a corporate setting, it might be worth the investment, but then you probably have images that you burn from anyway.</div>
+<style type="text/css">
+p.p1 {margin: 0.0px 0.0px 0.0px 0.0px; font: 11.0px Menlo; color: #000000}
+p.p2 {margin: 0.0px 0.0px 0.0px 0.0px; font: 11.0px Menlo; color: #c1651c}
+p.p3 {margin: 0.0px 0.0px 0.0px 0.0px; font: 11.0px Menlo; color: #000000; min-height: 13.0px}
+span.s1 {font-variant-ligatures: no-common-ligatures; color: #c1651c}
+span.s2 {font-variant-ligatures: no-common-ligatures}
+span.s3 {font-variant-ligatures: no-common-ligatures; color: #c814c9}
+span.s4 {font-variant-ligatures: no-common-ligatures; color: #b42419}
+</style>

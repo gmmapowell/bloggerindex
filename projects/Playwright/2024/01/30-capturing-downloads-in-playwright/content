@@ -1,0 +1,80 @@
+When I left  <a href='https://ignorancemaybestrength.blogspot.com/2023/02/playwright-and-fbar-forms.html'>the FBAR project</a> last year, I added a note that I had subsequently added more code to parse the real data from a JSON file, and used this to submit my form electronically, but that the completed form disappeared into the ether when I tried to download it.  I resolved to fix the problem when I came back to it this year.<br/>
+<br/>
+And now here I am.<br/>
+<br/>
+The problem is, of course, that playwright (being a test tool) operates in a sandbox environment.  So any downloads are put somewhere on the file system, but where?  Having now figured this out, I can confirm that it also clears them up once the test has finished.<br/>
+<br/>
+However, all is not lost.  A quick web search reveals  <a href='https://playwright.dev/docs/downloads'>this suggestion from Microsoft</a>.  So let's try that (at least, translating to Java).  In the same project, I added a new test script, <tt>TestDownloads</tt> and put (basically) this code into it:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;static&nbsp;void&nbsp;main(String[]&nbsp;args)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;try&nbsp;(Playwright&nbsp;playwright&nbsp;=&nbsp;Playwright.create())&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Browser&nbsp;browser&nbsp;=&nbsp;playwright.chromium().launch(new&nbsp;BrowserType.LaunchOptions().setHeadless(false).setSlowMo(50));<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Page&nbsp;page&nbsp;=&nbsp;browser.newPage();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.navigate("https://pixabay.com/photos/flowers-meadow-sunlight-summer-276014/");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.onDownload(d&nbsp;-&gt;&nbsp;{&nbsp;System.out.println("Download&nbsp;found&nbsp;at&nbsp;"&nbsp;+&nbsp;d.path());});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Thread.sleep(10000);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;catch&nbsp;(InterruptedException&nbsp;e)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;e.printStackTrace();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+The first few lines should be familiar.  I'm navigating to a different (somewhat random) page as being somewhere that I can easily push a "download" button.  The idea (as I see it) is that the <tt>onDownload</tt> method will fire the callback when it sees the download take place.  But no joy.  Nothing comes out.<br/>
+<br/>
+It's interesting that this doesn't work.  The documentation says it should, and simply not firing seems an egregious bug.  But looking at this code, we don't interact with playwright after setting up the <tt>onDownload</tt>, so maybe it just never gets to fire (if it has to fire from the main thread, not a background thread).  Is there some kind of loop we can go to?<br/>
+<br/>
+I found <tt>waitForClose</tt>, and it seems reasonable that that would do the job.  If nothing else, it seems an upgrade on that 10s sleep we've got there.  But then, just down from <tt>waitForClose</tt> is <tt>waitForDownload</tt>, which also returns the <tt>Download</tt> object.  Let's try that!<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Download&nbsp;download&nbsp;=&nbsp;page.waitForDownload(()&nbsp;-&gt;&nbsp;{&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Path&nbsp;isAt&nbsp;=&nbsp;download.path();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;System.out.println("Download&nbsp;found&nbsp;at&nbsp;"&nbsp;+&nbsp;isAt);<br/>
+</span>
+</blockquote>
+Lo and behold, it works!  More than that, the <tt>onDownload</tt> also fires, so now we have two lines of output.  I also replaced my <tt>sleep</tt> with <tt>waitForClose</tt>, and that works too, including firing the <tt>onDownload</tt> callback (this is fired when the download happens; it doesn't wait until the browser is closed).<br/>
+<br/>
+So, we have two ways of doing this: a notification method and explicitly waiting.  I'm not entirely sure which one I prefer.  The <tt>onDownload</tt> method has the advantage that it wil capture multiple downloads. The <tt>waitForDownload</tt> method has the advantage of clarity: we are clearly waiting for a download to happen.<br/>
+<br/>
+So, now we have a path.  This is where we learn that it is indeed under <tt>/tmp</tt>, and is indeed deleted when the test is cleaned up after we close the browser.<br/>
+<h2>Copying the file
+</h2>
+What we need to do is to copy the file somewhere else where it will be safe.  Obviously, this should involve some kind of argument to the program - I'll do that in the "real" FBAR program - but the easier thing is just to say I'll copy it to "normal" <tt>/tmp</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;File&nbsp;isAt&nbsp;=&nbsp;download.path().toFile();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;File&nbsp;saveAs&nbsp;=&nbsp;new&nbsp;File("/tmp",&nbsp;isAt.getName());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;System.out.println("Copying&nbsp;"&nbsp;+&nbsp;isAt&nbsp;+&nbsp;"&nbsp;to&nbsp;"&nbsp;+&nbsp;saveAs);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;try&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Utils.copyFile(download.path().toFile(),&nbsp;saveAs);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;catch&nbsp;(IOException&nbsp;e)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;e.printStackTrace();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+And, running this, we end up with:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+-rw-rw-r--&nbsp;1&nbsp;gareth&nbsp;gareth&nbsp;370627&nbsp;Jan&nbsp;13&nbsp;03:48&nbsp;/tmp/5ea3c1a8-2dfc-416c-9559-13eed8f6153f<br/>
+</span>
+</blockquote>
+This is checked in and tagged as <tt>PLAYWRIGHT_CATCH_DOWNLOADS</tt>.<br/>
+<h2>One Last Thing ...
+</h2>
+When I went to actually submit the form and capture the download in real life, I found I couldn't.  I can't rightly say if this is a change since last year, or if I did something cunning last year.  But this year, there are JavaScript alerts that pop up when you sign and submit the form and (by default) Playwright just cancels them.  <a href='https://playwright.dev/docs/api/class-dialog'>A quick web search</a> gives the answer though and a few minutes later I'd added this code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;page.onDialog(dialog&nbsp;-&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;System.out.println("Dialog&nbsp;message:&nbsp;"&nbsp;+&nbsp;dialog.message());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;System.out.println("Dialog&nbsp;prompt:&nbsp;"&nbsp;+&nbsp;dialog.defaultValue());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dialog.accept();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+</span>
+</blockquote>
+I ran through it all and, lo and behold, everything worked and I had a copy of the downloaded form in my long-lasting directory.<br/>
+<h2>Conclusion
+</h2>
+Although nothing is ever as straightforward as you would hope, adding in all of the code to capture downloads and trap alert boxes in Playwright is not hard, and it's possible to submit an FBAR from a JSON file and then download the result.  Woo-hoo!<br/>

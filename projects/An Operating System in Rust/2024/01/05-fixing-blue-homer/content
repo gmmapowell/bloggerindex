@@ -1,0 +1,85 @@
+In the sample code we are copying, when configuring the framebuffer device, one of the options refers to a choice of byte order in the color setting: it can be "RGB" or "BGR".  RGB was requested, but the sample accepts that the answer may come back "BGR".  I ignored this, in part because the emulator accepts RGB.<br/>
+<br/>
+My best guess is that the real hardware doesn't - and so Homer is inverted.  Let's test this theory.<br/>
+<br/>
+The response is (now) processed in <tt>lfb_init</tt>.  So let's intercept that and send the RGB/BGR bit down the UART.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;pixorder&nbsp;=&nbsp;unsafe&nbsp;{&nbsp;read_volatile(volbuf.add(24))&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;write("pixel&nbsp;order&nbsp;is&nbsp;");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;write_8_chars(hex32(pixorder));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;write("\r\n");<br/>
+</span>
+</blockquote>
+And we see:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+pixel&nbsp;order&nbsp;is&nbsp;00000000<br/>
+</span>
+</blockquote>
+That's zero, which our comments tell us is BGR, not RGB.  So we need to store that in our struct and use it when rendering.  This adds a certain amount of complexity, but here are the highlights:<br/>
+<br/>
+We declare an enum to make it clearer what the two cases are.  For some reason, this needs an annotation declaring that it derives <tt>PartialEq</tt>, although presumably we could not do that and explicitly define it.  I assume this just means that we can test that two values with <tt>BGR</tt> are the same, as are two <tt>RGB</tt>s.  We then add this into the struct of information about the Framebuffer:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#[derive(PartialEq)]<br/>
+enum&nbsp;PixelOrder&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;BGR,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;RGB<br/>
+}<br/>
+<br/>
+struct&nbsp;FrameBufferInfo&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;width&nbsp;:&nbsp;u32,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;height&nbsp;:&nbsp;u32,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pitch:&nbsp;u32,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;base_addr:&nbsp;u32,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pixorder:&nbsp;PixelOrder<br/>
+}<br/>
+</span>
+</blockquote>
+And then we need to set this to the correct enum value based on the <tt>0</tt> or <tt>1</tt> return value from the mailbox call:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;fb.pixorder&nbsp;=&nbsp;if&nbsp;pixorder&nbsp;==&nbsp;1&nbsp;{&nbsp;PixelOrder::RGB&nbsp;}&nbsp;else&nbsp;{&nbsp;PixelOrder::BGR&nbsp;};<br/>
+</span>
+</blockquote>
+Note that, if (like me) you did not already know this, Rust eschews the ternary operator in favour of having functional-style <tt>if</tt> statements that can return values (as long as you don't put semicolons after the final expression in a block).<br/>
+<br/>
+And, of course, when we come to draw Homer we need to take this into account:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if&nbsp;(fb.pixorder&nbsp;==&nbsp;PixelOrder::RGB)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{&nbsp;*((ptr&nbsp;+&nbsp;x*4&nbsp;+&nbsp;0)&nbsp;as&nbsp;*mut&nbsp;u8)&nbsp;=&nbsp;homer[homer_index&nbsp;+&nbsp;0];&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{&nbsp;*((ptr&nbsp;+&nbsp;x*4&nbsp;+&nbsp;1)&nbsp;as&nbsp;*mut&nbsp;u8)&nbsp;=&nbsp;homer[homer_index&nbsp;+&nbsp;1];&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{&nbsp;*((ptr&nbsp;+&nbsp;x*4&nbsp;+&nbsp;2)&nbsp;as&nbsp;*mut&nbsp;u8)&nbsp;=&nbsp;homer[homer_index&nbsp;+&nbsp;2];&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{&nbsp;*((ptr&nbsp;+&nbsp;x*4&nbsp;+&nbsp;3)&nbsp;as&nbsp;*mut&nbsp;u8)&nbsp;=&nbsp;homer[homer_index&nbsp;+&nbsp;3];&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{&nbsp;*((ptr&nbsp;+&nbsp;x*4&nbsp;+&nbsp;2)&nbsp;as&nbsp;*mut&nbsp;u8)&nbsp;=&nbsp;homer[homer_index&nbsp;+&nbsp;0];&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{&nbsp;*((ptr&nbsp;+&nbsp;x*4&nbsp;+&nbsp;1)&nbsp;as&nbsp;*mut&nbsp;u8)&nbsp;=&nbsp;homer[homer_index&nbsp;+&nbsp;1];&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{&nbsp;*((ptr&nbsp;+&nbsp;x*4&nbsp;+&nbsp;0)&nbsp;as&nbsp;*mut&nbsp;u8)&nbsp;=&nbsp;homer[homer_index&nbsp;+&nbsp;2];&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unsafe&nbsp;{&nbsp;*((ptr&nbsp;+&nbsp;x*4&nbsp;+&nbsp;3)&nbsp;as&nbsp;*mut&nbsp;u8)&nbsp;=&nbsp;homer[homer_index&nbsp;+&nbsp;3];&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+(It's a very small change, but the offsets in the indices on the left hand side in the second block go 2,1,0,3).<br/>
+<br/>
+OK, let's try that.  Yup, Homer is now the right colour.  Let's check this in before it stops working!  It's tagged as <tt>RUST_BARE_METAL_HOMER_PI</tt>.<br/>
+<br/>
+And now that I have everything fairly stable, I'm going to finish the task I'd set myself and clean up all the dead code, removing unnecessary blocks of tracing and associated functions.  The final version is tagged <tt>RUST_BARE_METAL_CLEANED_HOMER</tt>.<br/>
+<h2>Conclusion
+</h2>
+It's been painful (for me, at least) but we are now at the point where we can do a number of things on the bare metal of a Pi working almost entirely in Rust.  But it's one big mess.<br/>
+<br/>
+I think we've gone as far as Homer can really take us, but I do want to read about - and experiment with - some other concepts in this space, and improving Homer seems like the most sensible way forward.<br/>
+<br/>
+As a list as much to myself as anything, I want to:<br/>
+<ul>
+<li>figure out how to get most of the standard library in, without pulling in dependencies on Linux;
+<li>after that, figure out how to get memory management to work so I can allocate blocks of memory;
+<li>using that, be able to allocate memory blocks of arbitrary alignment;
+<li>figure out how to get unit tests to run in this environment
+<li>look into making the code more modular.
+</ul>
+While doing all this, I hope to gain a better understanding of what "idiomatic" Rust looks like and then, within that, to find my own "voice"  At the moment, I suspect I am essentially trying to write Java code in Rust, which is slightly odd because I feel Rust itself is closer to my natural intuition of how to code than Java is.<br/>
+<br/>
+When I have done all that, I think I want to move on and try and build a proper console on the monitor which can display the messages that would otherwise go to the UART (although it should be configurable to do both).<br/>

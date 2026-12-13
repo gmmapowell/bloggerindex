@@ -1,0 +1,238 @@
+Now that we are generating the CT600, we have the ability to customize it.  Most obviously, we need to put in our credentials, but there will be other things too as we move along.  I think there will ultimately be four sources of data:<br/>
+<ul>
+  <li>Things that are at the "app level" and would be the same across all clients, such as the credentials I received from SDST;
+  <li>Things that are specific to the fact that we are submitting a CT600 (the overall gateway supports a lot more things, most obviously SA100s);
+  <li>Things that are specific to this customer (i.e. my company) such as the UTR, but do not change year on year;
+  <li>The actual accounts and tax details themselves.
+</ul>
+To avoid falling into the trap that the <tt>ct600</tt> program fell into, I am going to try and keep these "as close to where they belong" as I can.  I think I need a special (second) config file to pull in my app secrets; this will allow anyone else who wants to use this code (idiots!) to sign up with SDST and fill in that configuration.<br/>
+<br/>
+All the information related to it being a CT600 can either go in my existing configuraiton file or even a more general one, depending on how specific it is to the business.<br/>
+<br/>
+I think I want to put things like the UTR into the spreadsheet, in a special "options" sheet.<br/>
+<br/>
+OK, that's what I think, but I'm happy to be wrong.  But what I need is to have these things available in the <tt>govtalk.go</tt> code that we wrote last time.  So let's start there (where everything can be assumed to have been consolidated) and work our way backwards.<br/>
+<br/>
+We can update our test to generate the file but not bother submitting it (especially since I'm on a train right now with very spotty wifi) but to create a <tt>Config</tt> and pass that in.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestWeCanConfigureSomething(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config&nbsp;:=&nbsp;&amp;config.Config{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config.Sender&nbsp;=&nbsp;"me"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config.Password&nbsp;=&nbsp;"secret"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config.Utr&nbsp;=&nbsp;"1234509876"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config.Vendor&nbsp;=&nbsp;"Ziniki"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config.Product&nbsp;=&nbsp;"SendTax"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config.Version&nbsp;=&nbsp;"2025-05-30-Alpha"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;send,&nbsp;err&nbsp;:=&nbsp;submission.Generate(config)<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CONFIG_1:accounts/internal/ct600/submission/submission_test.go
+</p>Here's the <tt>Config</tt> struct, at least so far as we've gone so far:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;config<br/>
+<br/>
+<b>type</b>&nbsp;Config&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Sender,&nbsp;Password&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Utr&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Vendor,&nbsp;Product,&nbsp;Version&nbsp;string<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CONFIG_1:accounts/internal/ct600/config/config.go
+</p>And in the generation, we can use these configured parameters to customize the "real world" <tt>GovTalk</tt> object:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;Generate(conf&nbsp;*config.Config)&nbsp;(io.Reader,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg&nbsp;:=&nbsp;govtalk.MakeGovTalk()<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;msg.Identity(conf.Sender,&nbsp;conf.Password)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg.Utr(conf.Utr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg.Product(conf.Vendor,&nbsp;conf.Product,&nbsp;conf.Version)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;xml.MarshalIndent(msg.AsXML(),&nbsp;"",&nbsp;"&nbsp;&nbsp;")<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;fmt.Printf("%s",&nbsp;string(bs))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;bytes.NewReader(bs),&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CONFIG_1:accounts/internal/ct600/submission/generate.go
+</p>And, in turn, that can then generate the appropriate XML for those parameters:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;GovTalkMessage&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sender,&nbsp;password&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;utr&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;vendor,&nbsp;product,&nbsp;version&nbsp;string<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(gtm&nbsp;*GovTalkMessage)&nbsp;Identity(send,&nbsp;pwd&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gtm.sender&nbsp;=&nbsp;send<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gtm.password&nbsp;=&nbsp;pwd<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(gtm&nbsp;*GovTalkMessage)&nbsp;Utr(utr&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gtm.utr&nbsp;=&nbsp;utr<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(gtm&nbsp;*GovTalkMessage)&nbsp;Product(vendor,&nbsp;product,&nbsp;version&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gtm.vendor&nbsp;=&nbsp;vendor<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gtm.product&nbsp;=&nbsp;product<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gtm.version&nbsp;=&nbsp;version<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(gtm&nbsp;*GovTalkMessage)&nbsp;AsXML()&nbsp;any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env&nbsp;:=&nbsp;ElementWithText("EnvelopeVersion",&nbsp;"2.0")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msgDetails&nbsp;:=&nbsp;ElementWithNesting(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"MessageDetails",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Class",&nbsp;"HMRC-CT-CT600"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Qualifier",&nbsp;"request"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Function",&nbsp;"submit"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Transformation",&nbsp;"XML"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("GatewayTest",&nbsp;"1"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sndrDetails&nbsp;:=&nbsp;ElementWithNesting(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"SenderDetails",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"IDAuthentication",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("SenderID",&nbsp;gtm.sender),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Authentication",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Method",&nbsp;"clear"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Role",&nbsp;"Principal"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Value",&nbsp;gtm.password),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gtDetails&nbsp;:=&nbsp;ElementWithNesting(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"GovTalkDetails",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting("Keys",&nbsp;Key("UTR",&nbsp;gtm.utr)),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting("TargetDetails",&nbsp;ElementWithText("Organisation",&nbsp;"HMRC")),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"ChannelRouting",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Channel",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("URI",&nbsp;gtm.vendor),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Product",&nbsp;gtm.product),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Version",&nbsp;gtm.version),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;MakeGovTalkMessage(env,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting("Header",&nbsp;msgDetails,&nbsp;sndrDetails),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;gtDetails,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;gtm.makeBody())<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(gtm&nbsp;*GovTalkMessage)&nbsp;makeBody()&nbsp;any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;body&nbsp;:=&nbsp;ElementWithNesting("Body")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;body<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CONFIG_1:accounts/internal/ct600/govtalk/govtalk.go
+</p><h2>Reading the configuration
+</h2>
+So let's say that we <b>don't</b> want to set up a configuration in code but instead want to read it from files on the file system.  How could we do that?<br/>
+<br/>
+Well, we already have a lot of that code which reads the configuration to map all our tables, so we can copy, reuse or generalize that to read some other config files and then do that here.<br/>
+<br/>
+Looking at that <tt>reader</tt> code, the big problem with it is that it creates its own <tt>Configuration</tt> object internally, which stops us passing our own in.  However, we could extract that and allow the reader portion to take an object (which must at least implement <tt>Configuration</tt> so that we can extract the verbs).  Any additional configuration will need to happen in the wrapper.<br/>
+<br/>
+Let's update our test:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestWeCanConfigureSomething(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config&nbsp;:=&nbsp;&amp;config.Config{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;gcconf.ReadAConfiguration(config,&nbsp;"../../../testdata/foo.json")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("%v",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;send,&nbsp;err&nbsp;:=&nbsp;submission.Generate(config)<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CONFIG_2:accounts/internal/ct600/submission/submission_test.go
+</p>The <tt>foo.json</tt> file is something I just created with dummy data and put in <tt>testdata</tt> at the top level.  All those <tt>..</tt> elements just say "go up to the top level".<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"Sender": "a-user",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"Password": "secret",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"Utr": "1234509876",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"Vendor": "Ziniki",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"Product": "SendTax",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"Version": "2025-05-30-Alpha"<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CONFIG_2:accounts/testdata/foo.json
+</p>I decided to refactor the existing configuration reader as discussed above.  I ended up with this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;ReadConfig(file&nbsp;string)&nbsp;(*Configuration,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;Configuration{VerbMap:&nbsp;make(map[string]*Verb)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;ReadAConfiguration(&amp;ret,&nbsp;file)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret,&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ReadAConfiguration(config&nbsp;any,&nbsp;file&nbsp;string)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;os.ReadFile(file)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;json.Unmarshal(bs,&nbsp;config)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;vc,&nbsp;isConfig&nbsp;:=&nbsp;config.(Configuration)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;isConfig&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;v&nbsp;:=&nbsp;range&nbsp;vc.Verbs&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;vc.VerbMap[v.Name]&nbsp;=&nbsp;&amp;v<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CONFIG_2:accounts/internal/gnucash/config/reader.go
+</p>I had intended that the <tt>config</tt> argument of <tt>ReadAConfiguration</tt> would be of type <tt>Configuration</tt>, but it would seem that's just an expectation I have coming from a Java background.  But I am able to use <tt>any</tt> successfully, so I'm fine with that.  A caveat, of course, is that the code to initialize the verbs depends on the instance actually <i>being</i> a <tt>Configuration</tt>, but we can easily test that and only execute that code if it's true.<br/>
+<br/>
+One of the great things about "key/value" configuration is that we can say "well, there are four configuration files, but I don't really care, just use all four to initialize this object and then check it's done afterwards".  It doesn't matter which parameters come from which files.  We should be able to call <tt>ReadAConfiguration</tt> multiple times.  Of course, I'm not sure that the code to iterate over the verbs will work perfectly every time, but we can sort that out if it is a problem.<br/>
+<br/>
+Finally, of course, we need to update our <tt>Config</tt> to "include" a GnuCash <tt>Configuration</tt>, and we need to provide an equivalent "create-and-read" function, although in the fulness of time I think we will want this to accept <i>multiple</i> configuration files.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Config&nbsp;<b>struct</b>&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;config.Configuration<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;Sender,&nbsp;Password&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Utr&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Vendor,&nbsp;Product,&nbsp;Version&nbsp;string<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ReadConfig(file&nbsp;string)&nbsp;(*Config,&nbsp;error)&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;Config{Configuration:&nbsp;config.Configuration{VerbMap:&nbsp;make(map[string]*config.Verb)}}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;config.ReadAConfiguration(&amp;ret,&nbsp;file)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret,&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CONFIG_2:accounts/internal/ct600/config/config.go
+</p>The nested configuration initialization seems kind of klunky, so I imagine at some point I will refactor this.  I may or may not mention it when I'm doing it.<br/>
+<h2>Conclusion
+</h2>
+That feels enough for today.  We've customized what we're doing and we've enabled that to be read from a file.  I think my next step will be to put my actual parameters in actual files, create a <tt>cmd</tt> file, and delete this non-test.<br/>
+<br/>
+I will also want to pull some of the configuration parameters from the spreadsheet as we read that.  Oh, what fun!<br/>

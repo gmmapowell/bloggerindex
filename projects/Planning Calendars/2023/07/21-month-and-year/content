@@ -1,0 +1,176 @@
+For short calendars, just having the day number is enough. For longer calendars, it is also necessary to have some indication of which month (and possibly which year) is intended.<br/>
+<br/>
+In the past, I have just put the month and date to the right of the calendar, starting as the month changes. This time, however, I am going to go for a "watermark" effect in which the month and year appear behind the calendar. This seems intuitively easy, but there are four separate aspects we need to consider:<br/>
+<ul>
+<li>Which month/year combinations we want to show;
+<li>Which and how many rows each should occupy;
+<li>Consequently how big the month name can/should be;
+<li>The actual content and styling of the watermark.
+</ul>
+All of this will be spread across all the code we have so far, with each aspect being taken on in the appropriate place.<br/>
+<br/>
+First, let's consider which month names we want to display. This is most easily handled in <tt>redraw</tt>, where we are scrolling through the weeks. As we consider each week, we consider if we consider it to be a first or last week of the month and thus build a table of rows and their respective month names.<br/>
+<br/>
+If that sounds simple, you haven't considered the problem.<br/>
+<br/>
+First off, what do we do with rows that have the end of one month and the start of the next month?  I say we ignore them: it would be confusing to label them as either.<br/>
+<br/>
+What do we do if we start halfway through a month?  We just collect the one or two rows that are definitely in that month.<br/>
+<br/>
+What if we start with the last few days of the month on the same row as another month?  We ignore it as before.<br/>
+<br/>
+And we need to do all of that while keeping track of what month and year we are in, along with how many months that is.<br/>
+<br/>
+Right, let's get started.<br/>
+<br/>
+We're going to make a start by upgrading the information we send between the functions to an object.  This now has an element <tt>numRows</tt> which reflects the total number of rows, as before, and a new <tt>months</tt> array which will contain objects describing the desired month labels.  We also create an (initially null) variable to track the "current" month.<br/>
+<br/>
+We then use the <tt>leftDate</tt> to calculate the <tt>rightDate</tt> (six days later - the date in the right hand column).  This enables us to easily check if the whole row contains the same month.  If not, we just set the tracking variable to null.<br/>
+<br/>
+The next case we consider is whether we are currently tracking a month and it is the same month as the left date.  If so, this is just another row in that month and we can increment it.<br/>
+<br/>
+The final case is when all of the week is in the same month, but we are not currently tracking it.  In this case, we want to create a new object, start tracking it, and add it to our list of months.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;var thisMonth = null;<br/>
+&nbsp;&nbsp;do {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var rightDate = new Date(leftDate);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;rightDate.setDate(rightDate.getDate() + 6);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;console.log(" showing week with", leftDate, "in the left column and", rightDate, "in the right column");<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// figure out if this is worthy of making a month<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (leftDate.getMonth() != rightDate.getMonth()) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// we are not interested<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;thisMonth = null;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;} else if (thisMonth &amp;&amp; thisMonth.month == leftDate.getMonth()) { // if we are already recording this month, increment it<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;thisMonth.numRows++;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;} else { // this week is all in this month and is a different month to what has gone before<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;thisMonth = { month: leftDate.getMonth(), year: leftDate.getFullYear(), from: rowInfo.numRows, numRows: 1 };<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rowInfo.months.push(thisMonth);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+And that is checked in and tagged as <tt>PLANNING_CALENDAR_COLLECT_MONTHS</tt>.<br/>
+<br/>
+That isn't quite all the work done, however.  We also need to create divs in here that contain the text of the month names.  We are going to style them in the background, but that doesn't alter the fact that we need to create <tt>div</tt>s containing the month name and year.  And it makes sense to do this at the same time as creating the <tt>divs</tt> for the weeks themselves.<br/>
+<br/>
+Each <tt>div</tt> that we create contains the appropriate text for the month and the class <tt>watermark</tt> to obtain the static styling for all watermarks and <tt>watermark-</tt><i>i</i> for the individual positioning and measurement.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var watermark = document.createElement("div");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;watermark.classList = 'watermark watermark-' + watermarkNo;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;watermarkNo++;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var text = leftDate.toLocaleDateString(undefined, { month: 'long', year: 'numeric'});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var wktext = document.createTextNode(text);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;watermark.appendChild(wktext);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fbdiv.appendChild(watermark);<br/>
+</span>
+</blockquote>
+That is checked in and tagged as <tt>PLANNING_CALENDAR_WATERMARK_DIVS</tt>.<br/>
+<br/>
+Now that we have the month names and know where we want to position them, we can go about trying to style them.  The easy bit is the static styling, which we place in <tt>watermark.css</tt>.  Simply put, we just need to choose a font and a color and then make it slip into the background by specifying a <tt>z-index</tt> and specifying <tt>absolute</tt> positioning (this also requires us to define the positioning of the feedback div as <tt>relative</tt>).  We obviously don't want to specify the font size or position here, since that is the purpose of the indexed watermark type.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+.watermark {<br/>
+&nbsp;&nbsp;font-family: sans-serif;<br/>
+&nbsp;&nbsp;font-weight: bold;<br/>
+&nbsp;&nbsp;color: lightgrey;<br/>
+&nbsp;&nbsp;position: absolute;<br/>
+&nbsp;&nbsp;z-index: -1;<br/>
+}<br/>
+</span>
+</blockquote>
+Moving onto that, then.  When we are defining the measurement stylesheet, we have the list of rows which we want to style, and separately we know how big each row is.  We now need to figure out how much space there is in those rows (both horizontally and vertically) and then how we can scale it to make it fit.  In order to do that, we need to know a reference size for the text we want to display.  This, in turn, requires us to know what that text is.  Looking back at what we did earlier, it's actually quite easy to rearrange the code to include that by putting the creation of <tt>thisMonth</tt> to the end of the <tt>else</tt> clause.<br/>
+<br/>
+The recommended way to figure out the size of text is to use an HTML <tt>canvas</tt> object and use the <tt>TextMetrics</tt> object.  Even though we don't want a canvas <i>per se</i>, we will thus add a hidden canvas and use that to do the measuring.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&lt;body onload="init()"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;div id='controls' class="controls"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;canvas id='canvas' style="display: none;"&gt;&lt;/canvas&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;label for="start-date"&gt;Start date:&lt;/label&gt;<br/>
+</span>
+</blockquote>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+var metricFontSize = 10;<br/>
+</span>
+</blockquote>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;canvas = document.getElementById("canvas");<br/>
+&nbsp;&nbsp;sheet = new CSSStyleSheet({ media: "screen" });<br/>
+&nbsp;&nbsp;printSheet = new CSSStyleSheet({ media: "print" });<br/>
+&nbsp;&nbsp;document.adoptedStyleSheets = [sheet, printSheet];<br/>
+&nbsp;&nbsp;cx = canvas.getContext("2d");<br/>
+&nbsp;&nbsp;cx.font = metricFontSize + "px sans-serif";<br/>
+</span>
+</blockquote>
+It's fairly easy then to see how to measure the text using the canvas <tt>measureText</tt> function.  This then gives us a width and height of the bounding box for the text at a known font size.<br/>
+<br/>
+The available vertical space for the text is the number of rows multiplied by the row height plus the number of gaps (one less than the number of rows) multiplied by the y margin.  The available horizontal space is likewise 7 (the number of columns) multiplied by the cell width plus 6 multiplied by the x margin.<br/>
+<br/>
+Now, obviously, we don't want to use all of that space - it would look too cramped.  So we'll take 75% of that and see what scale we could get away with in both horizontal and vertical dimensions, and then choose the smaller of those.  It's then just maths to put away all the rest of the placement and scaling.<br/>
+<br/>
+One final problem which crops up is the "phantom space" at the top of the div.  This is just caused by CSS allowing extra space that is "never used" between lines.  There doesn't seem to be an easy way to remove this (I would expect to be able to specify where I want the baseline relative to the "top" of the div, but I can't), but it isn't that far away, so I'll not worry about it.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;for (var i=0;i&lt;rowInfo.months.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handleWatermarks(sheet, i, rowInfo.months[i], xday, xmargin, yweek, ymargin);<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+function handleWatermarks(sheet, idx, rowInfo, xcell, xmargin, ycell, ymargin) {<br/>
+&nbsp;&nbsp;var mx = cx.measureText(rowInfo.text);<br/>
+&nbsp;&nbsp;var width = mx.actualBoundingBoxRight + mx.actualBoundingBoxLeft;<br/>
+&nbsp;&nbsp;var height = mx.actualBoundingBoxDescent + mx.actualBoundingBoxAscent;<br/>
+<br/>
+&nbsp;&nbsp;var availx = 7 * xcell + 6 * xmargin * 2;<br/>
+&nbsp;&nbsp;var availy = rowInfo.numRows * ycell + (rowInfo.numRows-1) * ymargin * 2;<br/>
+&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;var scalex = availx/width;<br/>
+&nbsp;&nbsp;var scaley = availy/height;<br/>
+&nbsp;&nbsp;var scale = Math.min(scalex, scaley) * .75; // .75 to leave some space around the edges<br/>
+<br/>
+&nbsp;&nbsp;var usedx = scale * width;<br/>
+&nbsp;&nbsp;var usedy = scale * height;<br/>
+&nbsp;&nbsp;var left = (availx - usedx) / 2;<br/>
+&nbsp;&nbsp;var top = (availy - usedy) / 2 + rowInfo.from * (ycell + ymargin * 2);<br/>
+<br/>
+&nbsp;&nbsp;sheet.insertRule(".watermark-" +  idx + "{ font-size: " + scale*metricFontSize + "pt; left: " + left + "px; top: " + top + "px; }");<br/>
+</span>
+</blockquote>
+So that's the display version sorted out, but what we're really after is the printed version.  And a moment's testing will indicate that the printed version does not.  For a very simple reason, which is that all of this canvas calculation is done in pixels, and all our measurements are in millimetres or inches.  And we are just dividing one by the other.  So we need to do a conversion.  Allegedly (good enough for me) there are 96px in an inch, which is the same as 3.78px in a mm.  And then we need to make sure that our units are correctly specified in the stylesheet.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;for (var i=0;i&lt;rowInfo.months.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handleWatermarks(sheet, i, rowInfo.months[i], pageSize.unitIn, xday, xmargin, yweek, ymargin);<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+function handleWatermarks(sheet, idx, rowInfo, unitIn, xcell, xmargin, ycell, ymargin) {<br/>
+&nbsp;&nbsp;var mx = cx.measureText(rowInfo.text);<br/>
+&nbsp;&nbsp;var width = mx.actualBoundingBoxRight + mx.actualBoundingBoxLeft;<br/>
+&nbsp;&nbsp;var height = mx.actualBoundingBoxDescent + mx.actualBoundingBoxAscent;<br/>
+&nbsp;&nbsp;switch (unitIn) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case "mm": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;width /= 3.78;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;height /= 3.78;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case "in": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;width /= 96;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;height /= 96;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;var availx = 7 * xcell + 6 * xmargin * 2;<br/>
+&nbsp;&nbsp;var availy = rowInfo.numRows * ycell + (rowInfo.numRows-1) * ymargin * 2;<br/>
+&nbsp;&nbsp;var left = (availx - usedx) / 2;<br/>
+&nbsp;&nbsp;var top = (availy - usedy) / 2 + rowInfo.from * (ycell + ymargin * 2);<br/>
+<br/>
+&nbsp;&nbsp;sheet.insertRule(".watermark-" +  idx + "{ font-size: " + scale*metricFontSize + "pt; left: " + left + unitIn + "; top: " + top + unitIn + "; }");<br/>
+</span>
+</blockquote>
+And everything is checked in and tagged as <tt>PLANNING_CALENDAR_WATERMARKS_PRINTED</tt>.<br/>

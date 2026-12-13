@@ -1,0 +1,218 @@
+I have a number of projects on the go that feel like they want 3D graphics.&nbsp; This is not something I've ever done before, but I'm aware of it in my outer consciousness.&nbsp; So I thought I'd give it a go.<br />
+<br />
+For full disclosure, I've been aware for quite a while that it's possible to do cool 3D graphics on the Web.&nbsp; For example, some of my ex-colleagues work at <a href="https://www.agi.com/home">AGI</a>, where they <a href="https://www.noradsanta.org/">track Santa's progress every Christmas for NORAD.</a><br />
+<br />
+At the moment, I'm thinking a lot about data visualization and <a href="https://en.wikipedia.org/wiki/Dirk_Gently%27s_Holistic_Detective_Agency">the interconnectedness of all things</a>.&nbsp; I've thought about this in the past, but I've always drawn 2D models on desktops.&nbsp; This time I want to have a go at 3D on the Web.<br />
+<br />
+At the same time, I'm thinking about presentations and wondering if I can make a "cooler" presentation tool than, say, Keynote (cooler than Powerpoint or Google Slides would not be hard) and in this I'm influenced to a degree by <a href="https://prezi.com/">Prezi</a>, which is probably the most alternative thing that I've seen.<br />
+<br />
+I may or may not eventually do either or both of those things, but in the meantime I want to develop the capability.&nbsp; So here, on this blog, I am going to experiment with a library called <a href="http://www.senchalabs.org/philogl/" rel="nofollow">PhiloGL</a> which I'm hoping will be fit for my purposes and, specifically I am going to start by blatantly stealing their "<a href="http://www.senchalabs.org/philogl/PhiloGL/examples/lessons/11/">Example 11</a>".<br />
+<br />
+If I ever do get around to writing a cool presentation tool, I may blog about it here, but it will live somewhere else in its own open-source project.<br />
+<h2>
+Let's Get Started!</h2>
+<div>
+I love starting with other people's examples - particularly if they have already solved the problem I'm trying to tackle.&nbsp; That means that I can make as many mistakes as I want and always go back to working code.</div>
+<div>
+<br /></div>
+<div>
+So I'm going to <a href="http://www.senchalabs.org/philogl/downloads/PhiloGL-1.5.2.zip">download the core package</a> and unzip it into my <a href="https://www.blogger.com/u/2/git@github.com:gmmapowell/ignorance-may-be-strength.git">blog repository</a>.&nbsp; However, I'm <i>not</i>&nbsp;going to check it in, so if you are trying to follow along with this post, you will probably want to do this (I'll copy the relevant things into my directories when building my own code in later lessons):</div>
+<div>
+<br /></div>
+<div>
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span class="s1" style="font-variant-ligatures: no-common-ligatures;">mkdir PhiloGLSrc</span></div>
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span class="s1" style="font-variant-ligatures: no-common-ligatures;">cd PhiloGLSrc</span></div>
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span class="s1" style="font-variant-ligatures: no-common-ligatures;">curl -o - http://www.senchalabs.org/philogl/downloads/PhiloGL-1.5.2.zip | tar xvfz -</span></div>
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span class="s1" style="font-variant-ligatures: no-common-ligatures;"><br /></span></div>
+</div>
+<div>
+So it would be possible to just open the relevant HTML file, but since there are often situations where there are content issues browsing files, it is generally easier to browse an "actual" website, I tend to start up a local webserver just to serve the static content.</div>
+<div>
+<br /></div>
+<div>
+Depending on your environment, there are many different options.&nbsp; For my money, python's SimpleHttpServer is generally easiest:</div>
+<div>
+<br /></div>
+<div>
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<span class="s1" style="font-variant-ligatures: no-common-ligatures;">python -m SimpleHTTPServer 8080</span></div>
+<div class="p1" style="font-family: Menlo; font-size: 11px; font-stretch: normal; font-variant-east-asian: normal; font-variant-numeric: normal; line-height: normal;">
+<br /></div>
+</div>
+<div>
+Now we can browse to http://localhost:8080/examples/lessons/11/index.html and we should have a scrollable, rotatable, zoomable map of the moon.&nbsp; If you look at the bottom, you can also see options as to how the moon is lit (direction of light source, color, etc).</div>
+<div class="separator" style="clear: both; text-align: center;">
+<a href="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEh1UtrturOMfeJZsBSoG_GxINZAvrpedLSPLn2k-VyhUCmVAwjsOUlOPyQGHoErwLeZsd2R8L3Xn_BWzYfX-viUculqcwjP_kdNbWeyH5_5kVo1-L-Wyo3noe5NjMrQkon-oOx4s2JJgcI/s1600/Moon.png" imageanchor="1" style="margin-left: 1em; margin-right: 1em;"><img border="0" data-original-height="783" data-original-width="1104" height="226" src="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEh1UtrturOMfeJZsBSoG_GxINZAvrpedLSPLn2k-VyhUCmVAwjsOUlOPyQGHoErwLeZsd2R8L3Xn_BWzYfX-viUculqcwjP_kdNbWeyH5_5kVo1-L-Wyo3noe5NjMrQkon-oOx4s2JJgcI/s320/Moon.png" width="320" /></a></div>
+<div>
+<br /></div>
+<div>
+Great!&nbsp; It works.&nbsp; But how?</div>
+<h2>
+Unpacking Sample11</h2>
+<div>
+Conveniently, the JavaScript code for Sample11 is shown right next to the moon picture, so it's easy to follow what's going on.&nbsp; Even so, I'm going to rabbit through my thoughts as we look at it.</div>
+<div>
+<br /></div>
+<div>
+But first, I'm going to pick apart the things that <i>aren't</i>&nbsp;shown: specifically the HTML.</div>
+<div>
+<br /></div>
+<div>
+This is the outline of the HTML (if you want to see the whole thing, View Source):</div>
+<div>
+<blockquote class="tr_bq">
+<span style="color: blue;"><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;html&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;head&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;link href="../lessons.css" type="text/css"</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; &nbsp; &nbsp; rel="stylesheet" media="screen" /&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;script type="text/javascript" src="../../../build/PhiloGL.js"&gt;</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;/script&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;script type="text/javascript" src="index.js"&gt;&lt;/script&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;/head&gt;</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;"><br /></span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;body onload="webGLStart();"&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;&lt;canvas id="lesson11-canvas" style="border: none;"<br />&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; width="500" height="500"&gt;&lt;/canvas&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;...</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;&lt;input type="checkbox" id="lighting" checked /&gt;Use lighting</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;...</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;X: &lt;input type="text" id="lightDirectionX" value="-1.0" /&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;Y: &lt;input type="text" id="lightDirectionY" value="-1.0" /&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;Z: &lt;input type="text" id="lightDirectionZ" value="-1.0" /&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;...</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;R: &lt;input type="text" id="directionalR" value="0.8" /&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;G: &lt;input type="text" id="directionalG" value="0.8" /&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;B: &lt;input type="text" id="directionalB" value="0.8" /&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;...</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;R: &lt;input type="text" id="ambientR" value="0.2" /&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;G: &lt;input type="text" id="ambientG" value="0.2" /&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;B: &lt;input type="text" id="ambientB" value="0.2" /&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;...</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp;&nbsp;&lt;/body&gt;</span><br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&lt;/html&gt;</span></span></blockquote>
+</div>
+<div>
+The <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">link</span> tag loads in the generic CSS for the examples.</div>
+<div>
+<br /></div>
+<div>
+The first <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">script</span> tag loads in the actual PhiloGL library from the "build" directory.</div>
+<div>
+<br /></div>
+<div>
+The second <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">script</span> tag loads in the example code as displayed in the text box in the browser window.</div>
+<div>
+<br /></div>
+<div>
+Note the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">onload</span> attribute on the body: this it what causes the WebGL code to be initialized once all of the HTML has been loaded.&nbsp; It is important to do things in this order because only then can you be guaranteed that all the elements will be loaded and initialized before the Javascript attempts to reference them.</div>
+<div>
+<br /></div>
+<div>
+The <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">canvas</span> tag identifies an area of the screen into which the image will be rendered.</div>
+<div>
+<br /></div>
+<div>
+The remaining items are the various inputs to control the lighting.</div>
+<h3>
+The JavaScript</h3>
+<div>
+Now let's unpack that JavaScript that's on the screen.&nbsp; Starting at the very outside, it is just one function - <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">webGLStart()</span> - which is the one that is specified in the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">onload</span> tag of the body.&nbsp; It does all of the initialization and setup and then everything should run its course.</div>
+<div>
+<br /></div>
+<div>
+Inside this, there are three declarations and then the library initialization call:</div>
+<div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">var $id = function(d) { return document.getElementById(d); };</span><br />
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">var moon = new PhiloGL.O3D.Sphere({ ... });</span><br />
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">PhiloGL('lesson11-canvas', { ... });</span></blockquote>
+</div>
+<div>
+The first of these is a very simple abbreviation for getElementById().&nbsp; The second creates a model of the moon by creating a sphere and then coating it with a map of the moon.&nbsp; The third one calls the central PhiloGL initializer, telling it to use the canvas we defined in the HTML and then providing it with a string of options that we will look at next.</div>
+<h4>
+Constructor Options</h4>
+<div>
+This is the next layer of the onion in the initializer call (see also <a href="http://www.senchalabs.org/philogl/doc/core.html#PhiloGL:constructor" rel="nofollow">the official documentation</a>):</div>
+<div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">{<br />
+</span><span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; camera: { ... },</span><br />
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; textures: { ... },<br />
+</span><span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; events: { ... },</span><br />
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; onError: function() { ... },</span><br />
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">&nbsp; onLoad: function(app) { ... }</span><br />
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">}</span></blockquote>
+</div>
+<div>
+There appear to be three basic parts to the options:</div>
+<div>
+<ul>
+<li>Defining how the scene is interpreted and rendered</li>
+<li>Describing how the application will interact with user events</li>
+<li>Lifecycle events (<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">onError</span> and <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">onLoad</span>)</li>
+</ul>
+<div>
+In a little bit we are going to look at how the scene is built up (spoiler: it's the moon) but 3D renderings require more than <i>just</i>&nbsp;the scene.</div>
+<div>
+<br /></div>
+<div>
+One important question is "where is the observer?"&nbsp; In a 3D model, it is possible for the observer to stand anywhere in 3D space and to be looking in any direction.&nbsp; It is also possible to adjust the "field of view" (commonly called the telephoto effect or "zooming in"), the aspect ratio (the ratio of width to height of the projecting screen, i.e. canvas) and the range that can be seen (objects too close will be ignored and objects too far away are invisible).&nbsp; This is determined by the camera.</div>
+</div>
+<div>
+<br /></div>
+<div>
+Another key question is "where is the light coming from?" In order for us to see anything, light must be coming from somewhere, be a particular color, strength and be travelling in a particular direction.&nbsp; All of this must be described - at least to some extent.</div>
+<div>
+<br /></div>
+<div>
+The textures provide a means for having a layer of abstraction between the objects in the scene and specific images.</div>
+<div>
+<br /></div>
+<div>
+Because this canvas is its own self-contained entity, user events are described here in the context of the initializer.&nbsp; However, as far as I can see, they are perfectly ordinary events and perfectly ordinary event handlers.</div>
+<div>
+<br /></div>
+<div>
+The <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">onError</span> and <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">onLoad</span> methods form a pair that handle the outcome of the initialization.&nbsp; If the initialization is successful, then <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">onLoad</span> is called and given a handle to the application that was created during initialization.&nbsp; If the initialization failed for any reason, <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">onError</span> is called instead.</div>
+<h4>
+The <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">onLoad</span> method</h4>
+<div>
+The first dozen or so lines of the onLoad method simply gather resources together.&nbsp; The first five are simply aliases for fields within the provided application object.&nbsp; The remaining three definitions gather up fields from the HTML to determine the nature of the scene's lighting.</div>
+<div>
+<br /></div>
+<div>
+The next block - as the comment indicates - does basic setup of the GL context.&nbsp; I could guess at what it does but I'm sure you can too.</div>
+<div>
+<br /></div>
+<div>
+Finally we create the scene by adding the moon we created at the top level to the scene which was passed in as part of the initialized application object.&nbsp; We then call the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">draw()</span> function below.</div>
+<h4>
+The <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">draw</span> method</h4>
+<div>
+Finally we get to the actual drawing.&nbsp; This looks complex but it basically comes down to:</div>
+<div>
+<ul>
+<li>Clear the canvas</li>
+<li>Set up the lighting based on what settings are current in the HTML input elements</li>
+<li>Render the scene</li>
+<li>Ask for <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">draw()</span> to be called every time the animation clock ticks</li>
+</ul>
+<div>
+And that's pretty much it.&nbsp; Next we'll have to think of something more interesting to do.</div>
+<h2>
+Articles in this series</h2>
+<div>
+<ul>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2020/04/3d-conic-sections.html">3D Conic Sections</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2020/05/rotating-cones.html">Rotating the Cones</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2020/05/moving-cones-backwards-and-forwards.html">Moving the Cones Backward and Forward</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2020/05/showing-intersect-plane.html">Showing the Intersect Plane</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2020/05/adjusting-apex-angle.html">Adjusting the Apex Angle</a></li>
+</ul>
+</div>
+<h2>
+Summary</h2>
+<div>
+This WebGL stuff looks pretty easy - as long as somebody else is providing the artwork, setting up the scene and lighting, and writing the code.&nbsp; It also looks pretty cool.</div>
+</div>

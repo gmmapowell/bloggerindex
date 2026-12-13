@@ -1,0 +1,126 @@
+<br/>
+So now it's time to create the main program to submit the CT600.<br/>
+<br/>
+I think I'm going to want to be able to do "all" of the various operations - submit, see what's out there, check a submission, delete a submission - from a single program, and that means that I'm going to want an argument that is the "command".  But most of the other arguments are going to be configuration files.  That being the case, I'm going to work on the assumption that the command will have the syntax:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+ct600 &lt;operation&gt; &lt;config&gt;...<br/>
+</span>
+</blockquote>
+But for now, I'm just going to assume the operation "submit" (in fact, just transmitting and expecting an error) and only parse configuration files.  I'm going to rejig what we did last time to accept these configuration files and then consolidate the configuration before attempting to generate a message and submit it.<br/>
+<br/>
+Let's go!<br/>
+<h2>A New Command
+</h2>
+We already have a command to generate GnuCash files, so we're going to do something very similar.  So similar, in fact, I am just going to copy it and then update it.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/ct600/config"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/ct600/submission"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;conf&nbsp;:=&nbsp;config.MakeBlankConfig()<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;f&nbsp;:=&nbsp;range&nbsp;os.Args[1:]&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;config.IncludeConfig(conf,&nbsp;f)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("failed&nbsp;to&nbsp;read&nbsp;config&nbsp;%s:&nbsp;%v\n",&nbsp;f,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;submission.Submit(conf)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("submission&nbsp;failed:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_MAIN_SUBMITTER:accounts/cmd/ct600/main.go
+</p>This is quite big for a <tt>cmd</tt> program, but I think at this moment I'm happy with it.  We'll see how we do when we add multiple commands; I imagine I will want to put basically all of it somewhere else.<br/>
+<br/>
+So, as promised, I refactored the <tt>config</tt> stuff to make a blank configuration, then to incorporate each file we provide on the command line, and then we call <tt>Submit</tt>.  I'm not going to review the configuration changes, but here is the submit code that has emerged from what was left of the test case (now deleted):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;submission<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"io"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/http"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"strings"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/ct600/config"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;Submit(conf&nbsp;*config.Config)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;send,&nbsp;err&nbsp;:=&nbsp;Generate(conf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;transmit(send)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;transmit(body&nbsp;io.Reader)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cli&nbsp;:=&nbsp;&amp;http.Client{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resp,&nbsp;err&nbsp;:=&nbsp;cli.Post("https://test-transaction-engine.tax.service.gov.uk/submission",&nbsp;"application/x-binary",&nbsp;body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("error&nbsp;posting&nbsp;xml&nbsp;file:&nbsp;%v",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;respBody,&nbsp;err&nbsp;:=&nbsp;io.ReadAll(resp.Body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("error&nbsp;reading&nbsp;response:&nbsp;%v",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg&nbsp;:=&nbsp;string(respBody)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("%s",&nbsp;msg)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;strings.Contains(msg,&nbsp;"GovTalkErrors")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("there&nbsp;was&nbsp;a&nbsp;GovTalkErrors&nbsp;block")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_MAIN_SUBMITTER:accounts/internal/ct600/submission/submit.go
+</p><tt>Submit</tt> calls the existing <tt>Generate</tt> function, and then calls <tt>transmit</tt>, which is the old code from the test to send to the government website.  This still has some constants in it (like the URL) that we will want to extract to configuration at some point (we will then need a set of "test" credentials and a set of "live" credentials in separate configuration files, going along with the URL and the <tt>GatewayTest</tt> flag).  But for now, this is enough to get us running.<br/>
+<br/>
+I put my valid credentials in a test file (of the same form as <tt>foo.json</tt>) and ran the <tt>ct600</tt> script. And just like that, we have a "working" submission:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;?xml version="1.0" encoding="UTF-8"?&gt;<br/>
+&lt;GovTalkMessage xmlns="http://www.govtalk.gov.uk/CM/envelope"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;EnvelopeVersion&gt;2.0&lt;/EnvelopeVersion&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;Header&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;MessageDetails&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Class&gt;HMRC-CT-CT600&lt;/Class&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Qualifier&gt;acknowledgement&lt;/Qualifier&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Function&gt;submit&lt;/Function&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;TransactionID&gt;&lt;/TransactionID&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;CorrelationID&gt;8E73E73CD1F34678BBFDE9B6C1B9139C&lt;/CorrelationID&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;ResponseEndPoint PollInterval="10"&gt;https://test-transaction-engine.tax.service.gov.uk/poll&lt;/ResponseEndPoint&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;GatewayTimestamp&gt;2025-05-30T20:34:21.066&lt;/GatewayTimestamp&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/MessageDetails&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;SenderDetails/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;/Header&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;GovTalkDetails&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Keys/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;/GovTalkDetails&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;Body/&gt;<br/>
+&lt;/GovTalkMessage&gt;<br/>
+</span>
+</blockquote>
+That is, my submission has been accepted for consideration.  I imagine when I write the next line of code to go back and examine that submission, I imagine I will see that it was, in fact, rejected.<br/>
+<h2>Conclusion
+</h2>
+In what feels like no time at all we have replaced our scaffolding test with a main program and, with the judicious introduction of correct data, we are able to communicate with the government.  Excellent progress.  We now need to expand this program to accept commands so that we can check for existing submissions, see the results and clean up dead submissions.<br/>

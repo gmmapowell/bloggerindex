@@ -1,0 +1,79 @@
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/using-api-gateway-with-java.html"><i>Go to the Table of Contents for the Java API Gateway</i></a><br />
+<br />
+Having rejected RPC as a technology back in the 1980s, the whole request/response nature of HTTP and the web seemed a backward step to me when I first started doing Web Development in the 1990s.&nbsp; Consequently, I've been a keen enthusiast of WebSockets as they have slowly permeated the web.<br />
+<br />
+One of my reasons for not investigating API Gateway before now was its lack of support for WebSockets.&nbsp; Part of my reason for pursuing it now is that the support is there (admittedly, it has been for a year, but I've been busy).<br />
+<br />
+In this post, we are going to extend the work of the last post to support a WebSocket client.&nbsp; Like most such examples to be found on the web, it is going to be trivial; but for variety not a chat room.&nbsp; Instead, you can send lines of text (one at a time) to the server and it will send back a character count.&nbsp; Trivial logic, complex plumbing.<br />
+<br />
+All of this code is in the repository, tagged <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">API_GATEWAY_WEBSOCKET</span>.<br />
+<h3>
+First, a Client</h3>
+<div>
+One of the things about using WebSockets is that fairly quickly <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">curl</span> stops working for almost anything you want to do.&nbsp; <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">wscurl</span>&nbsp;and <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">wscat</span> exist, but I've had a lot of issues getting them to do what I want to do.</div>
+<div>
+<br /></div>
+<div>
+On the other hand, writing websocket clients with grizzly is "fairly" trivial, particularly when so much of the code is boilerplate.&nbsp; Consequently, I've written a quick-and-dirty client that sends and receives messages as pure text without any processing and placed it in the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">blog.ignorance.wsclient </span>directory.</div>
+<h3>
+Now AWS</h3>
+<div>
+There are a number of online resources that I've followed in understanding websockets on AWS.</div>
+<div>
+<ul>
+<li><a href="https://aws.amazon.com/blogs/compute/announcing-websocket-apis-in-amazon-api-gateway/">This blog post</a> seems to be the top hit that I always come back to and gives a basic outline of the approach but requires manual setup.</li>
+<li><a href="https://aws.amazon.com/about-aws/whats-new/2019/02/automate-websocket-api-creation-in-api-gateway-with-cloudformation/">This announcement</a> says that CloudFormation now supports configuration of API Gateway V2 (with websockets) but doesn't give any direct links.</li>
+<li>It would seem that to support this, CloudFormation added a completely new gateway resource type, helpfully called <a href="https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-resource-apigatewayv2-api.html">APIGatewayV2</a>.</li>
+<li>There is a developer guide for <a href="https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-websocket-api-overview.html">Websocket APIs</a>.</li>
+</ul>
+Quite apart from the fact that a new resource type is involved, it is necessary to choose between REST and WebSocket APIs when creating a gateway.&nbsp; This presumably means that you cannot have both on the same server with different paths, but I haven't fully established that yet.&nbsp; In spite of this, I have configured the new gateway to direct traffic to the existing lambda.<br />
+<br />
+Once again, we are required to create a number of resources:<br />
+<ul>
+<li>A new (V2) gateway</li>
+<li>An integration between this and our existing lambda</li>
+<li>A "route" that says that we want to send all our messages to this lambda as they are</li>
+<li>A "deployment" and a "stage" to make it exist in the outside world</li>
+</ul>
+With all this work done, we can recreate our gateway configuration and try running the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">scripts/wscli.sh</span> script.<br />
+<br />
+As an aside, for this operation, I created an updateGateway.sh script, which avoids tearing down and rebuilding all the components continually.&nbsp; You may use this if you wish, but from time to time there appear to be issues with "updating" things in CloudFormation, at which point you may have to go back and drop and recreate everything anyway.<br />
+<br />
+If you have tried running the script, it will probably work ... but we have yet to implement the code in the lambda.<br />
+<br />
+I'm not sure how much is V1 vs V2, but obviously what comes across in the request is significantly different for WebSockets than it is for REST API calls - for a start, there is no <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">path</span> parameter.&nbsp; Instead, we need to dig into the "request context".<br />
+<br />
+This is a map which is passed across in the integration proxy JSON (for both V1 and V2), just like query parameters or headers.&nbsp; Unlike those, it seems the values can plausibly be non-String values, such as nested maps.&nbsp; In the V2 request context for websockets, there is a field called "<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">eventType</span>" which appears as "<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">MESSAGE</span>", a "<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">routeKey</span>" which contains the route key determined by the gateway and a "<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">connectionId</span>" which is an abstract string describing each connection uniquely.<br />
+<br />
+To avoid the kind of duplication we dealt with in the API integration before, I've opted to configure the gateway to pass everything as "<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">$default</span>" - the default route.&nbsp; It would not be unreasonable to have a number of "large scale" lambdas, each dedicated to handling a significant part of the logic of the websocket flow.&nbsp; As always, what you decide on depends on the constraints of the system that you are building.<br />
+<br />
+Either way, I claim that the knowledge of the route is <i>not</i>&nbsp;interesting: either all the routes are "<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">$default</span>" or else there is one route per lambda: whatever the value, we want to take the same action (I am deliberately ignoring <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">$connect</span> and <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">$disconnect</span> events here, along with the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">connectionId</span>, but will return to them in the next post).<br />
+<br />
+So we can add to our <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Initialization</span> class a simple request that we want to have a handler which processes all the WebSocket messages, and have our "implementation detail" handler observe if the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">eventType</span> is <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">MESSAGE</span> and if so, invoke this handler instead.</div>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; outline: none; padding: 0px;"><span style="color: #333333; font-family: monospace , monospace;"><span style="font-size: 12px; white-space: pre-wrap;">public void initialize(Central central) {
+  ...
+  central.websocket(() -&gt; new CounterSocket());
+}
+</span></span></code></pre>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; outline: none; padding: 0px;"><span style="color: #333333; font-family: monospace , monospace;"><span style="font-size: 12px; white-space: pre-wrap;">public void handleIt(TDACentralConfiguration central, ServerLogger logger,
+                     Responder response, Context cx) throws Exception {
+  if (context != null &amp;&amp; "MESSAGE".equals(context.get("eventType"))) {
+    WSProcessor wsproc = central.websocketHandler();
+    if (wsproc instanceof DesiresLogger) {
+      ((DesiresLogger)wsproc).provideLogger(logger);
+    }
+    wsproc.onText(body);
+    return;
+  }
+  ...
+}</span></span><span style="color: rgba(0 , 0 , 0 , 0); font-family: monospace , monospace;"><span style="white-space: pre-wrap;">
+</span></span></code></pre>
+<div>
+The <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">CounterSocket</span> class is then an implementation of <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">WSProcessor</span> which, for now, just simply logs out what it would like to do.&nbsp; It turns out that responding is trickier than I had imagined and involves tangling with that <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">connectionId</span>.&nbsp; So time to cut our losses and move on to the next post which deals with that.<br />
+<h3>
+Conclusion</h3>
+</div>
+<div>
+In this post, we have managed to set up a second gateway, which is using the AWS V2 model, and which can handle websockets.&nbsp; We have successfully managed to configure our lambda to receive and log the incoming messages, but we can't respond yet because we need to first deal with connections.<br />
+<br />
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/handling-websocket-responses-with-api.html">Next: Responding to Websockets</a></div>

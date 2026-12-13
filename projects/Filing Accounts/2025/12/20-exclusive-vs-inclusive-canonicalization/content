@@ -1,0 +1,136 @@
+For once, the SDST at HMRC weren't immediately able to help me.  A couple of weeks have gone by, and their only comment was that the second document I had found contained tax computations not accounts - hence why it was rejected.  I tried submitting it in the computations field but it was no different.<br/>
+<br/>
+So, ultimately I gave up and submitted my accounts by hand.  This is the final year for which this is an option - the submission tool is going away soon - so either I need to get this working by next year or I need to sign up for some "professional" software.  Obviously, that would be cheaper - especially as there seem to be some free alternatives out there - but I'm generally not one to give up on things like this, especially if there's a chance to learn something.<br/>
+<br/>
+I left it a couple of months, and then idly googled around the issue.<br/>
+<br/>
+I came across the site <a href='microaccounts.uk'>https://microaccounts.uk</a> which is an iXBRL accounts generator.  When I first tried this, it crapped out, but then it worked and generated an iXBRL file which actually passes the Companies House validation.  Excellent!  So let's see if we can submit this to the CT600 test service.<br/>
+<br/>
+So, no, it comes back with the same kinds of errors - the problem seems to be that the schema headers - which are being removed by the (required) canonicalization, are, in fact, required.  Let's go off and research canonicalization.<br/>
+<br/>
+In doing this, I came across the concept of <a href='https://www.w3.org/TR/xml-c14n2/Overview.html'>"inclusive" vs "exclusive" canonicalization</a>.  It seems that this is a concept which is based on whether you are including the canonicalized document in an existing scope or want it to be more standalone.  It would seem that in spite of including our document in a bigger context, we do, in fact, want it to be treated as more standalone.  And this means that we want to use "inclusive canonicalization".<br/>
+<br/>
+The library we are using does not have that option - it is a straightforward exclusive canonicalization library.  So we need another one.  I'm guessing here, but <a href='github.com/unix-world/smartgoplus/xml-utils/c14n'>this one</a> seems to do the job.<br/>
+<br/>
+Interestingly, it depends on its own XML implementation, which feels like it is a fundamentally better fit for what I want to do than the standard library, so if I can get this to work, I will rework everything here with the <a href='github.com/unix-world/smartgoext/xml-utils/etree'>etree</a> library.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;govtalk<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"bytes"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/sha1"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"encoding/base64"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"encoding/xml"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"strings"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/unix-world/smartgoext/xml-utils/c14n"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/unix-world/smartgoext/xml-utils/c14n/etree"<br/>
+)<br/>
+<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;canonicaliseBody(from&nbsp;*SimpleElement)&nbsp;(string,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;body&nbsp;:=&nbsp;MakeBodyWithSchemaMessage(from.Elements...)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Generate&nbsp;a&nbsp;text&nbsp;representation<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;xml.MarshalIndent(body,&nbsp;"",&nbsp;"&nbsp;&nbsp;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;=&nbsp;placeBefore(bs,&nbsp;"&lt;Sender&gt;",&nbsp;"\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;/*<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;now&nbsp;canonicalise&nbsp;that<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;decoder&nbsp;:=&nbsp;xml.NewDecoder(bytes.NewReader(bs))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;c14n.Canonicalize(decoder)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;*/<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;/*<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;xmldsig&nbsp;:=&nbsp;chilkat.NewXmlDSig()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;canonXml&nbsp;:=&nbsp;xmldsig.CanonicalizeXml(strXml,&nbsp;"C14N",&nbsp;false)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Println(*canonXml)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;*/<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;canon&nbsp;:=&nbsp;c14n.MakeC14N11Canonicalizer()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;doc&nbsp;:=&nbsp;etree.Document{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;err&nbsp;=&nbsp;doc.ReadFrom(bytes.NewReader(bs))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;canon.Canonicalize(doc.Element.ChildElements()[0])<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Generate&nbsp;a&nbsp;SHA-1&nbsp;encoding<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;sha1.New()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;err&nbsp;=&nbsp;hasher.Write([]byte(out))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sha&nbsp;:=&nbsp;hasher.Sum(nil)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;And&nbsp;then&nbsp;turn&nbsp;that&nbsp;into&nbsp;Base64<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;w&nbsp;:=&nbsp;new(bytes.Buffer)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;enc&nbsp;:=&nbsp;base64.NewEncoder(base64.StdEncoding,&nbsp;w)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;enc.Write(sha)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;enc.Close()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;The&nbsp;string&nbsp;of&nbsp;this&nbsp;is&nbsp;the&nbsp;IRmark<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;b64sha&nbsp;:=&nbsp;w.String()<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;remove&nbsp;the&nbsp;"fake"&nbsp;schema<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;bs,&nbsp;err&nbsp;=&nbsp;deleteBetween(out,&nbsp;"&lt;Body",&nbsp;"&gt;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;}<br/>
+</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Add&nbsp;the&nbsp;IRmark<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;=&nbsp;placeBefore(bs,&nbsp;"\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Sender&gt;",&nbsp;`&lt;IRmark&nbsp;Type="generic"&gt;`+b64sha+"&lt;/IRmark&gt;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Fix&nbsp;up&nbsp;whitespace&nbsp;around&nbsp;Body<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;"&nbsp;&nbsp;"&nbsp;+&nbsp;string(bs)&nbsp;+&nbsp;"\n"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret,&nbsp;err<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_INCLUSIVE_CANON:accounts/internal/ct600/govtalk/govtalk.go
+</p>I'm not going to say "that worked", but it got us a lot closer.  We are now seeing realistic errors, rather than lots of random errors about the schemas not being defined; and the ones we are seeing are because the schemas aren't defined.<br/>
+<br/>
+I was then able to fix up the remaining issues in the HTML (iXBRL) files that I was submitting and everything worked.  Until it stopped working.<br/>
+<br/>
+As I came to write this up, and tried to tidy the code up, I found that it was no longer working, with similar (but different) errors to the ones I'd seen before, but that made no sense in the context.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+3 error(s) reported:<br/>
+&nbsp;&nbsp;Code  Raised By            Location   Type       Message                                           <br/>
+&nbsp;&nbsp;3001  Department                      business   The submission of this document has failed due to departmental specific business logic in the Body tag.<br/>
+&nbsp;&nbsp;0     ChRIS                Accounts   xbrl.core.xml.SchemaValidationError.cvc-complex-type<i>2</i>4_a cvc-complex-type.2.4.a: Invalid content was found starting with element '{"http://www.xbrl.org/uk/cd/business/2009-09-01":NameProductionSoftware}'. One of '{"http://www.xbrl.org/2003/instance":item, "http://www.xbrl.org/2003/instance":tuple, "http://www.xbrl.org/2003/instance":context, "http://www.xbrl.org/2003/instance":unit, "http://www.xbrl.org/2003/linkbase":footnoteLink}' is expected.<br/>
+&nbsp;&nbsp;0     ChRIS                Computations xbrl.core.xml.SchemaValidationError.cvc-complex-type<i>2</i>4_a cvc-complex-type.2.4.a: Invalid content was found starting with element '{"http://www.govtalk.gov.uk/uk/fr/tax/uk-hmrc-ct-comp/2013-10-14":CompanyIsAPartnerInAFirm}'. One of '{"http://www.xbrl.org/2003/instance":item, "http://www.xbrl.org/2003/instance":tuple, "http://www.xbrl.org/2003/instance":context, "http://www.xbrl.org/2003/instance":unit, "http://www.xbrl.org/2003/linkbase":footnoteLink}' is expected.<br/>
+</span>
+</blockquote>
+I abandoned it for a few hours, and then it started working again.  I hate flaky systems.  How will I ever know if it is working when it shouldn't, or failing when it should work?<br/>
+<br/>
+Hopefully it's just a one-off and it will work correctly in the future.<br/>
+<h2>Conclusion
+</h2>
+It turns out that our problems have been with the canonicalization library we have been using, and its only offering "exclusive" canonicalization, which removes all the schema definitions.<br/>
+<br/>
+It would seem we are now in good shape to try and submit something more like our actual tax return.<br/>

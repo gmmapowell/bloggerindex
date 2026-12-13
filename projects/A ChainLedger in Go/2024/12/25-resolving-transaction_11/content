@@ -1,0 +1,730 @@
+<br/>
+Now we have received and unpacked a transaction on the server, the next step is to handle the fact that we need multiple clients to all send us "the same" transaction and then we need to reconcile those with each other and produce exactly one <tt>StoredTransaction</tt>.<br/>
+<br/>
+But how do we know that two transactions are "the same"?  Well, very simply, for two transactions to be the same, they must have:<br/>
+<ul>
+  <li>the same content link (<b>exactly</b> the same URL, stray <tt>/</tt> or <tt>?</tt> at the end of either will cause them not to match);
+  <li>the same hash of the content (this is EXCEEDINGLY important, as it is the only evidence we have of what is in the document at the alleged URL);
+  <li>the same set of signatories (that is, their URL identities, since each one will only have one signature).
+</ul>
+This process is complete when we have received seen at least one signature for each of the signatories (it is fine if a client sends through the same request multiple times, even with different signatures, as long as the signature they provide each time is valid).<br/>
+<br/>
+So, our basic process is going to be for each transaction that comes in, we are going to find (or create) an "in-progress" <tt>StoredTransaction</tt> corresponding to the unique features above.  We will then update (or initialize) this with any valid signatures in the submitted transaction.  If the signature block is then complete, we will send it on for further processing, otherwise we will store it in a temporary repository.  In the fullness of time, we will need to decide on a "housekeeping" strategy for our temporary repository, probably cleaning out everything that is not complete after 24 hours.  Given that we are offering "high performance", our node will be expecting to process &gt; 50M transactions per day: if something like 2% of transactions don't get matched, we will be looking at collecting something like 1M "in-progress" transactions every day.  On the other hand, it is to be expected that the actual process of signing these documents will probably be carried out by people, and it is thus unreasonable to expect all of the signatories to handle that in less than a day.  And finally, before I get to the end of this paragraph, the <i>client</i> end should probably keep these transactions around and track whether or each of them has gone through and, if it was cleaned up, to resubmit it after checking with the other counterparties that they are still <i>planning</i> on signing it.<br/>
+<h2>The Resolver
+</h2>
+Let's create a new class (i.e. an interface, a struct and some methods) to handle all this logic, and then have the handler delegate all the work to that class.  This is especially true as I don't like web handlers getting too long any more than I like main methods getting too long.  "Unpack the arguments, then delegate" is my motto.<br/>
+<br/>
+This is just about the minimal thing I can write:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;clienthandler<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/api"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/records"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/storage"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Resolver&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ResolveTx(tx&nbsp;*api.Transaction)&nbsp;(*records.StoredTransaction,&nbsp;error)<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;TxResolver&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(r&nbsp;TxResolver)&nbsp;ResolveTx(tx&nbsp;*api.Transaction)&nbsp;(*records.StoredTransaction,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewResolver(store&nbsp;storage.PendingStorage)&nbsp;Resolver&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;new(TxResolver)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>RESOLVE_TX_INFRASTRUCTURE:internal/clienthandler/resolver.go
+</p>FWIW, I agonized for a while about whether to put this in clienthandler, or whether to create a new package and came down on the side of putting it in clienthandler; but this is not a lifetime decision, so I may well move it when I see some more things to move it nearer.<br/>
+<br/>
+Then we need to call <tt>Resolve</tt> from the client handler.  At the end of the handler in <tt>recordstorage.go</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Have&nbsp;transaction&nbsp;%v\n",&nbsp;tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx,&nbsp;err&nbsp;:=&nbsp;r.resolver.ResolveTx(&amp;tx);&nbsp;stx&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;TODO:&nbsp;move&nbsp;the&nbsp;transaction&nbsp;on&nbsp;to&nbsp;the&nbsp;next&nbsp;stage<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("TODO:&nbsp;move&nbsp;it&nbsp;next&nbsp;stage")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;resolving&nbsp;tx:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;resp.WriteHeader(http.StatusInternalServerError)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;acknowledged&nbsp;this&nbsp;transaction,&nbsp;but&nbsp;not&nbsp;yet&nbsp;ready")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>RESOLVE_TX_INFRASTRUCTURE:internal/clienthandler/recordstorage.go
+</p>This assumes we have a field <tt>resolver</tt> in our object <tt>r</tt> which is a <tt>Resolver</tt>.  It asks it to resolve the incoming transaction against its exising set of records awaiting resolution.  It returns two values: if it fully resolves the transaction, it will return a <tt>StoredTransaction</tt> that can then be moved on to the next stage.  On the other hand, if something goes badly wrong, it can return an error which we can send back to the client to let them know that the transaction request was not processed.  And if both are nil, we assume that the resolver has noted that we have signed a request and it has kept a copy of that, and we have nothing left to do.<br/>
+<br/>
+Where did that <tt>resolver</tt> field come from?  Well, we changed the definition of <tt>RecordStorage</tt> and the <tt>NewRecordStorage</tt> function to store it during construction:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;RecordStorage&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver&nbsp;Resolver<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewRecordStorage(r&nbsp;Resolver)&nbsp;RecordStorage&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;RecordStorage{resolver:&nbsp;r}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>RESOLVE_TX_INFRASTRUCTURE:internal/clienthandler/recordstorage.go
+</p>Now this, in turn, expects to have someone handle a simple store (read database) for all the transactions that have been submitted so far by all the clients.  Let's add a storage interface and sub-trivial implementation in <tt>storage/pending.go</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;storage<br/>
+<br/>
+<b>import</b>&nbsp;"github.com/gmmapowell/ChainLedger/internal/api"<br/>
+<br/>
+<b>type</b>&nbsp;PendingStorage&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;PendingTx(*api.Transaction)&nbsp;*api.Transaction<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;MemoryPendingStorage&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(mps&nbsp;MemoryPendingStorage)&nbsp;PendingTx(tx&nbsp;*api.Transaction)&nbsp;*api.Transaction&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;tx<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewMemoryPendingStorage()&nbsp;PendingStorage&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;new(MemoryPendingStorage)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>RESOLVE_TX_INFRASTRUCTURE:internal/storage/pending.go
+</p>Finally, we can tie all this together by creating things and passing them to the various constructors in the <tt>chainledger/main.go</tt> file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("starting&nbsp;chainledger")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pending&nbsp;:=&nbsp;storage.NewMemoryPendingStorage()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver&nbsp;:=&nbsp;clienthandler.NewResolver(pending)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;storeRecord&nbsp;:=&nbsp;clienthandler.NewRecordStorage(resolver)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi&nbsp;:=&nbsp;http.NewServeMux()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/store",&nbsp;storeRecord)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;http.ListenAndServe(":5001",&nbsp;cliapi)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;!errors.Is(err,&nbsp;http.ErrServerClosed)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;starting&nbsp;server:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>RESOLVE_TX_INFRASTRUCTURE:cmd/chainledger/main.go
+</p><h2>Let's start testing!
+</h2>
+It may seem that we haven't really acheived very much there for a lot of code.  That's true, but in my experience, that's what building something out often looks like.  You put a lot of plumbing in place, but the actual functionality isn't there.  But what we have done is to detach all the bits of code that <i>do</i> something from all the bits that are hard to configure, set up and test.<br/>
+<br/>
+One of the nice things about the way the Go infrastructure is designed (particularly with goroutines) is that it is quite easy to build a test case with a client and a server all running in the same test (spoiler: we will do that later).  But if you don't <i>want</i> to test all that, there is still a lot of setup.<br/>
+<br/>
+On the other hand, I generally like to build tests with more moving parts than is typical - after all this time, I still haven't come to a conclusion as to whether this is a genuine "preference" (I think it's better), or if I just still haven't figured out how to write tests down at the "unit" level properly so that they deliver the value I'm looking for.<br/>
+<br/>
+Anyway, we are now at the point where I can see how to wire up a "proto-client" (the test case), the <tt>Resolver</tt> and a simple, in-memory "pending transaction store" to create tests in such a way that we will drive a number of things including the creation of the "pending transaction store", the resolution algorithm, and force the hashing algorithm to become more realistic.<br/>
+<br/>
+So let's get started.<br/>
+<br/>
+Automated tests in Go live alongside the code they test, but with an extension <tt>_test.go</tt>, and they are placed in the same package, but with <tt>_test</tt> on the end.  On the whole, I like this.  It has the advantage that all the code talking about the same thing is in the same place, it doesn't force you to think of a different (but similar) package name, the test has the ability to "pry" inside the source code if it wants to and when you are looking for tests for a particular function, you know where to look.  On the other hand, if you want to understand the disadvantages, merely reverse all those statements.  For me, the positives outweigh the negatives for me, and I took the same decision when designing my programming language.<br/>
+<br/>
+Apart from the naming conventions, Go tests are just Go code.  Each test has a special name and is passed a special argument of type <tt>testing.T</tt> which it can use to report results back to the test infrastructure, but there are no special "commands" to check anything: just write your normal tests and then flag up any errors.<br/>
+<br/>
+So, we can write our first test:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;clienthandler_test<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/url"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"testing"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/api"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/client"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/clienthandler"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/storage"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/types"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;TestANewTransactionMayBeStoredButReturnsNothing(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo,&nbsp;_&nbsp;:=&nbsp;client.MakeMemoryRepo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s&nbsp;:=&nbsp;storage.NewMemoryPendingStorage()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;:=&nbsp;clienthandler.NewResolver(s)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;_&nbsp;:=&nbsp;api.NewTransaction("https://test.com/msg1",&nbsp;types.Hash([]byte("hash")))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;u1,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://user1.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;_&nbsp;:=&nbsp;repo.PrivateKey(u1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;u2,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://user2.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.Signer(u1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.Signer(u2)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.Sign(u1,&nbsp;pk)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx,&nbsp;err&nbsp;:=&nbsp;r.ResolveTx(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("a&nbsp;stored&nbsp;transaction&nbsp;was&nbsp;returned&nbsp;when&nbsp;the&nbsp;message&nbsp;was&nbsp;not&nbsp;fully&nbsp;signed")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("ResolveTx&nbsp;returned&nbsp;an&nbsp;error:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>FIRST_TRIVIAL_TEST:internal/clienthandler/resolver_test.go
+</p>Because the code is in a <tt>_test</tt> package, you need to explicitly <tt>import</tt> the production code from the same directory, which feels a little strange to me, but I'm sure I'll get used to it.<br/>
+<br/>
+This test has been carefully crafted to be the one that works with the "dummy" code that I put in the resolver.  But it <i>is</i> a valid case: when you enter a first transaction with two signers and only one signature, the resolver is going to accept it without complaint, but is not going to return a <tt>StoredTransaction</tt> for further processing.<br/>
+<br/>
+The test is named <tt>TestANewTransactionMayBeStoredButReturnsNothing</tt>.  The <tt>Test</tt> here is an ongoing part of the naming convention in Go, which is (part of) how functions that are tests are distinguished from other (supporting) functions.  The rest of the name describes what we are testing - that we can create a new transaction and when we pass it to the resolver we expect it to be stored, but we receive back neither a resolved transaction nor an error.  Of course, at the moment the transaction is <i>not</i> stored, but we are not looking inside the pending store to test that - to drive that behaviour, we have to write our second test.<br/>
+<br/>
+You'll notice that I'm just assigning all the errors to <tt>_</tt> which means that basically I'm ignoring them.  While testing, I tend to assume that the ONLY things I care about are the things that I'm explicitly testing.  The error return values are there to tell you something was wrong with your input (e.g. <tt>url.ParseUrl</tt>: the URL is not valid).  I hope I don't make those kind of mistakes in my tests, but if I do, I assume that the value I want back (e.g. <tt>u1</tt>) won't be valid, and that will break the test later on.<br/>
+<br/>
+In order to run the tests in VSCode, it is necessary to add either a launch configuration or a task.  I tried adding both; the launch configuration does not work for me at the moment (I'll keep working at that), but I added these task definitions; running <tt>testall</tt> does work:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"version": "2.0.0",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"type": "shell",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"command": "go",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"cwd": "${workspaceFolder}",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"tasks": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"label": "install",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"args": ["install", "-v", "./..."],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"group": "build",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"label": "run",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"args": ["run", "${file}"],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"group": "build",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"label": "testall",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"args": ["test", "-v", "./..."],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"group": "test",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>FIRST_TRIVIAL_TEST:.vscode/tasks.json
+</p>(The <tt>install</tt> and <tt>run</tt> tasks are there because I copied it from Stack Overflow and it didn't seem worth deleting them.)<br/>
+<br/>
+Now we can run this task and see something like the following output:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;*  Executing task: go test -v ./... <br/>
+<br/>
+<br/>
+?       github.com/gmmapowell/ChainLedger/cmd/chainledger       [no test files]<br/>
+?       github.com/gmmapowell/ChainLedger/cmd/ledgerclient      [no test files]<br/>
+?       github.com/gmmapowell/ChainLedger/internal/api  [no test files]<br/>
+?       github.com/gmmapowell/ChainLedger/internal/client       [no test files]<br/>
+?       github.com/gmmapowell/ChainLedger/internal/records      [no test files]<br/>
+?       github.com/gmmapowell/ChainLedger/internal/storage      [no test files]<br/>
+?       github.com/gmmapowell/ChainLedger/internal/types        [no test files]<br/>
+=== RUN   TestANewTransactionMayBeStoredButReturnsNothing<br/>
+--- PASS: TestANewTransactionMayBeStoredButReturnsNothing (0.15s)<br/>
+PASS<br/>
+ok      github.com/gmmapowell/ChainLedger/internal/clienthandler        0.469s<br/>
+&nbsp;*  Terminal will be reused by tasks, press any key to close it. <br/>
+</span>
+</blockquote>
+Now, I don't know if this is the intention, but that rather guilts me into feeling I should have written more tests.  But I'm fairly sure that I don't want to write any tests in the <tt>cmd</tt> directories, and I don't think I can think of anything interesting to test down at the level of <tt>types</tt>, so I wonder if I can suppress the messages in "some" directories but not all?  A quick Google did not reveal anything, but I will keep my eyes open.<br/>
+<h2>Driving Development
+</h2>
+Let's add a second test that verifies that if and when the second user comes along, the transaction is resolved.  For this to pass, we are going to have to actually have most of the code working, so this will drive the development process at this point.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestTwoCopiesOfTheTransactionAreEnoughToContinue(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo,&nbsp;_&nbsp;:=&nbsp;client.MakeMemoryRepo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s&nbsp;:=&nbsp;storage.NewMemoryPendingStorage()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;:=&nbsp;clienthandler.NewResolver(s)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;_&nbsp;:=&nbsp;api.NewTransaction("https://test.com/msg1",&nbsp;types.Hash([]byte("hash")))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;u1,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://user1.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;_&nbsp;:=&nbsp;repo.PrivateKey(u1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;u2,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://user2.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.Signer(u1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.Signer(u2)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.Sign(u1,&nbsp;pk)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.ResolveTx(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;stx&nbsp;*records.StoredTransaction<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;err&nbsp;error<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;_&nbsp;:=&nbsp;api.NewTransaction("https://test.com/msg1",&nbsp;types.Hash([]byte("hash")))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;u1,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://user1.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;u2,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://user2.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;_&nbsp;:=&nbsp;repo.PrivateKey(u2)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.Signer(u1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.Signer(u2)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.Sign(u2,&nbsp;pk)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;stx,&nbsp;err&nbsp;=&nbsp;r.ResolveTx(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("a&nbsp;stored&nbsp;transaction&nbsp;was&nbsp;not&nbsp;returned&nbsp;after&nbsp;both&nbsp;parties&nbsp;had&nbsp;submitted&nbsp;a&nbsp;signed&nbsp;copy")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("ResolveTx&nbsp;returned&nbsp;an&nbsp;error:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>FAILING_SECOND_TEST:internal/clienthandler/resolver_test.go
+</p>This is starting to get long and verbose, but we'll deal with that in a moment.  When we run it, it fails:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+=== RUN   TestTwoCopiesOfTheTransactionAreEnoughToContinue<br/>
+--- FAIL: TestTwoCopiesOfTheTransactionAreEnoughToContinue (0.41s)<br/>
+panic: runtime error: invalid memory address or nil pointer dereference [recovered]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;panic: runtime error: invalid memory address or nil pointer dereference<br/>
+[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x2e08ef4]<br/>
+<br/>
+<br/>
+goroutine 8 [running]:<br/>
+testing.tRunner.func1.2({0x2ee2680, 0x3053130})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/local/go/src/testing/testing.go:1632 +0x230<br/>
+testing.tRunner.func1()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/local/go/src/testing/testing.go:1635 +0x35e<br/>
+panic({0x2ee2680?, 0x3053130?})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/local/go/src/runtime/panic.go:785 +0x132<br/>
+<b>crypto/rsa.SignPSS({0x2f19fa0, 0xc000080020}, 0x0, 0x0?, {0xc00001c1c0, 0x40, 0x40}, 0xc?)</b><br/>
+<b>        /usr/local/go/src/crypto/rsa/pss.go:315 +0xb4</b><br/>
+github.com/gmmapowell/ChainLedger/internal/api.makeSignature(0x0, {0x2f1ae60?, 0xc0003621c0?})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/Users/gareth/Projects/ChainLedger/internal/api/transaction.go:89 +0x65<br/>
+github.com/gmmapowell/ChainLedger/internal/api.(*Transaction).doSign(0xc00009eb00, 0xc0000c2510, 0x0, {0x0?, 0x0?})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/Users/gareth/Projects/ChainLedger/internal/api/transaction.go:63 +0x4e<br/>
+github.com/gmmapowell/ChainLedger/internal/api.(*Transaction).Sign(...)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/Users/gareth/Projects/ChainLedger/internal/api/transaction.go:52<br/>
+github.com/gmmapowell/ChainLedger/internal/clienthandler_test.TestTwoCopiesOfTheTransactionAreEnoughToContinue(0xc0000a2820)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/Users/gareth/Projects/ChainLedger/internal/clienthandler/resolver_test.go:58 +0x485<br/>
+testing.tRunner(0xc0000a2820, 0x2f17ce8)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/local/go/src/testing/testing.go:1690 +0xf4<br/>
+created by testing.(*T).Run in goroutine 1<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/local/go/src/testing/testing.go:1743 +0x390<br/>
+FAIL    github.com/gmmapowell/ChainLedger/internal/clienthandler        0.804s<br/>
+FAIL<br/>
+</span>
+</blockquote>
+Leaving aside how messy this message is, the problem here is the one that I outlined above will happen if you don't test all those error return codes.  I asked the <tt>repo</tt> for the primary key for <tt>u2</tt> and it returned <tt>nil</tt> because it didn't have it along with an error about the fact that it didn't have it.  By ignoring that, I ended up with a <tt>panic</tt> when I tried to use the <tt>nil</tt> pointer.  I could, of course, test the error condition, but (in my mind) it's easier just to fix the problem I need to fix anyway and have the <tt>MakeMemoryRepo</tt> function add both users.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;MakeMemoryRepo()&nbsp;(ClientRepository,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mcr&nbsp;:=&nbsp;MemoryClientRepository{clients:&nbsp;make(map[url.URL]*ClientInfo)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mcr.NewUser("https://user1.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mcr.NewUser("https://user2.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;mcr,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>FIXING_SECOND_TEST:internal/client/repo.go
+</p>It's worth noting here that, until forced by press of circumstances to do otherwise, I'm going to ignore the fact that <tt>MakeMemoryRepo</tt> is in part a test function - it is putting test data in there along with creating the store.  The curious reader might ask, "so when will you fix that?" and the answer is, of course, "when I want a version of it that doesn't have the test data in it".  Since the <tt>MemoryClientRepository</tt> can't do anything useful without <i>some</i> users in it, that will be exactly when I come up with some other way of initializing it.  In my head, that will be from some JSON configuration file at some point in the future, but I don't want to go there yet. I might also find that I want to write multiple tests that need different users installed, and I would have to deal with it then as well.<br/>
+<br/>
+Moving on, the test now fails in the "desired" way:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+=== RUN   TestTwoCopiesOfTheTransactionAreEnoughToContinue<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver_test.go:62: a stored transaction was not returned after both parties had submitted a signed copy<br/>
+--- FAIL: TestTwoCopiesOfTheTransactionAreEnoughToContinue (0.37s)<br/>
+</span>
+</blockquote>
+Now we can write the code that trivially solves that.  First off, in the resolver:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;TxResolver&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;store&nbsp;storage.PendingStorage<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(r&nbsp;TxResolver)&nbsp;ResolveTx(tx&nbsp;*api.Transaction)&nbsp;(*records.StoredTransaction,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;curr&nbsp;:=&nbsp;r.store.PendingTx(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;complete&nbsp;:=&nbsp;true<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;v&nbsp;:=&nbsp;range&nbsp;tx.Signatories&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;v.Signature&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;curr&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;curr.Signatories[i]&nbsp;=&nbsp;v<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;v.Signature&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;curr&nbsp;==&nbsp;nil&nbsp;||&nbsp;curr.Signatories[i].Signature&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;complete&nbsp;=&nbsp;false<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;complete&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;records.StoredTransaction{},&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewResolver(store&nbsp;storage.PendingStorage)&nbsp;Resolver&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;TxResolver{store:&nbsp;store}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>TRIVIAL_RESOLVER_IMPLEMENTATION:internal/clienthandler/resolver.go
+</p>We have completed the implementation of the <tt>NewResolver</tt> method; because the <tt>PendingStorage</tt> was not previously used, we didn't actually place it in the <tt>struct</tt>.  That now happens.<br/>
+<br/>
+The <tt>ResolveTx</tt> method first obtains a pending transaction (i.e. one that was submitted previously) from the store.  It then looks at all the signatures on the transaction that has just been presented and:<br/>
+<ul>
+  <li>If there is a signature AND there is a pending transaction, it updates the pending transaction with the signature;
+  <li>If there is not a signature AND either there is NO pending transaction or the pending transaction does NOT have a signature for this signatory, then we say we will still need more signatures.
+</ul>
+If we don't need any more signatures, we return a <tt>StoredTransaction</tt> and no error; otherwise we return <tt>nil</tt> for both results.<br/>
+<br/>
+Likewise, we need a trivial implementation of <tt>MemoryPendingStorage</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;MemoryPendingStorage&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;store&nbsp;map[int]*api.Transaction<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(mps&nbsp;MemoryPendingStorage)&nbsp;PendingTx(tx&nbsp;*api.Transaction)&nbsp;*api.Transaction&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;curr&nbsp;:=&nbsp;mps.store[0]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;curr&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mps.store[0]&nbsp;=&nbsp;tx<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;curr<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewMemoryPendingStorage()&nbsp;PendingStorage&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;MemoryPendingStorage{store:&nbsp;make(map[int]*api.Transaction)}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>TRIVIAL_RESOLVER_IMPLEMENTATION:internal/storage/pending.go
+</p>If you're expecting code that looks like it might be "plausible", this isn't it.  At the moment, we are only considering the case where one transaction is being talked about.  In that context, even using the <tt>map</tt> I've used here is overkill.  We will soon need an ID to distinguish between pending transactions, but for now we just use entry "0" to indicate that we either do or do not already have a transaction.<br/>
+<br/>
+Note that this code is making a whole bunch of assumptions that may or may not be true.  They <b>are</b> true for our current test cases, so they pass; we will need to go back and add more test cases that probe these assumptions and fail when the assumptions are exposed.  We will then be justified in fixing the code to remove those assumptions.  We are also not yet filling in the values in the <tt>StoredTransaction</tt> because the test does not need it.<br/>
+<br/>
+(While we are critiquing this code, we should also note that it is not thread safe and that we are updating an object returned from the store in memory: surely that will not work?  Well, yes it does for now.)<br/>
+<br/>
+But, for now, both tests pass:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+=== RUN   TestANewTransactionMayBeStoredButReturnsNothing<br/>
+--- PASS: TestANewTransactionMayBeStoredButReturnsNothing (0.16s)<br/>
+=== RUN   TestTwoCopiesOfTheTransactionAreEnoughToContinue<br/>
+--- PASS: TestTwoCopiesOfTheTransactionAreEnoughToContinue (0.20s)<br/>
+</span>
+</blockquote>
+<h2>Consistent Signers
+</h2>
+The first assumption I'm going to deal with in the code above is that all the signers are in the same order.  As it currently stands, the code will happily accept two signatures from <tt>u1</tt> if the two transactions have the signatories listed in different orders.<br/>
+<br/>
+To address this - something we will need to do anyway - we are going to require that the transaction automatically sorts the signatories as they are added to the transaction.<br/>
+<br/>
+Even though we are adding it in order to have the resolution work properly, it is fundamentally a property of the <tt>Transaction</tt>, so we will add the test there.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;api_test<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/url"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"testing"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/api"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;TestTwoSignaturesAddedInCollatingOrderStayThatWay(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;_&nbsp;:=&nbsp;api.NewTransaction("https://test.com",&nbsp;[]byte("hashcode"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;u1,&nbsp;_&nbsp;:=&nbsp;url.Parse("http://user1.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.Signer(u1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;u2,&nbsp;_&nbsp;:=&nbsp;url.Parse("http://user2.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.Signer(u2)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;tx.Signatories[0].Signer.Host&nbsp;!=&nbsp;"user1.com"&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;first&nbsp;signer&nbsp;was&nbsp;%s\n",&nbsp;tx.Signatories[0].Signer)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;tx.Signatories[1].Signer.Host&nbsp;!=&nbsp;"user2.com"&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;second&nbsp;signer&nbsp;was&nbsp;%s\n",&nbsp;tx.Signatories[1].Signer)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;TestTwoSignaturesAddedInInverseCollatingOrderAreReversed(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;_&nbsp;:=&nbsp;api.NewTransaction("https://test.com",&nbsp;[]byte("hashcode"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;u2,&nbsp;_&nbsp;:=&nbsp;url.Parse("http://user2.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.Signer(u2)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;u1,&nbsp;_&nbsp;:=&nbsp;url.Parse("http://user1.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.Signer(u1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;tx.Signatories[0].Signer.Host&nbsp;!=&nbsp;"user1.com"&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;first&nbsp;signer&nbsp;was&nbsp;%s\n",&nbsp;tx.Signatories[0].Signer)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;tx.Signatories[1].Signer.Host&nbsp;!=&nbsp;"user2.com"&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;second&nbsp;signer&nbsp;was&nbsp;%s\n",&nbsp;tx.Signatories[1].Signer)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>FAILING_COLLATION_TESTS:internal/api/transaction_test.go
+</p>These two tests are basically identical: in each case, a transaction is created and the same two signers are added.  But in the first case they are added in "alphabetical" order, and in the second, the other order.  In both cases, the test asserts that they have been sorted into alphabetical order, which is true in the first instance but (currently) false in the second.  Let's fix that!<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(tx&nbsp;*Transaction)&nbsp;addSigner(signer&nbsp;*types.Signatory,&nbsp;err&nbsp;error)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;s&nbsp;:=&nbsp;range&nbsp;tx.Signatories&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;s.Signer.String()&nbsp;&gt;&nbsp;signer.Signer.String()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.Signatories&nbsp;=&nbsp;slices.Insert(tx.Signatories,&nbsp;i,&nbsp;signer)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.Signatories&nbsp;=&nbsp;append(tx.Signatories,&nbsp;signer)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>ORDERING_SIGNATORIES:internal/api/transaction.go
+</p>The code we have added looks at each of the existing signatories in turn and checks if it is lexically greater than the one to be added.  If so, the new one is added "here" (as indicated by the range parameter <tt>i</tt>) and we return immediately.<br/>
+<br/>
+As I wrote this code, I considered the "equality" case and quickly realized that you shouldn't be able to add the same signatory twice.  Let's add a test case to check that<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestTheSameSignatoryCannotBeAddedTwice(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;_&nbsp;:=&nbsp;api.NewTransaction("https://test.com",&nbsp;[]byte("hashcode"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;u1,&nbsp;_&nbsp;:=&nbsp;url.Parse("http://user1.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.Signer(u1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;tx.Signer(u1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("we&nbsp;were&nbsp;allowed&nbsp;to&nbsp;add&nbsp;the&nbsp;same&nbsp;signer&nbsp;twice")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NO_DUPLICATE_SIGNERS:internal/api/transaction_test.go
+</p>In this case, we <b>do</b> note the error return value, since we expect an error.  Obviously this fails ...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+=== RUN   TestTheSameSignatoryCannotBeAddedTwice<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;transaction_test.go:44: we were allowed to add the same signer twice<br/>
+--- FAIL: TestTheSameSignatoryCannotBeAddedTwice (0.00s)<br/>
+</span>
+</blockquote>
+So now we need to add another case to <tt>addSigner</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(tx&nbsp;*Transaction)&nbsp;addSigner(signer&nbsp;*types.Signatory,&nbsp;err&nbsp;error)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;s&nbsp;:=&nbsp;range&nbsp;tx.Signatories&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;s.Signer.String()&nbsp;&gt;&nbsp;signer.Signer.String()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.Signatories&nbsp;=&nbsp;slices.Insert(tx.Signatories,&nbsp;i,&nbsp;signer)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;s.Signer.String()&nbsp;==&nbsp;signer.Signer.String()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("duplicate&nbsp;signer:&nbsp;%s",&nbsp;signer.Signer.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.Signatories&nbsp;=&nbsp;append(tx.Signatories,&nbsp;signer)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NO_DUPLICATE_SIGNERS:internal/api/transaction.go
+</p><h2>Multiple Transactions
+</h2>
+The next challenge to deal with is the idea that we have multiple transactions in progress simultaneously.  This means each one needs to be able to be uniquely identified.  In my opinion, the content URL <i>should</i> be enough: it seems a reasonable rule that every transaction should have a unique URL.  But I am not prepared to be that draconian, nor indeed to insist that duplicate transactions are never allowed in the system.  While I don't understand what the use case would be, it seems that some group of people out there might want to have two separate groups of people agree the same contract.  (Even as I write this, I consider that it might be that multiple groups of people agree to sign the same contract at different times, in a way similar to how the U.S. States all ratified the <i>same</i> constitution over the course of a couple of years).<br/>
+<br/>
+So for now, my definition of the same "pending" transaction is one with the same URL, content hash and current Signatories (their signatures will not be considered for obvious reasons).  We have already guaranteed that the signers are in the same order every time.<br/>
+<br/>
+This again feels like a property of the transaction, so we are going to add an <tt>ID</tt> method to a transaction, which will return a unique SHA based on building up a hash of these elements, each of the URLs being hashed in <tt>string</tt> form and terminated with a URL.  The content hash will just be used in its binary form.<br/>
+<br/>
+I'm going to be honest here: this is one of the kinds of code I find it difficult to test.  What exactly do I want to test and how accurate does it need to be?  I want to test that the code does what I have just described, but in fact I don't really care about that, and I certainly don't want it to be fragile if it depends on some implementation detail.  What I really want is to be sure that "every" transaction has a unique ID, although obviously at some level that can't be true.  So I'm going to settle for saying that a handful of transactions with superficial similarities, end up with different IDs.<br/>
+<br/>
+To write this test, I'm going to imagine two values for each of the four properties, and then generate each of the transactions for the cross-product of those properties (that's 16 transactions) and check that all the transaction IDs are unique.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestTransactionsHaveDistinctIDs(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;all&nbsp;:=&nbsp;make([]types.Hash,&nbsp;0)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;options&nbsp;:=&nbsp;[2]struct&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;l&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;h&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;u1&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;u2&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{"https://test.com/tx1",&nbsp;"hash1",&nbsp;"https://user1.com",&nbsp;"https://user2.com"},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{"https://test.com/tx2",&nbsp;"hash2",&nbsp;"https://user3.com",&nbsp;"https://user4.com"},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i&nbsp;:=&nbsp;0;&nbsp;i&nbsp;&lt;&nbsp;16;&nbsp;i++&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;_&nbsp;:=&nbsp;api.NewTransaction(options[bit(3,&nbsp;i)].l,&nbsp;types.Hash([]byte(options[bit(2,&nbsp;i)].h)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;u1,&nbsp;_&nbsp;:=&nbsp;url.Parse(options[bit(1,&nbsp;i)].u1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;u2,&nbsp;_&nbsp;:=&nbsp;url.Parse(options[bit(0,&nbsp;i)].u2)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.Signer(u1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.Signer(u2)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("idx&nbsp;%d:&nbsp;%v\n",&nbsp;i,&nbsp;tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;all&nbsp;=&nbsp;append(all,&nbsp;tx.ID())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i&nbsp;:=&nbsp;0;&nbsp;i&nbsp;&lt;&nbsp;16;&nbsp;i++&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;j&nbsp;:=&nbsp;i&nbsp;+&nbsp;1;&nbsp;j&nbsp;&lt;&nbsp;16;&nbsp;j++&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;bytes.Equal(all[i],&nbsp;all[j])&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("two&nbsp;transactions&nbsp;had&nbsp;the&nbsp;same&nbsp;ID:&nbsp;%d&nbsp;and&nbsp;%d",&nbsp;i,&nbsp;j)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;bit(b&nbsp;int,&nbsp;v&nbsp;int)&nbsp;int&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;(v&nbsp;&gt;&gt;&nbsp;b)&nbsp;&amp;&nbsp;0x1<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>TX_HASH_ID:internal/api/transaction_test.go
+</p>The function <tt>bit</tt> is used to select the value of the <i>b</i>th bit of a value <i>v</i> between 0 and 15.  This is then used to select between the first and second rows of the <tt>options</tt> data set.  All 16 transaction IDs are then added to a slice.  The final nested loop compares all distrinct pairs of this slice to ensure that there are no duplicates.<br/>
+<br/>
+The <tt>ID</tt> function itself is in <tt>transaction.go</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(tx&nbsp;Transaction)&nbsp;ID()&nbsp;types.Hash&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;sha512.New()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte(tx.ContentLink.String()))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte("\n"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(tx.ContentHash)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;s&nbsp;:=&nbsp;range&nbsp;tx.Signatories&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte(s.Signer.String()))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte("\n"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;hasher.Sum(nil)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>TX_HASH_ID:internal/api/transaction.go
+</p>Right, so we're pretty much in a position to use that in <tt>MemoryPendingStorage</tt>, but first we need a new test.  But, as I go to write (yes, I do mean copy-and-paste) a new test, I realize that I don't like how ugly, bloated and repetitive they have become, and I'm going to do a quick refactoring or two.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;repo&nbsp;client.ClientRepository<br/>
+<b>var</b>&nbsp;s&nbsp;storage.PendingStorage<br/>
+<b>var</b>&nbsp;r&nbsp;clienthandler.Resolver<br/>
+<br/>
+<b>func</b>&nbsp;setup()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo,&nbsp;_&nbsp;=&nbsp;client.MakeMemoryRepo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s&nbsp;=&nbsp;storage.NewMemoryPendingStorage()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;=&nbsp;clienthandler.NewResolver(s)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;maketx(link&nbsp;string,&nbsp;hash&nbsp;string,&nbsp;userkeys&nbsp;...any)&nbsp;*api.Transaction&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;_&nbsp;:=&nbsp;api.NewTransaction(link,&nbsp;types.Hash([]byte(hash)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ui&nbsp;*url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;v&nbsp;:=&nbsp;range&nbsp;userkeys&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;vs,&nbsp;ok&nbsp;:=&nbsp;v.(string);&nbsp;ok&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ui,&nbsp;_&nbsp;=&nbsp;url.Parse(vs)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.Signer(ui)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;vb,&nbsp;ok&nbsp;:=&nbsp;v.(bool);&nbsp;ok&nbsp;&amp;&amp;&nbsp;vb&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;_&nbsp;:=&nbsp;repo.PrivateKey(ui)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx.Sign(ui,&nbsp;pk)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;tx<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;TestANewTransactionMayBeStoredButReturnsNothing(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;setup()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx&nbsp;:=&nbsp;maketx("https://test.com/msg1",&nbsp;"hash",&nbsp;"https://user1.com/",&nbsp;true,&nbsp;"https://user2.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx,&nbsp;err&nbsp;:=&nbsp;r.ResolveTx(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("a&nbsp;stored&nbsp;transaction&nbsp;was&nbsp;returned&nbsp;when&nbsp;the&nbsp;message&nbsp;was&nbsp;not&nbsp;fully&nbsp;signed")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("ResolveTx&nbsp;returned&nbsp;an&nbsp;error:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;TestTwoCopiesOfTheTransactionAreEnoughToContinue(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;setup()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx&nbsp;:=&nbsp;maketx("https://test.com/msg1",&nbsp;"hash",&nbsp;"https://user1.com/",&nbsp;true,&nbsp;"https://user2.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.ResolveTx(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;stx&nbsp;*records.StoredTransaction<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;err&nbsp;error<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx&nbsp;:=&nbsp;maketx("https://test.com/msg1",&nbsp;"hash",&nbsp;"https://user1.com/",&nbsp;"https://user2.com/",&nbsp;true)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.ResolveTx(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;stx,&nbsp;err&nbsp;=&nbsp;r.ResolveTx(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("a&nbsp;stored&nbsp;transaction&nbsp;was&nbsp;not&nbsp;returned&nbsp;after&nbsp;both&nbsp;parties&nbsp;had&nbsp;submitted&nbsp;a&nbsp;signed&nbsp;copy")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("ResolveTx&nbsp;returned&nbsp;an&nbsp;error:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REFACTOR_RESOLVER_TESTS:internal/clienthandler/resolver_test.go
+</p>Here I pulled the declaration and initialization out of the individual tests and into the main body of the class and the <tt>setup</tt> function respectively.<br/>
+<br/>
+I then added a helper function <tt>maketx</tt> that does the heavy lifting of assembling a transaction from its constituent parts.  It takes a variadic argument list of <tt>any</tt> which is either a string version of a URL userid or else a boolean - <tt>true</tt> indicates that the preceding user should sign the transaction.<br/>
+<br/>
+Very good.<br/>
+<br/>
+Let's add another test: that there can be two transactions in progress at once, and neither completes just because we have two signatures.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestTwoIndependentTxsCanExistAtOnce(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;setup()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx&nbsp;:=&nbsp;maketx("https://test.com/msg1",&nbsp;"hash",&nbsp;"https://user1.com/",&nbsp;true,&nbsp;"https://user2.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;stx,&nbsp;err&nbsp;:=&nbsp;r.ResolveTx(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;checkNotReturned(t,&nbsp;stx,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx&nbsp;:=&nbsp;maketx("https://test.com/msg2",&nbsp;"hash4",&nbsp;"https://user1.com/",&nbsp;"https://user2.com/",&nbsp;true)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;stx,&nbsp;err&nbsp;:=&nbsp;r.ResolveTx(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;checkNotReturned(t,&nbsp;stx,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;checkNotReturned(t&nbsp;*testing.T,&nbsp;stx&nbsp;*records.StoredTransaction,&nbsp;err&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("a&nbsp;stored&nbsp;transaction&nbsp;was&nbsp;returned&nbsp;when&nbsp;the&nbsp;message&nbsp;was&nbsp;not&nbsp;fully&nbsp;signed")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("ResolveTx&nbsp;returned&nbsp;an&nbsp;error:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>TWO_INDEPENDENT_TXS_TEST:internal/clienthandler/resolver_test.go
+</p>So, yes, I couldn't resist doing a further refactoring as I was adding this test: there was now quite a bit of duplication of the logic that checked that no "stored transaction" was returned and no error was raised.  That is now in its own function.<br/>
+<br/>
+The new test fails, of course:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+=== RUN   TestTwoIndependentTxsCanExistAtOnce<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver_test.go:80: a stored transaction was returned when the message was not fully signed<br/>
+--- FAIL: TestTwoIndependentTxsCanExistAtOnce (0.32s)<br/>
+</span>
+</blockquote>
+But the fix is fairly simple as we have been angling for it for the past few paragraphs.  We just turn the <tt>int</tt> into a <tt>string</tt> and use the <tt>ID()</tt> of the transaction as the key.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;MemoryPendingStorage&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;store&nbsp;map[string]*api.Transaction<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(mps&nbsp;MemoryPendingStorage)&nbsp;PendingTx(tx&nbsp;*api.Transaction)&nbsp;*api.Transaction&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;curr&nbsp;:=&nbsp;mps.store[string(tx.ID())]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;curr&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mps.store[string(tx.ID())]&nbsp;=&nbsp;tx<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;curr<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewMemoryPendingStorage()&nbsp;PendingStorage&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;MemoryPendingStorage{store:&nbsp;make(map[string]*api.Transaction)}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_PENDING_TXS_BY_ID:internal/storage/pending.go
+</p>You may ask "why do we convert <tt>tx.ID()</tt> into a <tt>string</tt> there?"  The answer is because a slice in Go cannot be used for comparison purposes but a <tt>string</tt>, into which it is easily converted, is fine.  I'm not exactly sure why this is.  I do understand that to be put in a <tt>map</tt>, a key must fully implement equality.  But I also believe that a <tt>string</tt> is just a slice of runes.  Does that mean I could somehow implement equality on my <tt>Hash</tt> type?  If so, I haven't yet seen how.  Maybe I will find out one day.<br/>
+<h2>Moving on
+</h2>
+There are certainly more tests we could write, and there are improvements we could make to this code (for example, testing that the clients have not lied to us about their signatures), but for now I'm ready to move on.<br/>

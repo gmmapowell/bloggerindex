@@ -1,0 +1,124 @@
+Our second step is to allow the user to drag the screen around causing the cones to rotate.&nbsp; Since we have most of this code already, this should be simple right?<br />
+<br />
+Sadly, not.&nbsp; I think I knew at the time that the complexities of positioning, rotation and the fact that the center of the cone was not the point about which I wished to rotate them would come back to bite me.<br />
+<br />
+Check out the tag <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">ROTATE_CONES_WRONG_CENTER</span> to see the details, but this is not going to do what we want but is going to rotate the two cones independently about their individual centers.&nbsp; But it does get the generic event handler code out of the way.<br />
+<h2>
+First things first</h2>
+The first thing we need to do is to promote the variables top and bottom from being scoped inside <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">onLoad</span> to being scoped across the entirety of the setup function.<br />
+<br />
+Then we need a variable to track where the drag started so that we can update based on the relative mouse position.<br />
+<br />
+So, at the top this looks like:
+<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+function loadConics() {<br />
+&nbsp; var dragStart;<br />
+&nbsp; var top, bottom;</span></blockquote>
+And in <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">onLoad</span> we have:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+top = cone(25, Math.PI);<br />
+bottom = cone(-25, 0);</span></blockquote>
+<h2>
+Adding the Event Handlers</h2>
+<div>
+Again using the moon example as our model, we can add two event handlers for the dragging case.&nbsp; The first one handles the start of the drag and remembers the starting position:</div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+onDragStart: function (e) {<br />
+&nbsp; dragStart = { x: e.x, y: e.y }<br />
+},<br />
+</span>
+</blockquote>
+<div>
+The second one handles the case when the mouse has been dragged.&nbsp; Here we need to calculate the apparent rotation for the movement, update the cones and then remember the new "current" position.<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+onDragMove: function(e) {<br />
+&nbsp; top.rotation.y += -(e.x - dragStart.x) / 100;<br />
+&nbsp; top.rotation.x += -(e.y - dragStart.y) / 100;<br />
+&nbsp; top.update();<br />
+&nbsp; bottom.rotation.y += (e.x - dragStart.x) / 100;<br />
+&nbsp; bottom.rotation.x += (e.y - dragStart.y) / 100;<br />
+&nbsp; bottom.update();<br />
+&nbsp; dragStart.x = e.x;<br />
+&nbsp; dragStart.y = e.y;<br />
+}<br />
+</span>
+</blockquote>
+This may look like I've really thought about how this is going to work, but nothing could be further from the truth.&nbsp; I basically just copied the code from the moon example and then tinkered with it until it worked the way I expected.<br />
+<br />
+Fairly obviously, we want the change to be proportional to the amount that the mouse has moved.&nbsp; Almost equally obviously, we want the rotation <i>about</i>&nbsp;the <i>y</i>-axis to be correlated to the horizontal (<i>x</i>) movement of the mouse and the rotation <i>about</i>&nbsp;the <i>x</i>-axis to be correlated to the vertical (<i>y</i>) movement of the mouse.<br />
+<br />
+Beyond that, the random constant 100 is proportional to the full travel of the mouse, which is 500 pixels in the defined canvas; that gives us the ability to rotate 5 radians, which is just short of 2π for a full rotation.&nbsp; The signs I determined experimentally based on my intuition of what should happen: when it didn't, I reversed the most likely sign.<br />
+<br />
+The <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">update()</span> calls are required to update the matrix, and then the final two lines simply remember the current position.<br />
+<h2>
+Animation</h2>
+<div>
+In order for this to actually work, we need to add a "frame loop".&nbsp; Every time we draw the scene, we need to request that it be drawn again.&nbsp; This is what the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">requestAnimationFrame()</span> method does.</div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">
+function draw() {<br />&nbsp; ...<br />&nbsp; PhiloGL.Fx.requestAnimationFrame(draw);<br />
+}<br />
+</span>
+</blockquote>
+<h2>
+The Problem</h2>
+</div>
+<div>
+The problem is that I want the <i>whole scene</i>&nbsp;to rotate about the origin.&nbsp; But that's not what's happening: each cone is rotating about its own center, which, as we discovered before, it not at the base or the tip but in the center of the central axis.&nbsp; This means that the two cones stop touching the moment you rotate them.&nbsp; To fully appreciate the experience, you'll need to check out the broken code, but here's a sample:</div>
+<div class="separator" style="clear: both; text-align: center;">
+<a href="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgABAICsELw80LzjMIv8Z1Rv2WgcG36fA89gBu-at98l8Yy9K5NnrGeKrBGFvR7ncKEXOnhDzSvt5LEEYqBrbN5ZAZGzzL56E2NPSBuoQdgA2bCynjsHKjkyPS2EIbZsSEuwOs2j_Tz_EE/s1600/2020-05-01_08-02-13.png" imageanchor="1" style="margin-left: 1em; margin-right: 1em;"><img border="0" data-original-height="508" data-original-width="363" height="320" src="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgABAICsELw80LzjMIv8Z1Rv2WgcG36fA89gBu-at98l8Yy9K5NnrGeKrBGFvR7ncKEXOnhDzSvt5LEEYqBrbN5ZAZGzzL56E2NPSBuoQdgA2bCynjsHKjkyPS2EIbZsSEuwOs2j_Tz_EE/s320/2020-05-01_08-02-13.png" width="228" /></a></div>
+<div>
+The root of the problem, of course, is that matrix operations are not commutative: that is, that the order in which they are performed makes a difference to the outcome.&nbsp; I'm not going to go into the details here (consult a matrix textbook) but you can perform a simple experiment with a piece of paper:<br />
+<ul>
+<li>First, hold it up vertically in front of you.</li>
+<li>Then rotate about the x-axis by 90º so that it falls "away" from you and lies flat.</li>
+<li>Now rotate it about the y-axis by 90º so that the part that is further away from you moves to the left.</li>
+</ul>
+The paper should be horizontal with its top to your left hand side.<br />
+<ul>
+<li>Now, hold it vertically again.</li>
+<li>First rotate it about the y-axis by 90º so that the right hand side moves away from you.</li>
+<li>Now rotate it about the x-axis by 90º so that the top moves away from you.</li>
+</ul>
+The paper should now be vertical but on its side with its top furthest from you.<br />
+<br />
+The only difference here is the order of operations.<br />
+<h2>
+The <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: large;">update()</span> Method</h2>
+When we call <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">update()</span> on our cones, internally it is taking the rotation, scale and translation we have applied and performing them in a particular order.&nbsp; Specifically, it is rotating and <i>then</i>&nbsp;translating.&nbsp; We don't want that: we want to translate first.<br />
+<br />
+Let's look at the code:</div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">update: function() {<br />&nbsp; var matrix = this.matrix,<br />&nbsp; pos = this.position,<br />&nbsp; rot = this.rotation,<br />&nbsp; scale = this.scale;<br />
+<br />&nbsp; matrix.id();<br />&nbsp; matrix.$translate(pos.x, pos.y, pos.z);<br />&nbsp; matrix.$rotateXYZ(rot.x, rot.y, rot.z);<br />&nbsp; matrix.$scale(scale.x, scale.y, scale.z);<br />
+}</span></blockquote>
+Now, while this <i>appears</i>&nbsp;to do the translation first, that is again because of the properties of matrix math: the first operation specified is the last one "to take effect".&nbsp; So this is scaling first, then rotating, then translating.<br />
+<br />
+We simply want to do our translation and rotation in the other order, so we'll copy this code into ours, simplify and refactor what's left and update everything.&nbsp; So we end up with this:<br />
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">onDragMove: function(e) {<br />
+&nbsp; rot(top, e, -1, -1);<br />
+&nbsp; rot(bottom, e, 1, 1);<br />
+&nbsp; dragStart.x = e.x;<br />
+&nbsp; dragStart.y = e.y;<br />
+<br />
+&nbsp; function rot(comp, e, sgnx, sgny) {<br />
+&nbsp; &nbsp; comp.rotation.y += sgnx * (e.x - dragStart.x) / 100;<br />
+&nbsp; &nbsp; comp.rotation.x += sgny * (e.y - dragStart.y) / 100;<br />
+<br />
+&nbsp; &nbsp; var m = comp.matrix;<br />
+&nbsp; &nbsp; m.id();<br />
+&nbsp; &nbsp; m.$rotateXYZ(comp.rotation.x, comp.rotation.y, comp.rotation.z);<br />
+&nbsp; &nbsp; m.$translate(comp.position.x, sgny*comp.position.y, comp.position.z);<br />
+&nbsp; &nbsp; m.$scale(comp.scale.x, comp.scale.y, comp.scale.z);<br />
+&nbsp; }<br />
+}</span></blockquote>
+I'm not going to comment further on that code, since other than the changing of operation order it is just a series of refactorings from what we had before.&nbsp; To check out all the code, use the tag&nbsp;<span style="font-family: Courier New, Courier, monospace; font-size: x-small;">ROTATE_CONES_SCENE_CENTER</span>.<br />
+<h2>
+Summary</h2>
+With a small hiccough, we managed to rotate the cones around the scene origin.

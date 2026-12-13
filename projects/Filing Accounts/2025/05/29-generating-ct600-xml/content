@@ -1,0 +1,313 @@
+<br/>
+In retrospect, I think I was a little disingenuous with the ending of the last post.<br/>
+<br/>
+Obviously, what I want to do is to replace reading the sample file with a full-on protocol communication with the test server.  But I <i>can't</i> just do that.  I need the flexibility that comes from being able to change the file (most urgently, I need to put my credentials in it).  I also need to get my credentials from somewhere.  But the shortest path to making a meaningful change is to replace <i>reading</i> the sample XML with <i>generating</i> it.<br/>
+<br/>
+Having read the documentation in <tt>Transaction.pdf</tt>, I now feel I have a better understanding of how this whole thing works.  This is not a <tt>CT600</tt>-specific service, but can handle many government forms.  So there is a wrapper (an "envelope" that needs to be assembled) around the <i>actual</i> submission.<br/>
+<br/>
+And, as I suspected before from my brief overview, it also has methods to check on the status of submissions, to obtain the outstanding submissions and to delete "dead" submissions (presumably once you have extracted some kind of authentication code).<br/>
+<br/>
+(For those who haven't heard this before, I'm really bad at reading almost all kind of documents "in the abstract": specs, descriptions, APIs etc.  One of the reasons this blog exists is as my attempt to build a "bridge" between those dry, disconnected documents and the real world; as much for me to look back at as to educate anyone else.  Remember that I don't know what I'm doing here, and freely admit it.  People often don't believe this, because once I have understood something, I can often quote chapter and verse of the spec in question.)<br/>
+<br/>
+I mentioned in generating the GnuCash files that I was really unhappy with the class structures that I ended up with and questioned if I could do something more general to represent XML and have my classes be what I would expect them to be with a convenience method <tt>AsXML</tt> attached.  So this time I'm going to try that.  I think that also works really well with this whole "envelope"/"body" model here.<br/>
+<br/>
+Let's get started.  I'm not going to list out the whole of the sample message here (it's 126 lines), but I am going to show you excerpts.  In particular, I'm not going to worry about the <tt>Body</tt> portion for now but just try and get an "Envelope" to be accepted.<br/>
+<h2>Changing the Test
+</h2>
+So we need to start by updating the test to replace the call to read the file with one that generates the file.  Simples:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestTheMinimalFileWorks(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;send,&nbsp;err&nbsp;:=&nbsp;submission.Generate()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("error&nbsp;generating&nbsp;xml&nbsp;file:&nbsp;%v",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cli&nbsp;:=&nbsp;&amp;http.Client{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resp,&nbsp;err&nbsp;:=&nbsp;cli.Post("https://test-transaction-engine.tax.service.gov.uk/submission",&nbsp;"application/x-binary",&nbsp;send)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("error&nbsp;posting&nbsp;xml&nbsp;file:&nbsp;%v",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;body,&nbsp;err&nbsp;:=&nbsp;io.ReadAll(resp.Body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatalf("error&nbsp;reading&nbsp;response:&nbsp;%v",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg&nbsp;:=&nbsp;string(body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("%s",&nbsp;msg)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;strings.Contains(msg,&nbsp;"GovTalkErrors")&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("there&nbsp;was&nbsp;a&nbsp;GovTalkErrors&nbsp;block")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_START_GENERATION:accounts/internal/ct600/submission/submission_test.go
+</p>Obviously, we also need to provide an implementation of <tt>Generate</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;submission<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"bytes"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"encoding/xml"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"io"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/ct600/govtalk"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;Generate()&nbsp;(io.Reader,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg&nbsp;:=&nbsp;govtalk.MakeGovTalk()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;xml.MarshalIndent(msg.AsXML(),&nbsp;"",&nbsp;"&nbsp;&nbsp;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("%s",&nbsp;string(bs))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;bytes.NewReader(bs),&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_START_GENERATION:accounts/internal/ct600/submission/generate.go
+</p>It seems that using completely general XML structures simply doesn't allow attributes to be rendered properly.  Given how important attributes are in XML, this surprises me, but I dug into the code and I still couldn't make any way to make it work.  I left my attempt in <tt>genxml</tt> so that you can check my work, but this is the code I came up with:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;genxml<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"encoding/xml"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Element&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLName&nbsp;&nbsp;&nbsp;&nbsp;xml.Name<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Attributes&nbsp;`xml:",innerxml"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Elements<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;Attributes&nbsp;any<br/>
+<b>type</b>&nbsp;Elements&nbsp;[]any<br/>
+<br/>
+<b>type</b>&nbsp;GTAttrs&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLNS&nbsp;string&nbsp;`xml:"xmlns,attr"`<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;LocalElement(name&nbsp;string)&nbsp;*Element&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;Element{XMLName:&nbsp;xml.Name{Local:&nbsp;name},&nbsp;Attributes:&nbsp;GTAttrs{XMLNS:&nbsp;"http://www.govtalk.gov.uk/CM/envelope"}}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_START_GENERATION:accounts/internal/ct600/genxml/xml.go
+</p>and this is the output it gives me:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;GovTalkMessage&gt;<br/>
+&nbsp;&nbsp;&lt;Attributes xmlns="http://www.govtalk.gov.uk/CM/envelope"&gt;&lt;/Attributes&gt;<br/>
+&lt;/GovTalkMessage&gt;<br/>
+</span>
+</blockquote>
+So the whole thing is a non-starter.<br/>
+<br/>
+But I am going to enforce a two-tier <tt>AsXML</tt> structure, I'm just going to have to implement 15,000 classes all of which look very similar (although I am going to use a general one if it doesn't have any attributes, which seems to be quite common in this protocol).  Somewhat related, I discovered  <a href='https://xml-to-go.github.io/'>this tool</a> out there on the internet, which will generate Go classes from XML.  Useful if you want to go down a path of having one class per <tt>Element</tt> type.<br/>
+<br/>
+So this is what I have now:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;govtalk<br/>
+<br/>
+<b>import</b>&nbsp;"encoding/xml"<br/>
+<br/>
+<b>type</b>&nbsp;GovTalk&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;AsXML()&nbsp;any<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;MakeGovTalk()&nbsp;GovTalk&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;GovTalkMessage{}<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;GovTalkMessage&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(gtm&nbsp;*GovTalkMessage)&nbsp;AsXML()&nbsp;any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;&amp;GovTalkMessageXML{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.XMLNS&nbsp;=&nbsp;"http://www.govtalk.gov.uk/CM/envelope"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.XSI&nbsp;=&nbsp;"http://www.w3.org/2001/XMLSchema-instance"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env&nbsp;:=&nbsp;&amp;SimpleElement{XMLName:&nbsp;xml.Name{Local:&nbsp;"EnvelopeVersion"}}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env.Text&nbsp;=&nbsp;"2.0"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Elements&nbsp;=&nbsp;append(ret.Elements,&nbsp;env)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_START_GENERATION:accounts/internal/ct600/govtalk/govtalk.go
+</p>The <tt>GovTalkMessage</tt> looks boring, but that's just because we haven't really done anything yet.  This is where most of the logic is going to (eventually) go.  In the meantime, all it really does is turn around and create a couple of XML Elements.  <tt>GovTalkMessageXML</tt> is a "specific" <tt>struct</tt> because it needs the <tt>xmlns</tt> attributes, while <tt>SimpleElement</tt> is the general element I am going to use whenever we don't need that.<br/>
+<br/>
+Both of these are defined in the <tt>xml.go</tt> file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;govtalk<br/>
+<br/>
+<b>import</b>&nbsp;"encoding/xml"<br/>
+<br/>
+<b>type</b>&nbsp;SimpleElement&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLName&nbsp;xml.Name<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Text&nbsp;&nbsp;&nbsp;&nbsp;string&nbsp;`xml:",chardata"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Elements<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;GovTalkMessageXML&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLName&nbsp;xml.Name&nbsp;`xml:"GovTalkMessage"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLNS&nbsp;&nbsp;&nbsp;string&nbsp;&nbsp;&nbsp;`xml:"xmlns,attr"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XSI&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string&nbsp;&nbsp;&nbsp;`xml:"xmlns:xsi,attr"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Elements<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;Elements&nbsp;[]any<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_START_GENERATION:accounts/internal/ct600/govtalk/xml.go
+</p>OK, I'm going to dive into a bunnyhole now and generate a whole bunch of those things.<br/>
+<br/>
+Here we go:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(gtm&nbsp;*GovTalkMessage)&nbsp;AsXML()&nbsp;any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;&amp;GovTalkMessageXML{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.XMLNS&nbsp;=&nbsp;"http://www.govtalk.gov.uk/CM/envelope"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.XSI&nbsp;=&nbsp;"http://www.w3.org/2001/XMLSchema-instance"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env&nbsp;:=&nbsp;&amp;SimpleElement{XMLName:&nbsp;xml.Name{Local:&nbsp;"EnvelopeVersion"}}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env.Text&nbsp;=&nbsp;"2.0"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;header&nbsp;:=&nbsp;&amp;SimpleElement{XMLName:&nbsp;xml.Name{Local:&nbsp;"Header"}}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msgDetails&nbsp;:=&nbsp;&amp;SimpleElement{XMLName:&nbsp;xml.Name{Local:&nbsp;"MessageDetails"}}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;test&nbsp;:=&nbsp;&amp;SimpleElement{XMLName:&nbsp;xml.Name{Local:&nbsp;"GatewayTest"}}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;test.Text&nbsp;=&nbsp;"1"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msgDetails.Elements&nbsp;=&nbsp;append(msgDetails.Elements,&nbsp;test)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sndrDetails&nbsp;:=&nbsp;&amp;SimpleElement{XMLName:&nbsp;xml.Name{Local:&nbsp;"SenderDetails"}}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;header.Elements&nbsp;=&nbsp;append(header.Elements,&nbsp;msgDetails,&nbsp;sndrDetails)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gtDetails&nbsp;:=&nbsp;&amp;SimpleElement{XMLName:&nbsp;xml.Name{Local:&nbsp;"GovTalkDetails"}}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;keys&nbsp;:=&nbsp;&amp;SimpleElement{XMLName:&nbsp;xml.Name{Local:&nbsp;"Keys"}}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;utr&nbsp;:=&nbsp;&amp;KeyElement{Type:&nbsp;"UTR",&nbsp;Value:&nbsp;"8596148860"}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;keys.Elements&nbsp;=&nbsp;append(gtDetails.Elements,&nbsp;utr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gtDetails.Elements&nbsp;=&nbsp;append(gtDetails.Elements,&nbsp;keys)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;body&nbsp;:=&nbsp;&amp;SimpleElement{XMLName:&nbsp;xml.Name{Local:&nbsp;"Body"}}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Elements&nbsp;=&nbsp;append(ret.Elements,&nbsp;env,&nbsp;header,&nbsp;gtDetails,&nbsp;body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_XML_ELEMENTS:accounts/internal/ct600/govtalk/govtalk.go
+</p>And over in the <tt>xml.go</tt> file, I defined the struct <tt>Key</tt> since it needs a <tt>Type</tt> attribute:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;KeyElement&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLName&nbsp;xml.Name&nbsp;`xml:"Key"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Type&nbsp;&nbsp;&nbsp;&nbsp;string&nbsp;&nbsp;&nbsp;`xml:"Type,attr"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Value&nbsp;&nbsp;&nbsp;string&nbsp;&nbsp;&nbsp;`xml:",chardata"`<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_XML_ELEMENTS:accounts/internal/ct600/govtalk/xml.go
+</p>That all "works" (as far as it goes), but while I don't know about you, I don't like how much repetition it has in it.  Let's fix that.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(gtm&nbsp;*GovTalkMessage)&nbsp;AsXML()&nbsp;any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env&nbsp;:=&nbsp;ElementWithText("EnvelopeVersion",&nbsp;"2.0")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;test&nbsp;:=&nbsp;ElementWithText("GatewayTest",&nbsp;"1")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msgDetails&nbsp;:=&nbsp;ElementWithNesting("MessageDetails",&nbsp;test)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sndrDetails&nbsp;:=&nbsp;ElementWithNesting("SenderDetails")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;header&nbsp;:=&nbsp;ElementWithNesting("Header",&nbsp;msgDetails,&nbsp;sndrDetails)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;utr&nbsp;:=&nbsp;Key("UTR",&nbsp;"8596148860")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;keys&nbsp;:=&nbsp;ElementWithNesting("Keys",&nbsp;utr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gtDetails&nbsp;:=&nbsp;ElementWithNesting("GovTalkDetails",&nbsp;keys)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;body&nbsp;:=&nbsp;ElementWithNesting("Body")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;MakeGovTalkMessage(env,&nbsp;header,&nbsp;gtDetails,&nbsp;body)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CLEANED_XML:accounts/internal/ct600/govtalk/govtalk.go
+</p>Which obviously requires a little bit of help and support in terms of the functions we are using:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;ElementWithNesting(tag&nbsp;string,&nbsp;elts&nbsp;...any)&nbsp;*SimpleElement&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env&nbsp;:=&nbsp;&amp;SimpleElement{XMLName:&nbsp;xml.Name{Local:&nbsp;tag}}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env.Elements&nbsp;=&nbsp;elts<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;env<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ElementWithText(tag,&nbsp;value&nbsp;string,&nbsp;elts&nbsp;...any)&nbsp;*SimpleElement&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env&nbsp;:=&nbsp;&amp;SimpleElement{XMLName:&nbsp;xml.Name{Local:&nbsp;tag}}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env.Text&nbsp;=&nbsp;value<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env.Elements&nbsp;=&nbsp;elts<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;env<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;MakeGovTalkMessage(nesting&nbsp;...any)&nbsp;*GovTalkMessageXML&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;GovTalkMessageXML{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;XMLNS:&nbsp;&nbsp;&nbsp;&nbsp;"http://www.govtalk.gov.uk/CM/envelope",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;XSI:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"http://www.w3.org/2001/XMLSchema-instance",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Elements:&nbsp;nesting,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;Key(ty,&nbsp;value&nbsp;string)&nbsp;*KeyElement&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;KeyElement{Type:&nbsp;ty,&nbsp;Value:&nbsp;value}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CLEANED_XML:accounts/internal/ct600/govtalk/xml.go
+</p>OK, now that is a bit tidier, I'm going back into my bunnyhole.<br/>
+<br/>
+This is what I ended up with.  I have used a mixture of styles here, from moving the <tt>body</tt> off into its own function, having things in temporary variables, and doing things inline.  I may not have made the best tradeoffs, but it seemed a good idea at the time.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(gtm&nbsp;*GovTalkMessage)&nbsp;AsXML()&nbsp;any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;env&nbsp;:=&nbsp;ElementWithText("EnvelopeVersion",&nbsp;"2.0")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msgDetails&nbsp;:=&nbsp;ElementWithNesting(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"MessageDetails",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Class",&nbsp;"HMRC-CT-CT600"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Qualifier",&nbsp;"request"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Function",&nbsp;"submit"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Transformation",&nbsp;"XML"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("GatewayTest",&nbsp;"1"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sndrDetails&nbsp;:=&nbsp;ElementWithNesting(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"SenderDetails",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"IDAuthentication",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("SenderID",&nbsp;"Provided&nbsp;by&nbsp;the&nbsp;SDST"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Authentication",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Method",&nbsp;"clear"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Role",&nbsp;"Principal"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Value",&nbsp;"Provided&nbsp;by&nbsp;the&nbsp;SDST"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gtDetails&nbsp;:=&nbsp;ElementWithNesting(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"GovTalkDetails",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting("Keys",&nbsp;Key("UTR",&nbsp;"8596148860")),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting("TargetDetails",&nbsp;ElementWithText("Organisation",&nbsp;"HMRC")),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"ChannelRouting",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Channel",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("URI",&nbsp;"Vendor&nbsp;ID"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Product",&nbsp;"Product&nbsp;Details"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Version",&nbsp;"Version&nbsp;#"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;MakeGovTalkMessage(env,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting("Header",&nbsp;msgDetails,&nbsp;sndrDetails),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;gtDetails,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;gtm.makeBody())<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(gtm&nbsp;*GovTalkMessage)&nbsp;makeBody()&nbsp;any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;body&nbsp;:=&nbsp;ElementWithNesting("Body")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;body<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_HEADER:accounts/internal/ct600/govtalk/govtalk.go
+</p>This leaves us with the "envelope" portion much as we had it in the sample, and the body just empty.  And when we submit it, it again tells us we can't authenticate.  Let's tackle that next time.<br/>
+<h2>Conclusion
+</h2>
+We faffed around with XML formats until I found a reasonable compromise between what I really wanted and what was possible.  I then stubbed out the header of the message as best as I could with static data.  This leaves us in a good position next time to fill in the data more accurately.<br/>

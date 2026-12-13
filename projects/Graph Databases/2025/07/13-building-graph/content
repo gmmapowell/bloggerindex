@@ -1,0 +1,263 @@
+So now we turn the question of building a "serious" sized graph.<br/>
+<br/>
+Not too serious, of course.  I'm not even going to build something that wouldn't fit in memory.  I just want to build something where you could <b>visualize</b> it not fitting in memory.<br/>
+<br/>
+So the idea here is that we have an application for "watching" stock prices.  There are only a limited number of stocks, but we would visualize several million users, each of whom is watching 20-30 stocks, so there are ~250M relationships.  The amount of memory machines have these days, that might fit, but it is certainly big.<br/>
+<br/>
+So, starting with main, what we want to do is delegate almost all the work, so we end up with two lines: one to create stocks and one to create users and link them to the stocks:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;inserter,&nbsp;err&nbsp;:=&nbsp;dynamo.NewInserter()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nodeCreator,&nbsp;err&nbsp;:=&nbsp;neptune.NewNodeCreator("user-stocks")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;stocks&nbsp;:=&nbsp;model.CreateAndInsertStocks(inserter,&nbsp;nodeCreator,&nbsp;2000)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;model.CreateInsertAndLinkUsers(inserter,&nbsp;nodeCreator,&nbsp;stocks,&nbsp;100,&nbsp;10,&nbsp;30)<br/>
+</span>}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CREATE_NETWORK:neptune/cmd/create/main.go
+</p>This depends on a new package <tt>model</tt> which is where all the hard work is going to go on.  First off, we have moved the definition of <tt>Stock</tt> and added a definition of <tt>User</tt> to <tt>types.go</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;model<br/>
+<br/>
+<b>type</b>&nbsp;Stock&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Symbol&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Price&nbsp;&nbsp;int<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;User&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Username&nbsp;string<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CREATE_NETWORK:neptune/internal/model/types.go
+</p>Then we have a file to create the stocks, insert them into dynamo, create nodes in Neptune, and return a list of stocks so that the users will be able to look at them.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;model<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"math/rand/v2"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/neptune/internal/dynamo"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/neptune/internal/neptune"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;CreateAndInsertStocks(inserter&nbsp;*dynamo.Inserter,&nbsp;creator&nbsp;*neptune.NodeCreator,&nbsp;count&nbsp;int)&nbsp;[]*Stock&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;We&nbsp;could&nbsp;very&nbsp;easily&nbsp;generate&nbsp;randomly&nbsp;random&nbsp;data<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;But&nbsp;I&nbsp;quite&nbsp;like&nbsp;having&nbsp;reproducability<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;:=&nbsp;rand.New(rand.NewPCG(1,&nbsp;2))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stocks&nbsp;:=&nbsp;make([]*Stock,&nbsp;count)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i&nbsp;:=&nbsp;0;&nbsp;i&nbsp;&lt;&nbsp;count;&nbsp;i++&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;name&nbsp;:=&nbsp;uniqueName(r,&nbsp;stocks[0:i])<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;s&nbsp;:=&nbsp;Stock{Symbol:&nbsp;name,&nbsp;Price:&nbsp;somePrice(r,&nbsp;100,&nbsp;500)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;stocks[i]&nbsp;=&nbsp;&amp;s<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("stock&nbsp;%s&nbsp;%d\n",&nbsp;s.Symbol,&nbsp;s.Price)<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;inserter.Insert("Stocks",&nbsp;s)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;creator.Insert("Stock",&nbsp;"symbol",&nbsp;s.Symbol)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;stocks<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CREATE_NETWORK:neptune/internal/model/stocks.go
+</p>This is little different to the code we already had in <tt>main()</tt>.  The obvious difference is that we now create a unique name for each stock (see below), and build a list of stocks to return to the user.<br/>
+<br/>
+Unique name creation is just random name creation combined with looping if we've seen the name before.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;uniqueName(r&nbsp;*rand.Rand,&nbsp;notIn&nbsp;[]*Stock)&nbsp;string&nbsp;{<br/>
+tryAgain:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tryIt&nbsp;:=&nbsp;someName(r)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;s&nbsp;:=&nbsp;range&nbsp;notIn&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;s.Symbol&nbsp;==&nbsp;tryIt&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue&nbsp;tryAgain<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;tryIt<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;someName(r&nbsp;*rand.Rand)&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;name&nbsp;:=&nbsp;make([]rune,&nbsp;4)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i&nbsp;:=&nbsp;0;&nbsp;i&nbsp;&lt;&nbsp;3;&nbsp;i++&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;name[i]&nbsp;=&nbsp;rune(65&nbsp;+&nbsp;r.IntN(26))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;r.IntN(2)&nbsp;==&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;name[3]&nbsp;=&nbsp;rune(65&nbsp;+&nbsp;r.IntN(26))<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;name[3]&nbsp;=&nbsp;rune(48&nbsp;+&nbsp;r.IntN(10))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;string(name)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;somePrice(r&nbsp;*rand.Rand,&nbsp;from,&nbsp;to&nbsp;int)&nbsp;int&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;from&nbsp;+&nbsp;r.IntN(to-from+1)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CREATE_NETWORK:neptune/internal/model/stocks.go
+</p>Creating users is all new code, but the ideas are much the same as creating stocks, and shares the same inserters for Dynamo and Neptune.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;model<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"math/rand/v2"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/neptune/internal/dynamo"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/neptune/internal/neptune"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;CreateInsertAndLinkUsers(inserter&nbsp;*dynamo.Inserter,&nbsp;creator&nbsp;*neptune.NodeCreator,&nbsp;stocks&nbsp;[]*Stock,&nbsp;count&nbsp;int,&nbsp;from,&nbsp;to&nbsp;int)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;:=&nbsp;rand.New(rand.NewPCG(1,&nbsp;2))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i&nbsp;:=&nbsp;1;&nbsp;i&nbsp;&lt;=&nbsp;count;&nbsp;i++&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;name&nbsp;:=&nbsp;fmt.Sprintf("user%03d",&nbsp;i)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;u&nbsp;:=&nbsp;User{Username:&nbsp;name}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("User&nbsp;%s\n",&nbsp;u.Username)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;inserter.Insert("Users",&nbsp;u)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;creator.Insert("User",&nbsp;"username",&nbsp;u.Username)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CREATE_NETWORK:neptune/internal/model/users.go
+</p>...<br/>
+<br/>
+We will come back to the rest of this function below.<br/>
+<br/>
+Unlike the stocks, I have just issued each user with a sequential user ID.  There isn't any particular logic to my choices; it just helps me to "feel it more" to have the stocks have reasonable ticker symbols, whereas users just have names.<br/>
+<br/>
+So the final part of the code has to do with linking together users and stocks.  We can do this as follows:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;linkTo&nbsp;:=&nbsp;make([]int,&nbsp;from+r.IntN(to-from+1))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;j&nbsp;:=&nbsp;0;&nbsp;j&nbsp;&lt;&nbsp;len(linkTo);&nbsp;j++&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;linkTo[j]&nbsp;=&nbsp;uniqueStock(r,&nbsp;len(stocks),&nbsp;linkTo)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sym&nbsp;:=&nbsp;stocks[linkTo[j]].Symbol<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("&nbsp;&nbsp;watching&nbsp;%s\n",&nbsp;sym)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;creator.Link("Watching",&nbsp;"User",&nbsp;"username",&nbsp;u.Username,&nbsp;"Stock",&nbsp;"symbol",&nbsp;sym)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CREATE_NETWORK:neptune/internal/model/users.go
+</p>For each user, we choose a random number of stocks to watch, and then choose a (unique) stock at random and add a relationship in Neptune between user and stock.<br/>
+<br/>
+To find a unique stock index we do much the same thing as we did before; the logic here is that the user is not already watching the stock:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;uniqueStock(r&nbsp;*rand.Rand,&nbsp;quant&nbsp;int,&nbsp;notIn&nbsp;[]int)&nbsp;int&nbsp;{<br/>
+tryAgain:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tryIt&nbsp;:=&nbsp;r.IntN(quant)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;s&nbsp;:=&nbsp;range&nbsp;notIn&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;s&nbsp;==&nbsp;tryIt&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue&nbsp;tryAgain<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;tryIt<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CREATE_NETWORK:neptune/internal/model/users.go
+</p>So all that is left is implementing the <tt>Link</tt> method in Neptune.<br/>
+<h2>Creating a Link
+</h2>
+The Cypher Cheat Sheet has a  <a href='https://neo4j.com/docs/cypher-cheat-sheet/5/all/#_create'>create</a> section which includes this about creating relationships:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+CREATE (n:Label)-[r:TYPE]-&gt;(m:Label)<br/>
+</span>
+</blockquote>
+Now, it is not clear to me exactly what this means, but it does say that it binds <tt>r</tt> to the resulting relationship.  I infer from this that it expects <tt>n</tt> and <tt>m</tt> to already be bound.  It also says that the relationship is directional.  I think of the relationship I want as being "from" the user and "to" the stock, but I will want to use it the other way.  I assume that you can in fact follow relationships either way.<br/>
+<br/>
+So I think I want to add two <tt>MATCH</tt> commands to the front of this to find the nodes for <tt>User</tt> and <tt>Stock</tt> with the names of the items I want to link.  So I assume I want an openCypher program that looks like this:<br/>
+<br/>
+Oddly, the  <a href='https://neo4j.com/docs/cypher-cheat-sheet/5/all/#_match'>match</a> section of the cheat sheet does not offer just returning a node matching an attribute, but I think I can infer that I want these two:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+MATCH (u:User {username: "user001"}) <br/>
+MATCH (s:Stock {symbol: "ESAV"})<br/>
+</span>
+</blockquote>
+and thus the complete program we want to run is:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+MATCH (u:User {username: "user001"}) <br/>
+MATCH (s:Stock {symbol: "ESAV"})<br/>
+CREATE (u)-[r:Watching]-&gt;(s)<br/>
+</span>
+</blockquote>
+Thus I implement the following function inside the node creator:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(nc&nbsp;*NodeCreator)&nbsp;Link(rel&nbsp;string,&nbsp;t1,&nbsp;p1,&nbsp;l1&nbsp;string,&nbsp;t2,&nbsp;p2,&nbsp;l2&nbsp;string)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;program&nbsp;:=&nbsp;`<br/>
+MATCH&nbsp;(u:%s&nbsp;{%s:&nbsp;$%s})&nbsp;<br/>
+MATCH&nbsp;(s:%s&nbsp;{%s:&nbsp;$%s})<br/>
+CREATE&nbsp;(u)-[r:%s]-&gt;(s)<br/>
+RETURN&nbsp;r<br/>
+`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;doLink&nbsp;:=&nbsp;fmt.Sprintf(program,&nbsp;t1,&nbsp;p1,&nbsp;p1,&nbsp;t2,&nbsp;p2,&nbsp;p2,&nbsp;rel)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;params&nbsp;:=&nbsp;fmt.Sprintf(`{"%s":&nbsp;"%s","%s":&nbsp;"%s"}`,&nbsp;p1,&nbsp;l1,&nbsp;p2,&nbsp;l2)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Query:&nbsp;%s&nbsp;Params:&nbsp;%s\n",&nbsp;doLink,&nbsp;params)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;linkQuery&nbsp;:=&nbsp;neptunedata.ExecuteOpenCypherQueryInput{OpenCypherQuery:&nbsp;aws.String(doLink),&nbsp;Parameters:&nbsp;aws.String(params)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;nc.svc.ExecuteOpenCypherQuery(context.TODO(),&nbsp;&amp;linkQuery)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;showResults(out.Results)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CREATE_NETWORK:neptune/internal/neptune/insert.go
+</p>We can then let it rip and hope for the best.  It is totally unreasonable to consider speed "'tests" when I am using the serverless mode, am on the other side of the Atlantic from my server, have done nothing to parallelize the operations or anything, and am working through a VPN, but it took 8 minutes to create 2000 stocks and another 5 to create 100 users with 20-30 relationships each.<br/>
+<br/>
+That's not quick, but I do think most of the time has gone in round trips.  If I ran all the updates in parallel, or from within a lambda, I'm sure it would be a lot quicker.  I'll probably come back to that when I have the lambda sorted out.<br/>
+<h2>Conclusion
+</h2>
+We can build a graph and, with all the pesky issues of connectivity and neptune syntax sorted out, it went quite quickly.<br/>

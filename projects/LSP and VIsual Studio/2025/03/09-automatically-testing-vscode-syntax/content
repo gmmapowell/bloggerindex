@@ -1,0 +1,223 @@
+When I'm developing or debugging something, I often find an interactive, visual experience helps me.<br/>
+<br/>
+Not when I'm testing for regressions.<br/>
+<br/>
+Apart from the fact that it's inefficient and something that a machine can generally do better, I am really bad at spottng that either things have changed or that they are not how I expect them to me.  My "internal reality" is stronger that the "observed reality", if you will.<br/>
+<br/>
+So things like syntax highlighting present a significant challenge: it appears to be inherently visual and, more to the point, quite subtle (not to mention dependent on things like themes).  There has to be a better way.<br/>
+<br/>
+This being the case, you would think that the MS VSCode documentation was plastered with "look here for the automated testing solution" but not a bit of it.  I picked up a couple of hints here and there which were so vague (and so long ago) that I won't even bother linking to them.<br/>
+<br/>
+Eventually, however, by going to the source (literally!), I found  <a href='https://github.com/microsoft/vscode-textmate?tab=readme-ov-file#for-grammar-authors'>this</a>.  Yup, I'll quote the whole paragraph:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+For grammar authors<br/>
+<br/>
+<br/>
+See vscode-tmgrammar-test that can help you write unit tests against your grammar.<br/>
+</span>
+</blockquote>
+Again, yup: this points you to a repository that isn't part of the core VSCode repository or even from Microsoft: it's by somebody called  <a href='https://github.com/PanAeon'>PanAeon</a>. The whole "unit tests" thing looks gnarly, but further down, there is a reference to  <a href='https://github.com/PanAeon/vscode-tmgrammar-test?tab=readme-ov-file#snapshot-tests'>snapshot tests</a>, which I believe are the same as wgat I call "golden tests" - but possibly coming from a more visual background: given any source input, once it looks the way you want it, run the "snap" and save the output file.  Then when you have changed the code, come back and see if the current version produces an identical snap.<br/>
+<br/>
+Hopefully, if this is as simple as it sounds, and works, we should be out of here in a few minutes and I can get out and enjoy this sunny Sunday morning in Manchester.<br/>
+<h2>Working up an Example
+</h2>
+So I am going to try and put two examples together and check that I understand what is going on.  I am going to take the  <a href='https://code.visualstudio.com/api/language-extensions/syntax-highlight-guide#contributing-a-basic-grammar'>basic grammar</a> from the VSCode Syntax Highlighting documentation, along with their example, and then embed the <tt>tmgrammar</tt> tool and see if we can build snapshots that match what the Microsoft documentation says should happen.<br/>
+<br/>
+All Clear?  Then let's begin.<br/>
+<br/>
+The first thing we need to do, of course, is to put together a plugin that works in VSCode in "manual" mode.  You might (reasonably) think this is just a question of patching everything they've given you together, and to a certain extent that's true, but there's other stuff besides.  I ended up with these "source" files:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+.gitignore<br/>
+license.txt<br/>
+package.json<br/>
+samples/foo.abc<br/>
+src/syntest.ts<br/>
+syntaxes/abc.tmGrammar.json<br/>
+tsconfig.json<br/>
+</span>
+</blockquote>
+The <tt>tsconfig.json</tt> is some typescript configuration file I got from somewhere, <tt>license.txt</tt> is just text, and <tt>.gitignore</tt> is just a list of output files not to check in.  <tt>samples/foo.abc</tt> and <tt>syntaxes/abc.tmGrammar.json</tt> were copied directly from the Microsoft web page.  So that leaves <tt>package.json</tt> and <tt>src/syntest.ts</tt>, both of which I would describe as "boilerplate" for a VSCode extension, but there are a few points that I want to make, so I'll show both of them here:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"name": "syntest",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"displayName": "SynTest",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"description": "Syntax Testing",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"version": "0.0.1",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"publisher": "GarethPowell",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"repository": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"type": "git",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"url": "https://github.com/gmmapowell/ignorance-may-be-strength.git"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"engines": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"vscode": "^1.97.0"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;"activationEvents": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"onLanguage:abc"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;"main": "out/syntest.js",<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;"files": ["package.json", "out", "syntaxes", "license.txt"],<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;"categories": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"Programming Languages"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;],<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;"contributes": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"languages": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"id": "abc",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"extensions": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;".abc"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;],<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"grammars": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"language": "abc",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"scopeName": "source.abc",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"path": "./syntaxes/abc.tmGrammar.json"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;"scripts": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"compile": "tsc -p ./",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"package": "node_modules/@vscode/vsce/vsce package",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"test": "vscode-tmgrammar-snap 'tests/snap/**/*.abc'",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"update": "vscode-tmgrammar-snap --updateSnapshot 'tests/snap/**/*.abc'"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"dependencies": {},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"devDependencies": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"@vscode/vsce": "^3.2.2",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"vscode-languageclient": "^9.0.1",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"@types/vscode": "^1.97.0",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"@types/node": "^22.13.9",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"typescript": "^5.8.2"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>SH_TEST_ABC:syntax-testing/package.json
+</p>I've highlighted three things that I had to deal with specifically.<br/>
+<br/>
+The <tt>activationEvents</tt> field is what "kicks off" your plugin.  I'm still not entirely sure how this works, but we register (below) the "language" <tt>abc</tt>, and this says if we open a file (or possibly a workspace with a file) which matches that language, then the plugin will be activated.<br/>
+<br/>
+The <tt>files</tt> field limits what goes into your plugin.  If you don't specify this, unnecessary files are included.  It would seem that the parts of <tt>node_modules</tt> which are from <tt>dependencies</tt> are included, but <tt>devDependencies</tt> are not.  But all sorts of other things (such as the typescript files) will be included if you don't specifically exclude them.  Of course, you now need to be careful to keep this list up to date or you won't have the files you think you have.<br/>
+<br/>
+The <tt>contributes</tt> section is copied directly from the Microsoft website, but since it's key to what we're doing here, it seems worth going over it again.<br/>
+<br/>
+It has two parts.  The <tt>languages</tt> section says that there is a "new" (?) language called <tt>abc</tt> and it is to be applied to all files with the <tt>.abc</tt> extension.  The <tt>grammars</tt> section says that for the language <tt>abc</tt>, all tokens should be considered in the scope <tt>source.abc</tt> and then there is a JSON file where the grammar definition can be found.  Be careful to make sure your paths match up: I didn't, and it was a long time before I found the relevant error in the <tt>Output&gt;Window</tt> view.<br/>
+<br/>
+I'm not entirely sure what is needed in the <tt>syntest.ts</tt> file, but in general you want an <tt>activate</tt> function the configures the LSP client and server.  This is about the minimum I found I could get away with:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>import</b>&nbsp;{&nbsp;ExtensionContext&nbsp;}&nbsp;from&nbsp;'vscode';<br/>
+<b>import</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;LanguageClient,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;LanguageClientOptions,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ServerOptions<br/>
+}&nbsp;from&nbsp;'vscode-languageclient/node';<br/>
+<br/>
+export&nbsp;function&nbsp;activate(context:&nbsp;ExtensionContext)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Options&nbsp;to&nbsp;control&nbsp;the&nbsp;language&nbsp;client<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;clientOptions:&nbsp;LanguageClientOptions&nbsp;=&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Register&nbsp;<b>for</b>&nbsp;our&nbsp;languages<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;documentSelector:&nbsp;[<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{&nbsp;scheme:&nbsp;'file',&nbsp;language:&nbsp;'abc'&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;let&nbsp;serverOptions:&nbsp;ServerOptions&nbsp;=&nbsp;{&nbsp;command:&nbsp;""&nbsp;};<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Create&nbsp;the&nbsp;language&nbsp;client&nbsp;and&nbsp;start&nbsp;the&nbsp;client.<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;client&nbsp;=&nbsp;new&nbsp;LanguageClient(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;'Abc',<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;'Abc',<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;serverOptions,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;clientOptions<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;);<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>SH_TEST_ABC:syntax-testing/src/syntest.ts
+</p>Here, in what appears to be duplication of the configuration in <tt>package.json</tt> we repeat that for files in the <tt>abc</tt> language, we want to be the client.<br/>
+<br/>
+It's now possible to set everything up and install the package:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+npm i<br/>
+npm run compile<br/>
+npm run package<br/>
+</span>
+</blockquote>
+(Note that this requires version 22 of node in order to work.  Yeah, me too.)<br/>
+<br/>
+It should then be possible to  <a href='https://stackoverflow.com/a/34339780'>install the plugin from the command line</a> but for me at least - this morning at least - on my Mac at least - I could not get it to work.<br/>
+<br/>
+So open VSCode, go to the extensions "tab" (down the left hand side) and from the three-dot menu select "install from VSIX" and select the VSIX file that was just created.<br/>
+<br/>
+Now, if you open <tt>samples/foo.abc</tt>, it should have highlighting.  You should also be able to run the command (<tt>CMD-SHIFT-P</tt>) "Developer: Inspect Editor Tokens and Scopes".  As you click around the buffer, it should give you information about the "selected" token such as "language" and "textmate scopes" as well as the colors applied by the theme.<br/>
+<br/>
+OK, now we're ready to play the game.<br/>
+<h2>Creating the Test Snapshot
+</h2>
+Obviously the first thing we need to do is to install the tool:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ npm i --save-dev vscode-tmgrammar-test<br/>
+npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.<br/>
+npm warn deprecated glob@7.2.3: Glob versions prior to v9 are no longer supported<br/>
+<br/>
+<br/>
+added 10 packages, and audited 234 packages in 3s<br/>
+</span>
+</blockquote>
+This is annoying.  It would seem that in addition to not being an official part of VSCode, it also isn't kept up to date.  Maybe I'll need to look into that if it does, at least, work.<br/>
+<br/>
+We can now update the targets in <tt>package.json</tt> to reflect what we really want:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;"scripts": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"compile": "tsc -p ./",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"package": "node_modules/@vscode/vsce/vsce package",<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"test": "node node_modules/vscode-tmgrammar-test/dist/snapshot.js samples/*.abc",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"update": "node node_modules/vscode-tmgrammar-test/dist/snapshot.js --updateSnapshot samples/*.abc"<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>SH_TEST_SNAP:syntax-testing/package.json
+</p>and then we can run these, updating first, of course:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ npm run update<br/>
+<br/>
+<br/>
+&gt; syntest@0.0.1 update<br/>
+&gt; node node_modules/vscode-tmgrammar-test/dist/snapshot.js --updateSnapshot samples/*.abc<br/>
+<br/>
+<br/>
+Updating snapshot for samples/foo.abc.snap<br/>
+</span>
+</blockquote>
+This, as it says, creates an output "snap" file <tt>foo.abc.snap</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ npm run test<br/>
+<br/>
+<br/>
+&gt; syntest@0.0.1 test<br/>
+&gt; node node_modules/vscode-tmgrammar-test/dist/snapshot.js samples/*.abc<br/>
+<br/>
+<br/>
+✓ samples/foo.abc run successfully.<br/>
+</span>
+</blockquote>
+And the checkmark tells you all you need to know.  Success!<br/>
+<br/>
+I, personally, don't like the pattern of having the "snap" files in the same directory as your input files, but I'm not sure if there's an option for that.  But, fundamentally, this worked.  The snap files are ugly, but do clearly match the interpretation given by the scope inspector tool.<br/>
+<h2>Conclusion
+</h2>
+We have been able to successfully install this tool and get it working.  There are a couple of issues, but I think I can use it with a good conscience for now and then maybe come back to see what I can fix, possibly forking it for my own benefit.<br/>

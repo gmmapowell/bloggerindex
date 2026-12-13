@@ -1,0 +1,107 @@
+Now that we have the outline of the calendar, we want to actually generate the calendar that has been asked for.  As you may have guessed, 90% of this blog is going to be about how to get the calendar to look the way you want; the actual generation is a few simple lines of JavaScript.  Certainly I'm doing this more than anything else (well, I guess I'm actually interested in the end product, but as I already have a functioning desktop app…) to investigate building CSS stylesheets dynamically in JavaScript.<br/>
+<br/>
+That being the case, I'm going to gloss over most of this with a couple of classic handwaves.  As always, if you feel I've left out significant details, get back to me and I'll elaborate.<br/>
+<br/>
+The outline has three ui elements, each of which controls what is seen in the feedback window, and when any of them change, we want to generate an appropriate calendar based on the current set of three values.  So, we add a listener on the appropriate change event for each control, all of which invoke the same method to redraw the calendar.<br/>
+<br/>
+While I'm about setting that up, I have also added an <tt>init</tt> method which initializes the default start and end dates to be today and, for good measure, then generates a "default" feedback pane to be this week, starting on Monday.  It's not a lot, but it gets you started.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;script src="js/controls.js"&gt;&lt;/script&gt;<br/>
+&nbsp;&nbsp;&lt;/head&gt;<br/>
+&nbsp;&nbsp;&lt;body onload="init()"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;div id="controls"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;label for="start-date"&gt;Start date:&lt;/label&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;input type="date" id="start-date" onchange="redraw()"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;label for="end-date"&gt;End date:&lt;/label&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;input type="date" id="end-date" onchange="redraw()"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;label for="first-day"&gt;First Day:&lt;/label&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;select id="first-day" onchange="redraw()"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;option value="1"&gt;Monday&lt;/option&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;option value="2"&gt;Tuesday&lt;/option&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;option value="3"&gt;Wednesday&lt;/option&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;option value="4"&gt;Thursday&lt;/option&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;option value="5"&gt;Friday&lt;/option&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;option value="6"&gt;Saturday&lt;/option&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;option value="0"&gt;Sunday&lt;/option&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/select&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;/div&gt;<br/>
+</span>
+</blockquote>
+What we want to draw is basically the same as what I put in the outline: a nested structure consisting of the whole calendar containing weeks, containing days, containing information about that day.  <tt>redraw</tt> needs to clear out the existing feedback calendar and draw a new one starting the week of the start date from the first day until the end date is in the past.<br/>
+<br/>
+A couple of notes on this code which is, otherwise, fairly straightforward:<br/>
+<ul>
+<li>The calculation of the offset for the start of the week works most of the time, but when the start date is a day of the week before the "left column day", the first week might be missed, and it is important to check for this and start the calendar a week earlier.
+<li>It's important to <b>copy</b> the value of <tt>from</tt> into <tt>leftDate</tt> (and <tt>leftDate</tt> into <tt>cellDate</tt>), otherwise, because dates in JavaScript are references, both <tt>leftDate</tt> and <tt>from</tt> will be updated, making this check pointless.
+<li>In order to make this work correctly, I changed the values of the options in the <tt>select</tt> statement from what I had initially used.
+<li>I have used a "do" loop to make sure at least one week comes out, but after that it is just a question of deciding whether the end date is in the future or the past.  This automatically handles the case where the end date is before the start date in a satisfactory way.
+<li>There are comments logged to the console to clarify what is happening.
+</ul>
+Obviously, we have not provided any styling yet.  Because of this, by default, all the dates "run together" on a line to make a mess.  This did not happen in the outline because of the white space inherent in the layout of the document.  To replicate this, I have added a white space character between successive date boxes which will be removed when we add the borders.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+var start, end, first, fbdiv;<br/>
+<br/>
+function init() {<br/>
+&nbsp;&nbsp;start = document.getElementById('start-date');<br/>
+&nbsp;&nbsp;end = document.getElementById('end-date');<br/>
+&nbsp;&nbsp;first = document.getElementById('first-day');<br/>
+&nbsp;&nbsp;fbdiv = document.getElementById('feedback');<br/>
+<br/>
+&nbsp;&nbsp;start.valueAsDate = new Date();<br/>
+&nbsp;&nbsp;end.valueAsDate = new Date();<br/>
+<br/>
+&nbsp;&nbsp;redraw();<br/>
+}<br/>
+<br/>
+function redraw() {<br/>
+&nbsp;&nbsp;var from = new Date(start.value);<br/>
+&nbsp;&nbsp;var to = new Date(end.value);<br/>
+&nbsp;&nbsp;var leftColumn = parseInt(first.value);<br/>
+&nbsp;&nbsp;console.log("Generating calendar from", from, "to", to, "based on", leftColumn);<br/>
+<br/>
+&nbsp;&nbsp;fbdiv.innerHTML = '';<br/>
+&nbsp;&nbsp;var leftDate = new Date(from);<br/>
+&nbsp;&nbsp;leftDate.setDate(leftDate.getDate() - leftDate.getDay() + leftColumn);<br/>
+&nbsp;&nbsp;if (leftDate &gt; from) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;leftDate.setDate(leftDate.getDate() - 7);<br/>
+&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;do {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;console.log(" showing week with", leftDate, "in the left column");<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// create a div for the whole week<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var week = document.createElement("div");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;week.className = "body-week";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fbdiv.appendChild(week);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var i=0;i&lt;7;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var cellDate = new Date(leftDate);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cellDate.setDate(cellDate.getDate() + i);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("  cell", i, "has date", cellDate);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// create a div for each day, to contain all the aspects we will have<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var day = document.createElement("div");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;day.className = "body-day";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;week.appendChild(day);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// the first aspect is the date<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var date = document.createElement("div");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;date.className = "body-day-date";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;day.appendChild(date);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// and set the date text in here<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var dateValue = document.createTextNode(cellDate.getDate());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;day.appendChild(dateValue);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// add a space between days until we style this<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var space = document.createTextNode(" ");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;week.appendChild(space);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// advance to next week<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;leftDate.setDate(leftDate.getDate() + 7);<br/>
+&nbsp;&nbsp;} while (leftDate &lt;= to);<br/>
+}<br/>
+</span>
+</blockquote>
+The code is under the tag <tt>PLANNING_CALENDAR_BASIC_WIRING</tt>.<br/>

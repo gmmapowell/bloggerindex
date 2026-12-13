@@ -1,0 +1,86 @@
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/using-api-gateway-with-java.html"><i>Go to the Table of Contents for the Java API Gateway</i></a><br />
+<br />
+Now things start to get interesting.&nbsp; We have completed our "characterization test" phase of AWS and we have figured out how to build a gateway, deploy some Java into it and handle the request and response objects.&nbsp; Now we want to connect this to a system designed to do real work.<br />
+<br />
+The eagle-eyed among you will have noticed that when I created more resources and methods during the input blog post, I connected them to the same lambda I had been working with.&nbsp; This is very definitely a choice - the "integration" part of each APIGateway <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Method</span> definition allows you to choose which lambda to proxy to - but it was a choice I intentionally made.&nbsp; All the information we need is there to handle our own routing within the lambda.<br />
+<br />
+How much to put into a single lambda - and when to start creating new lambdas - is a thorny topic and not one I am going to get into here.&nbsp; Suffice it to say that general software engineering best practices should apply and if there is significant code duplication, put it all in one lambda.&nbsp; On the other hand, the duplication only needs to be in the packaged product, which is just storage and configuration, so you may find going towards more lambdas is a good idea.&nbsp; What I would definitely advise <i>against</i>&nbsp;is literally duplicating code to make multiple lambdas.&nbsp; Code duplication is almost always a bad idea.<br />
+<br />
+All of this code is in the repository, tagged <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">API_GATEWAY_TDA</span>.<br />
+<h3>
+A Tell-Don't-Ask Server</h3>
+<div>
+As trailed in the last post, I'm going to be working towards integrating a tell-don't-ask HTTP server into API Gateway here.&nbsp; Again, for full disclosure, I already have this working within a <a href="https://javadoc.io/doc/org.glassfish.grizzly/grizzly-http-server/2.3.28/org/glassfish/grizzly/http/server/HttpHandler.html">Grizzly setup</a>.&nbsp; I am going to copy-and-paste some of that code into the blog area to make it clear what is going on, and then try and rework the handler, request and response to fit with that.&nbsp; You will also notice that I have changed the API Gateway configuration to point to a new resource, so if you are following along and haven't already, you will need to drop and recreate your gateway configuration.</div>
+<div>
+<br />
+What is a tell-don't-ask server?&nbsp; Simply put, it views an HTTP request as a <i>pipeline</i>: that is, the data from the request is fed into the handler which then places its output (status, data, etc) in a response object, which in turn feeds it back to a client.<br />
+<br />
+To be clear, no public HTTP processing framework I am aware of works like this: most pass a handler both a request object (from which it is supposed to <i>pull</i>&nbsp;data) and a response object to write <i>to</i>.&nbsp; The AWS API we are working with here expects the handler to pull from a request object and then <i>create</i>&nbsp;a response object.&nbsp; While I'm not going to get into the philosophy of why I prefer functional and pipeline approaches here, suffice it to say that there are reasons of modularity, composability and testability which I find compelling.<br />
+<br />
+The intent is that the server is configured to map input paths to "handler generators": that is, classes which act as factories for handlers, creating a new object for each incoming request and attaching any global configuration (such as access to databases).&nbsp; The server then processes the incoming request and "tells" the handlers the data that it wants to know to do its job.&nbsp; Once the handler has been created and configured, it is given a response object and told to get on with it.&nbsp; When complete, the response can be processed by the server.&nbsp;</div>
+<h3>
+What is being Requested, anyway?</h3>
+<div>
+One of the things we did not look at in the last post when considering input data was how to find out what the actual resource being requested was.&nbsp; It is possible to determine this by implementing additional setters on the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Request</span> object.&nbsp; The documentation says that <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">httpMethod</span>, <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">resource</span> and <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">path</span> are the ones to look at.&nbsp; For our purposes, the overlap between <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">path</span> and <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">resource</span> means that path is probably not going to be particularly useful except for debugging and errors.</div>
+<div>
+<br />
+For this post, I've essentially thrown away what I've done up to this point and started again.&nbsp; Specifically, I've created a set of new packages to hold the "client" code, the necessary interfaces and an implementation server.<br />
+<br />
+The code that we have been working with over the past posts becomes "implementation detail" in this version and thus is buried inside the server.&nbsp; At the same time, I have taken the opportunity to add setters for these additional data items.</div>
+<h3>
+Initialization in Lambda</h3>
+<div>
+As far as I can tell from reading the AWS documentation, there is no specific mechanism for starting up or "bootstrapping" a lambda.&nbsp; They are clear that by and large lambdas can be reused, but the first time through you have to hope that everything is initialized.</div>
+<div>
+<br /></div>
+<div>
+The one guarantee that we have is that the API Gateway is going to call our <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Handler</span> method before anything else we care about, and we are guaranteed by Java semantics that before an object is created all of the static members will be initialized and any static constructor will have been called.</div>
+<div>
+<br /></div>
+<div>
+Like most software engineers, I don't like static variables and I don't like this way of approaching problems.&nbsp; On the other hand, it is possible to use a static member to declare that there is a singleton configuration object which needs to be created.<br />
+<br />
+So to make the initialization work, I have defined an <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Initialization</span> class and created a single static instance of it in the top-level handler.&nbsp; For testing purposes (not that I am seriously testing this version of this code) it is possible to create the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Initialization</span> class independently of this static variable and I will treat the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Handler</span> class as I would a main method: it does the minimal amount of wiring up which can be "tested" in production and otherwise depend on thorough testing of all its components.<br />
+<br />
+This <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Initialization</span> class is again an "implementation detail" and is mainly responsible for making sure that a central configuration repository is initialized, accessible to all handlers, and then calling a user-provided configuration class (passing it the repository instance).&nbsp; The name of this class is determined from an environment variable passed into the lambda definition.</div>
+<h3>
+The Processing Flow</h3>
+<div>
+The processing of a request begins in the "implementation detail" handler.&nbsp; It is provided with a <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">ProcessorRequest</span> object which has been populated by the AWS server.&nbsp; But our handler, being tell-don't-ask, rejects the opportunity to extract data from the request and instead creates a response object and asks <i>the request</i>&nbsp;to get on with the job of processing the request and passing any output to the response.&nbsp; When complete, it returns the response to AWS.</div>
+<div>
+<br /></div>
+<div>
+The <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">ProcessorRequest</span> object first talks back to the central repository and asks it whether it can create a handler for the given combination of method and resource.&nbsp; If it cannot, it populates the response with a 404 and gives up.<br />
+<br />
+Otherwise, it looks at the capabilities of the defined handler using reflection and populates it accordingly: if it wants headers, it gives it those; if it wants path parameters, it gives it those; if it wants query or form parameters, it gives it those; and if it wants the body, it gives it the body.<br />
+<br />
+Finally, when the handler is fully configured, the obligatory <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">process</span> method is called, providing the response object, and the handler is expected to "do its thing" and complete the response object.&nbsp; Ultimately, the userspace handler completes, so does the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">handler</span> method in the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">ProcessorRequest</span> object, and finally the AWS handler returns the response.</div>
+<h3>
+What about the duplication?</h3>
+<div>
+Apologies to those of you who have been following along and asking this question.&nbsp; &nbsp;Clearly, there is duplication between the paths that are set up in API Gateway and the path matching that is being done here.&nbsp; The question is how to avoid it.</div>
+<div>
+<br /></div>
+<div>
+If you follow the "pure" API Gateway approach, it is possible to eliminate the duplication by associating each of the methods with its own endpoint in its own lambda, and could then remove the initialization and pattern matching here.&nbsp; The problem with that (from my perspective) is you are switching a small amount of mapping duplication for a huge amount of infrastructural duplication.</div>
+<div>
+<br /></div>
+<div>
+The other possibility is to deal with the duplication by creating one of the copies from the other.&nbsp; The duplication will still technically "exist" but it will no longer be your problem.</div>
+<div>
+<br /></div>
+<div>
+My solution in real life is to extract all of the mapping setup into external (JSON) files which are then read to configure the server.&nbsp; These same files can then be used at deployment time to generate the appropriate configurations in API Gateway.&nbsp; Doing this is left as an exercise to the reader.</div>
+<h3>
+Abstractions and Testing</h3>
+<div>
+What may or may not be clear is that I have taken the same (actually slightly simplified) abstraction as I was already using for Grizzly and redeployed it under API Gateway.&nbsp; That means, that with minimal effort, I can continue to run "local" end-to-end tests inside a Grizzly server on actual hardware, and only deploy to API Gateway for "staging" and "production" purposes.<br />
+<br />
+The whole point, of course, of using these interfaces is to isolate my development cycle from the underlying technologies and so unit testing of handlers in this form becomes a breeze (although you do need to be careful that your tests populate the handlers in the same way that the configuration does).<br />
+<h3>
+Conclusion</h3>
+Hopefully that was not too breathless a tour of integrating a separate method dispatcher into API Gateway.&nbsp; In principle, I don't see any reason why the same technique would not work for commercial libraries such as Spring or Struts.<br />
+<br />
+For me, the key conclusion is that it is possible to deploy an API Gateway with minimal or no changes to the underlying logic, just a separate adapter/wrapper to the web technology.&nbsp; This gives me the freedom to develop and test my code in units and deploy to either grizzly containers or to AWS API Gateway.<br />
+<br />
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/logging-to-cloudwatch-from-api-gateway.html">Next: Logging to Cloudwatch</a></div>

@@ -1,0 +1,45 @@
+<br/>
+Looking at that list of things to do, one seems obviously simpler than the rest and probably more useful in the short to medium term: getting the unit tests to run.<br/>
+<br/>
+In fact, it's ridiculously easy.  I'm not exactly sure where I copied this from now, but the problem is either I chose the wrong place or didn't copy it very well. The line I have which says<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#[cfg(tests)]<br/>
+</span>
+</blockquote>
+is plural when in fact is should be singular<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+#[cfg(test)]<br/>
+</span>
+</blockquote>
+Yup, that's it.  The tests now run.  I'm not quite sure why Rust doesn't give a warning about this particular mistake.  <tt>rust-analyzer</tt> says that the config "tests" is "disabled", but my thought had been that meant that there was a configuration "tests" which I had specifically - deliberately or accidentally - disabled, and I spent some time looking through my configuration settings before seeing enough examples on the web where it said <tt>cfg(test)</tt> that it finally sank in that I had a simple typo.<br/>
+<br/>
+For those wondering, yes, my code under test passed first time.  My test had another error in it, which is I had copied across this (extraneous) line as well which wouldn't compile:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;use&nbsp;alloc::collections::btree_map::Values;<br/>
+</span>
+</blockquote>
+And now I get this output:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;Compiling&nbsp;homer_rust&nbsp;v0.1.0&nbsp;(/home/gareth/Projects/IgnoranceBlog/homer_rust)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Finished&nbsp;test&nbsp;[unoptimized&nbsp;+&nbsp;debuginfo]&nbsp;target(s)&nbsp;in&nbsp;0.32s<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Running&nbsp;unittests&nbsp;src/lib.rs&nbsp;(target/debug/deps/homer_rust-6186d6a57da04f90)<br/>
+<br/>
+running&nbsp;1&nbsp;test<br/>
+test&nbsp;tests::test_set_4_in_1_from_0&nbsp;...&nbsp;ok<br/>
+<br/>
+test&nbsp;result:&nbsp;ok.&nbsp;1&nbsp;passed;&nbsp;0&nbsp;failed;&nbsp;0&nbsp;ignored;&nbsp;0&nbsp;measured;&nbsp;0&nbsp;filtered&nbsp;out;&nbsp;finished&nbsp;in&nbsp;0.00s<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;Doc-tests&nbsp;homer_rust<br/>
+<br/>
+running&nbsp;0&nbsp;tests<br/>
+<br/>
+test&nbsp;result:&nbsp;ok.&nbsp;0&nbsp;passed;&nbsp;0&nbsp;failed;&nbsp;0&nbsp;ignored;&nbsp;0&nbsp;measured;&nbsp;0&nbsp;filtered&nbsp;out;&nbsp;finished&nbsp;in&nbsp;0.00s<br/>
+</span>
+</blockquote>
+This is chattier than I would like, but Rust seems to be that way.  Also, for those scoring at home, it's worth noting that if I had had this working at the time, I would have written four or five tests to ensure I wrote the correct code.  After the fact, especially with my application now working, I'm not going to bother.<br/>
+<br/>
+This is checked in as <tt>RUST_BARE_METAL_TEST_NOT_TESTS</tt>.<br/>

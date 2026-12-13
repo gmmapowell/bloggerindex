@@ -1,0 +1,122 @@
+When I was working through the example VSCode syntax highlighter, I observed that the grammar was specified using "TextMate grammars" and noted that I had never heard of these.  Research was called for.<br/>
+<br/>
+My particular challenge was to figure out how to match the syntax of a language which leans heavily on indentation.  It seems hard to find the end of a block using the definition that "it doesn't have more tabs than this one".<br/>
+<br/>
+Excuse my ignorance (as it happens, this is a rule of reading this blog - I am exposing my ignorance precisely to help others) but it turns out somebody has already come up with a solution to this problem.  It is apparently called &nbsp;<a href='https://www.regular-expressions.info/lookaround.html'>negative lookahead</a>.  As explained in the link, the idea of "lookahead" regular expressions is that they can check whether or not a pattern occurs but do <i>not</i>&nbsp;consume the matched characters.  Thus, providing a negative lookahead pattern for the <tt>end</tt>&nbsp;pattern of a rule which matches one level more of nesting will cause the block to end on the previous line.  I think.<br/>
+<br/>
+I gained this insight from a &nbsp;<a href='https://discuss.atom.io/t/write-a-grammar-for-indent-based-language/32945/4'>separate web discussion</a>&nbsp;which simply went ahead and &nbsp;<a href='https://gist.github.com/lierdakil/fb151ad1f2b1ca9fa5cc96a9ddb7190e'>used these expressions</a>&nbsp;to achieve this objective without really explaining what they did.<br/>
+<h2>Breaking Down the Example</h2>
+So what does it do?  Well, first off, I ran it to check that it <i>did actually work</i>&nbsp;in the way I was expecting.  However, it doesn't really do what I want.<br/>
+<br/>
+This is the specification of the rule in some <tt>cson</tt>&nbsp;format that I don't entirely understand but appears to be some form of simplified JSON:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+'indent-block': {<br/>
+&nbsp;&nbsp;name: 'indent-block.test-grammar'<br/>
+&nbsp;&nbsp;begin: '^(\\s+)(?=\\S)'<br/>
+&nbsp;&nbsp;end: '^(?!\\1\\s+)(?!\s*$)'<br/>
+&nbsp;&nbsp;patterns: [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{include: '$$self'}<br/>
+&nbsp;&nbsp;]<br/>
+}<br/>
+</span>
+</blockquote>
+So this says that a block starts on a line that has a specific amount of leading whitespace and ends at the first line which starts with no more whitespace and has exactly one token on it.  This is good for matching blocks such as<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;while true<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;…<br/>
+&nbsp;&nbsp;done<br/>
+</span>
+</blockquote>
+because the <tt>begin</tt>&nbsp;rule will match <tt>while true</tt>&nbsp;and then <tt>end</tt>&nbsp;rule will match <tt>done</tt>.<br/>
+<br/>
+Unpicking the patterns, the <tt>begin</tt>&nbsp;pattern wants to match text which:<br/>
+<ul>
+  <li>starts at the beginning of the line;<br/>
+  <li>has at least one whitespace (<tt>\\s</tt>) character;<br/>
+  <li>is followed by at least one non-whitespace character <i>which is not included in the pattern</i>.<br/>
+</ul>
+This allows the block to contain arbitrary matches for things like <tt>while</tt>&nbsp;as well as inner blocks.<br/>
+<br/>
+The <tt>end</tt>&nbsp;pattern wants to match text which:<br/>
+<ul>
+  <li>starts at the beginning of the line;<br/>
+  <li>does not begin with more whitespace than the begin line (<tt>\\1</tt>&nbsp;represents the pattern which matched the inside of the parenthesis in the <tt>begin</tt>&nbsp;pattern);<br/>
+  <li>contains arbitrarily many non-whitespace characters until the end of the line.<br/>
+</ul>
+None of this (except the beginning of the line) is actually part of the pattern, leaving the remaining text to belong to an outer block (although I'm not sure why this is desired).<br/>
+<br/>
+I did not come to a positive conclusion, but it seemed to me several times during my debugging sessions that if the beginning of line anchor <i>is</i>&nbsp;matched, it cannot be used again.  That is, it seems that VSCode treats the beginning of line anchor as it would any other character and once it is matched it cannot be matched by a subsequent pattern.<br/>
+<h2>Making it Work for Me</h2>
+But this is not the pattern I want to match.<br/>
+<br/>
+First off, I want a block to include all the lines after this one that are indented more than this one.  And I want the block to end the moment it sees a line that is indented the same amount as this one.  But I want it to end before that line starts.<br/>
+<br/>
+To add to the complexity, I'm happy for blank lines - or lines with non-whitespace text in column 1 - to appear <i>within</i>&nbsp;a block, so any line which is blank or doesn't start with whitespace is not an end marker.<br/>
+<br/>
+An additional challenge for me personally is a mental model shift:  I'm used to thinking outside-in: breaking up the document into large chunks, then breaking those up into smaller chunks and so on.  But this mechanism for matching regular expressions approaches the problem in a more inside-out way: the outer blocks "do not get a look in" until the innermost block has reached its end.<br/>
+<br/>
+So a block is a sequence of lines which starts with a line with at least one leading <tt>tab</tt>&nbsp;character and continues until it finds a line which has:<br/>
+<ul>
+  <li>at least one leading <tt>tab</tt>&nbsp;character;<br/>
+  <li>no more leading <tt>tab</tt>&nbsp;characters than the <tt>begin</tt>&nbsp;line had;<br/>
+  <li>is not blank (consisting entirely of whitespace characters).<br/>
+</ul>
+Finally, it does not actually <i>consume</i>&nbsp;any of this, leaving it all for the next start line.<br/>
+<br/>
+So the begin pattern is fairly easy to write:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+^(\t+)(\\S+)<br/>
+</span>
+</blockquote>
+This only matches lines with at least one leading tab and at least one non-whitespace character after the leading tabs.  The second capture group is simply there to capture the "keyword" for highlighting to make it clear where the blocks begin.<br/>
+<br/>
+The end pattern is considerably more complex:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+(?=^\\1\\S)|(?=\t(?!\\1\\S))<br/>
+</span>
+</blockquote>
+This is an OR of two positive lookahead conditions.<br/>
+<br/>
+The left hand condition says that the block will end if the putative end line starts with exactly the same number of <tt>tab</tt>&nbsp;characters that were in the block opener, followed by a non-whitespace character.  The right hand condition says it will also come to an end if the line begins with a tab and does not then contain the full block opening.<br/>
+<br/>
+Put another way, the left hand condition will end the block when a line appears with the <i>same</i>&nbsp;indentation; the right hand condition will end the block when a line appears with less indentation (but at least one tab, thus ignoring blank lines and literate comments).<br/>
+<br/>
+I have put this rule in the grammar for <tt>.st</tt>&nbsp;files and you can experiment with that.<br/>
+<br/>
+Once again, I want to point out how very hard debugging all this is: in particular, there are some things you can do with lookahead patterns (I'm not sure exactly what) that cause the syntax highlighter to just "give up" and when you try and open the inspector, it just sits there saying "loading".  Your only option at this point is to quit the editor and try a different pattern.<br/>
+<br/>
+It also really annoys me, both from a development and a documentation standpoint, that you cannot add comments to a JSON file.<br/>
+<h2>But what I Really Want is …</h2>
+Having put all that hard work in, I discovered that it wasn't what I really wanted.<br/>
+<br/>
+The reason, of course, is my mental model is wrong.  As I noted above, I tend to think "outside-in", so I feel that if I can break the code up into blocks, then I can tackle one block at a time.  This is not the right way to think about the problem.<br/>
+<br/>
+Instead, what I need to do is to match each type of block that I have, and then provide it with a set of included patterns.  Since my grammar does, in fact, distinguish quite significantly between blocks, this is actually fine.<br/>
+<br/>
+But all the effort was not wasted, because pretty much every pattern is going to be a variant of what we saw above.  One simplification that arises is that for many of the blocks, I know exactly what the acceptable indentation levels are, so I can just use that directly rather than the <tt>\\1</tt>&nbsp;matching.  On the other hand, I've made it more complex by trying to catch explicitly some versions of invalid indentation.<br/>
+<h3>Another Challenge - Nesting</h3>
+Another challenge I am facing is: "how do rules nest"?  That is, if I specify multiple sub-patterns for a rule, in what order are they selected?<br/>
+<br/>
+Again, a lot of this just doesn't matter.  We are not fully parsing the code, trying to determine its structure and meaning, and rejecting invalid programs; we are just trying to highlight things according to their category.  So, except for going deep into blocks, it is generally enough just to say "ah, this is a type" or "ah, this is a variable".<br/>
+<br/>
+A couple of things do seem to matter, though.  One is that I want end-of-line comments (starting with <tt>//</tt>) to be selected in preference to anything else.  Another is that I want to handle blank and literate comments as a priority.  And so, by trial and error, I determined that the rules seem to be processed in the order in which they are presented in the patterns block for a given rule.  And, as noted above, once a rule has been selected, no other rule will be selected until it has finished (except for those nested within it).<br/>
+<h3>Creating a grammar</h3>
+Taking all these points together, I looked at the sample <tt>.fl</tt>&nbsp;file and created a grammar which seemed to cover the subset of rules that I had relied on.<br/>
+<br/>
+This is now installed in <tt>flas.json</tt>&nbsp;and can be seen in the repository.<br/>
+<h2>Making it real</h2>
+My original plan was to generate a grammar file from my formal grammar, but having experimented in this way, I've realized two things:<br/>
+<ul>
+  <li>the impedance mismatch between a formal grammar and the regular expressions used by VSCode is vast and an automatic conversion between the two would not be easy;<br/>
+  <li>having sunk the investment that I have into figuring it out, it actually isn't that hard to define rules in this way, and I might either do it by hand or invest in a quick conversion tool that automates all of the hard work of JSON formatting and repetition and checks my work.<br/>
+</ul>
+<h2>Conclusion</h2>
+It's not really news, but &nbsp;<a href='http://regex.info/blog/2006-09-15/247'>doing anything with regular expressions is a pain</a>.<br/>
+<br/>
+That is particularly true when you are bending them out of shape to do something of the job of an actual parser.<br/>
+<br/>
+But provided you can bend your mind around it all, it is perfectly possible to come up with an acceptable set of regular expressions for an indentation-based language.<br/>

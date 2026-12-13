@@ -1,0 +1,75 @@
+I've had Roku gadgets for a long while now - since they first came out, I think - but their numbering system is so opaque that I currently own a "Roku 1" which is the third generation of Roku boxes that I have personally owned, and something like the eighth overall.<br />
+<br />
+As a developer, I naturally ask myself "what would it take to build one of these apps?"&nbsp; When I first looked, the answer seemed to be "send us a lot of money and buy a special development machine and we'll see".&nbsp; Sorry, but I'm not that interested.&nbsp; (Apologies if I misunderstood and this was never the policy).<br />
+<br />
+But having just moved house, cut the cord and now being completely dependent on streaming services, the incentive to understand it has gone up a notch.&nbsp; A roku device is - or can be - a pleasure to use, whereas controlling a television from a computer can be a lot of hassle - even <i>with </i>a remote.&nbsp; Moreover, as we are now in a smaller place, we only have one TV and I have a spare device to play with!<br />
+<h2>
+Getting Started</h2>
+So I looked into this again yesterday and it would seem you can put any modern Roku device into "developer" mode, although I almost fell about laughing at&nbsp;<a href="https://developer.roku.com/docs/developer-program/getting-started/developer-setup.md#step-1-set-up-your-roku-device-to-enable-developer-settings">the sequence</a>&nbsp;you need to use on the remote in order to make it happen.<br />
+<br />
+But it works, just like the instructions say.&nbsp; After noting the IP address, I was able to create my password, reboot and connect over WiFi.&nbsp; (If you ever do lose the address it's available under Settings and System Information on the About tab, along with other useful information such as your model number and OS Level).<br />
+<br />
+<div class="separator" style="clear: both; text-align: center;">
+<a href="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgjqMomqPDGnxrOvIcYcIQHtCst6LpVbd7zghBApqIbgHYEIfgpHP58PKIGT7FyCj1p3E49RW1JGtLZux_TxAZxm71EHEYqquWSoM_S8v-nbSJcFENWR3srNjMbuBHERARZZKSpU9xSBkk/s1600/DSC_1101.JPG" imageanchor="1" style="margin-left: 1em; margin-right: 1em;"><img border="0" data-original-height="337" data-original-width="576" height="187" src="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgjqMomqPDGnxrOvIcYcIQHtCst6LpVbd7zghBApqIbgHYEIfgpHP58PKIGT7FyCj1p3E49RW1JGtLZux_TxAZxm71EHEYqquWSoM_S8v-nbSJcFENWR3srNjMbuBHERARZZKSpU9xSBkk/s320/DSC_1101.JPG" width="320" /></a></div>
+<br />
+Now to try loading a sample app ... Hmm, <a href="https://github.com/rokudev/samples/tree/master/getting%20started">hello world</a> looks good.&nbsp; But there isn't even a README.<br />
+<br />
+Digging around on the website, <a href="https://developer.roku.com/docs/developer-program/getting-started/hello-world.md">this article</a> has the relevant set of instructions, so let's try that.&nbsp; In section 3 it has a <a href="https://github.com/rokudev/hello-world/raw/master/dist/apps/hello-world.zip">link to the ZIP file</a> we need, so we can download that, and see what happens.<br />
+<br />
+<div class="separator" style="clear: both; text-align: center;">
+<a href="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEizhyy1aoGm-G0GGiloPRiLrp26RU1GUoympYN3MUQyJ439Dkdsx9C4pGwwEUulQiyADz7M2SJQu1cvqISUql0TgUQr06zob-v1gUQCC74TcYkSBZWgy-aflBuScUW5JawM0NqxGTvzROk/s1600/DSC_1102.JPG" imageanchor="1" style="margin-left: 1em; margin-right: 1em;"><img border="0" data-original-height="345" data-original-width="576" height="191" src="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEizhyy1aoGm-G0GGiloPRiLrp26RU1GUoympYN3MUQyJ439Dkdsx9C4pGwwEUulQiyADz7M2SJQu1cvqISUql0TgUQr06zob-v1gUQCC74TcYkSBZWgy-aflBuScUW5JawM0NqxGTvzROk/s320/DSC_1102.JPG" width="320" /></a></div>
+<br />
+Wow! Look at that!&nbsp; Greeted by my own TV!<br />
+<h2>
+What Else Have I Learnt?</h2>
+<div>
+Obviously I've done a lot more googling than I have described here and learnt a lot of things.&nbsp; Hopefully these next few blog posts will impart a taste of that knowledge.&nbsp; But for now some teasers.</div>
+<div>
+<br /></div>
+<div>
+It would seem that Roku devices a programmed in a <a href="https://developer.roku.com/docs/references/brightscript/language/brightscript-language-reference.md">proprietary language called "BrightScript"</a>. Obviously, this language is designed around making it easy, safe and secure to develop applications for Roku devices.&nbsp; Sadly, it looks a lot like Visual Basic with COM: the language is <i>incredibly</i>&nbsp;like the BASIC I learnt 40 years ago; and the Interface and Component model looks very much like COM.</div>
+<div>
+<br /></div>
+<div>
+Applications are written purely in script and then assembled into a ZIP file for sideloading or distributing.&nbsp; There is no separate "compile" step (although there is presumably a JIT step on the device).</div>
+<div>
+<br /></div>
+<div>
+It would seem the process of uploading applications can be automated rather than depending on using a web browser.&nbsp; The documentation references using a makefile for this purpose but presumably curl or any build tool could do the job.</div>
+<div>
+<br /></div>
+<div>
+Leafing quickly through the documentation, there seem to be other tools to round out the experience, such a scene designer and a profiler, but I haven't dug any deeper than that.<br />
+<br />
+There are development plugins for Eclipse, Sublime and Atom, although what they do I have no idea.</div>
+<h2>
+What Next?</h2>
+<div>
+For me, the big questions are about the development cycle:</div>
+<div>
+<ul>
+<li>How easily can I incorporate this into my existing build tools?</li>
+<li>Can I do everything on a Mac?&nbsp; Or do I need to deal with some Windows box?</li>
+<li>How do I track down errors?</li>
+<li>Is there a unit testing library?</li>
+<li>What other tools are in the toolset and how do they work?</li>
+</ul>
+<h2>
+Contents</h2>
+</div>
+<div>
+This is the first in a series of blog posts.&nbsp; The others (in order) are:</div>
+<div>
+<ul>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2020/04/roku-tools.html">Roku Tools</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2020/04/unpacking-hello-world-for-roku.html">Unpacking "Hello, World"</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2020/04/hello-goodbye.html">Hello, Goodbye</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2020/04/playing-video-on-roku.html">Playing a Video on Roku</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2020/04/debugging-roku-application.html">Debugging a Roku Application</a></li>
+<li><a href="https://ignorancemaybestrength.blogspot.com/2020/04/a-working-video-application.html">A Working Roku Video Player</a></li>
+</ul>
+<div>
+I did not have an entirely smooth journey into the land of Roku development.&nbsp; While I won't burden you with all the details of everything I struggled with, I have tried to indicate the problems I ran into and how I solved them.</div>
+</div>
+<div>
+<br /></div>

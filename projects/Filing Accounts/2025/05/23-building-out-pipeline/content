@@ -1,0 +1,126 @@
+OK, we've understood what we're dealing with, so let's get started.<br/>
+<br/>
+I have worked with Google Docs and Sheets in the past (I am, in fact, writing this blog post as a Google Doc: it reaches you through a series of "automated" transformations) but always in Java.<br/>
+<br/>
+Currently, I'm doing a lot in Go, and there doesn't seem any reason not to do this that way. Reading Google Sheets from Go should be supported since both come from Google, right?<br/>
+<br/>
+As usual with Go, I am going to try and keep the <tt>cmd</tt> portion down to a minimum. So all that does is read the configuration and then pass that to the <tt>AccountsPipeline</tt> function which sets up a pipeline to read the accounts, generate a GnuCash file, create accounts from that, and then submit them.<br/>
+<h2>Configuration
+</h2>
+Since I don't want to hardcode lots of things into my code, but I also don't want 10,000 arguments, I am going to have a configuration file whose name is provided as the main argument to the program. It will define all the paths and addresses and private keys that I need.  I suspect I may end up with a couple more arguments, such as the range of dates to include in the accounts. But this is good enough for now.<br/>
+<br/>
+Since GnuCash files are in XML and I will need to be using XML to interact with that, I'm tempted to put my configuration file in XML. But I realize that even though it's functionally equivalent, I don't hate myself that much and I'll use JSON instead.<br/>
+<br/>
+For obvious reasons, I'm not going to share either my accounts files or my configuration file here. Most of the details will become obvious as we play the game, and I will probably share excerpts of things where it is less obvious and I am not sharing private data. All the other code is  <a href='https://github.com/gmmapowell/ignorance-may-be-strength/tree/master/accounts'>where you would expect it</a>.<br/>
+<br/>
+Let's start by defining our initial configuration options in Go:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;config<br/>
+<br/>
+<b>type</b>&nbsp;Configuration&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Spreadsheet&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Output&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_CONFIG:accounts/internal/gnucash/config/config.go
+</p>We can easily write code to read that using the JSON Serializer:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;config<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"encoding/json"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;ReadConfig(file&nbsp;string)&nbsp;(*Configuration,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("reading&nbsp;%s\n",&nbsp;file)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;os.ReadFile(file)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;Configuration{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;json.Unmarshal(bs,&nbsp;&amp;ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("read&nbsp;%v\n",&nbsp;ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_CONFIG:accounts/internal/gnucash/config/reader.go
+</p>And we can define a main program:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/gnucash/config"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;err&nbsp;:=&nbsp;config.ReadConfig(os.Args[1])<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("failed&nbsp;to&nbsp;read&nbsp;config:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_CONFIG:accounts/cmd/accounts/main.go
+</p><h2>Setting up a Pipeline
+</h2>
+As you know, I'm a big fan of TDA (tell-don't-ask) programming, and this is no different.  The general approach is to set up a pipeline of operations where each one takes what arguments it needs, along with a processor for "the next step".  I'm going to put all of this in a function that I can call from my <tt>cmd</tt> file after reading the configuration.  There are three basic steps:<br/>
+<ul>
+  <li>Read the spreadsheet;
+  <li>Convert into Gnucash format;
+  <li>Write to a <tt>.gnucash</tt> file.
+</ul>
+Not that hard.  The <tt>cmd</tt> file now looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/gnucash/config"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/gnucash/pipeline"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;conf,&nbsp;err&nbsp;:=&nbsp;config.ReadConfig(os.Args[1])<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;pipeline.AccountsPipeline(conf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("failed&nbsp;to&nbsp;read&nbsp;config:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_OUTLINE_PIPELINE:accounts/cmd/accounts/main.go
+</p>And the pipeline is fairly simple too:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;pipeline<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/gnucash/accounts"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/gnucash/config"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/gnucash/sheets"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/gnucash/writer"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;AccountsPipeline(conf&nbsp;*config.Configuration)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;writer&nbsp;:=&nbsp;writer.MakeWriter(conf.Output)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;accts&nbsp;:=&nbsp;accounts.MakeAccounts(writer)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sheets.ReadSpreadsheet(conf.Spreadsheet,&nbsp;accts)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_OUTLINE_PIPELINE:accounts/internal/gnucash/pipeline/accounts.go
+</p>And for now, I am just going to stub out the rest of the things in packages under <tt>internal/gnucash</tt>.<br/>

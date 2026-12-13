@@ -1,0 +1,29 @@
+<br/>
+In some ideal world, the resultant diagram from parsing would be fully connected.<br/>
+<br/>
+This isn't true for a number of reasons.  The most obvious one is just user "error". As the user is entering information, they simply may not be aware of one or more connections, or unsure how to describe them.  It is better to handle this case than to complain and force the user to take corrective action.<br/>
+<br/>
+Another is that we want to explicitly support the idea of "modules" or "subsystems" which deliberately target a set of nodes.<br/>
+<br/>
+And it seems to me that if you have two diagrams that aren't connected, then you should have two separate diagrams drawn, not put all the information onto one diagram.<br/>
+<br/>
+So the next phase is to try and follow the edges between the nodes and partition the diagram into a number of smaller, independent diagrams.  In the case of subsystems (which are not yet supported), the expectation would be to create a "duplicate" diagram where we copy across the requested nodes and edges, allowing a number of edges to be "dangling" with no nodes to attach them to.<br/>
+<br/>
+(Note that dangling edges should not normally be allowed, but as yet we have not done any verification on our model: this also covers the fact that we shouldn't allow multiple nodes to have the same name.)<br/>
+<br/>
+We are going to create a number (which may be 1) of diagrams based on the information in the original parsed diagram in the <tt>partitionInto</tt> method in <tt>DiagramModel</tt>.  Each one will be given a name so that we can identify them, and this name will be the name of the (alphabetically) first node in the diagram.  I am hoping this will be (relatively) tolerant to change when we go through the relayout-redraw cycle so that the visual display is relatively static.<br/>
+<br/>
+The process by which we are going to do this is really very simple.  We add a node to a diagram, keeping track of the nodes we've added as we go.  We then find all the edges that connect to that node, and ask them for all the nodes they want to connect to.  We then add all those nodes in turn, repeating the process until no more nodes turn up.  We then move on to the next diagram, starting with the first unused node, until there are no more unused nodes.  At that point, we are done.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;partitionInto(c) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// Collect together all the node names in order, and create a map back to the actual nodes<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var unseen = [];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var map = {};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var i=0;i&lt;this.nodes.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var n = this.nodes[i];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;unseen.push(n.name);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;map[n.name] = n;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>

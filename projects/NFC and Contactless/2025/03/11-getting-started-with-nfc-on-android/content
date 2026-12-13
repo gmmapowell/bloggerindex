@@ -1,0 +1,181 @@
+OK, enough of trying to understand how the reader works and the APDU methods.  Instead, I want to look at the Android end of things and see what, if anything, we can get running on the phone to try and talk to either cards or the reader.<br/>
+<br/>
+Here is another  <a href='https://medium.com/@androidcrypto/how-to-use-nfc-reader-mode-in-android-to-connect-to-nfc-tags-java-d70641a5def4'>medium blog post</a>: this one is about using NFC Reader Mode on Android, which is something that, as the article suggests, does not seem to be well documented in Android.<br/>
+<br/>
+The source code for this app can be downloaded from  <a href='https://github.com/AndroidCrypto/AndroidBasicNfcReader/'>github</a>.<br/>
+<h2>Building on Android
+</h2>
+It says it has a pre-compiled version in <tt>sampleapp</tt>, but as far as I can see that is not true.  But it does have a <tt>gradlew</tt> to build it, so let's try that:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ ./gradlew build<br/>
+...<br/>
+&nbsp;&nbsp;&nbsp;&gt; Android Gradle plugin requires Java 17 to run. You are currently using Java 11.<br/>
+...<br/>
+</span>
+</blockquote>
+OK, fair enough.  Let's install OpenJDK 17:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ apt install openjdk-17-jdk<br/>
+...<br/>
+The following additional packages will be installed:<br/>
+&nbsp;&nbsp;libatk-wrapper-java libatk-wrapper-java-jni openjdk-17-jdk-headless openjdk-17-jre openjdk-17-jre-headless<br/>
+Suggested packages:<br/>
+&nbsp;&nbsp;openjdk-17-demo openjdk-17-source visualvm fonts-ipafont-mincho<br/>
+The following NEW packages will be installed<br/>
+&nbsp;&nbsp;libatk-wrapper-java libatk-wrapper-java-jni openjdk-17-jdk openjdk-17-jdk-headless openjdk-17-jre openjdk-17-jre-headless<br/>
+0 to upgrade, 6 to newly install, 0 to remove and 30 not to upgrade.<br/>
+</span>
+</blockquote>
+OK, try again:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ ./gradlew build<br/>
+...<br/>
+&gt; SDK location not found. Define a valid SDK location with an ANDROID_HOME environment variable or by setting the sdk.dir path in your project's local properties file at '/home/gareth/acs1552u/AndroidBasicNfcReader/local.properties'.<br/>
+...<br/>
+</span>
+</blockquote>
+Yeah, OK, I don't remember doing anything with Android on this computer, so I need to go through all of that.  Bear with me if you are already familiar with all this:<br/>
+<h3>Installing Android Studio
+</h3>
+So, basically I'm going to follow  <a href='https://developer.android.com/studio/install#linux'>these instructions</a>.<br/>
+<br/>
+Bizarrely, the first instruction is to unpack a <tt>.tar.gz</tt> file.  I had to scroll back up to the top of the page to find the link and download it.<br/>
+<br/>
+Then it says I need to  <a href='https://developer.android.com/studio/install#64bit-libs'>install some 32-bit libraries</a> as I am on a 64-bit system.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ sudo apt-get install libc6:i386 libncurses5:i386 libstdc++6:i386 lib32z1 libbz2-1.0:i386<br/>
+...<br/>
+The following additional packages will be installed:<br/>
+&nbsp;&nbsp;gcc-12-base:i386 libc6-i386 libcom-err2:i386 libcrypt1:i386 libgcc-s1:i386 libgpm2:i386 libgssapi-krb5-2:i386 libidn2-0:i386 libk5crypto3:i386 libkeyutils1:i386 libkrb5-3:i386 libkrb5support0:i386<br/>
+&nbsp;&nbsp;libnsl2:i386 libnss-nis:i386 libnss-nisplus:i386 libssl3:i386 libtinfo5:i386 libtirpc3:i386 libunistring2:i386<br/>
+Suggested packages:<br/>
+&nbsp;&nbsp;glibc-doc:i386 locales:i386 gpm:i386 krb5-doc:i386 krb5-user:i386<br/>
+The following NEW packages will be installed<br/>
+&nbsp;&nbsp;gcc-12-base:i386 lib32z1 libbz2-1.0:i386 libc6:i386 libc6-i386 libcom-err2:i386 libcrypt1:i386 libgcc-s1:i386 libgpm2:i386 libgssapi-krb5-2:i386 libidn2-0:i386 libk5crypto3:i386 libkeyutils1:i386<br/>
+&nbsp;&nbsp;libkrb5-3:i386 libkrb5support0:i386 libncurses5:i386 libnsl2:i386 libnss-nis:i386 libnss-nisplus:i386 libssl3:i386 libstdc++6:i386 libtinfo5:i386 libtirpc3:i386 libunistring2:i386<br/>
+0 to upgrade, 24 to newly install, 0 to remove and 30 not to upgrade.<br/>
+Need to get 10.6 MB of archives.<br/>
+After this operation, 40.9 MB of additional disk space will be used.<br/>
+...<br/>
+</span>
+</blockquote>
+And then I can finally unpack the tarball:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ cd /usr/local<br/>
+$ sudo tar xfz ~/Downloads/android-studio-2024.2.2.13-linux.tar.gz<br/>
+</span>
+</blockquote>
+And run <tt>studio</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ cd android-studio/bin<br/>
+$ ./studio<br/>
+...<br/>
+</span>
+</blockquote>
+A lot of output belches forth from this command, but ultimately a window opens and welcomes me "back" to Android.  OK, apparently it can find the Android SDK (<tt>~/Android/Sdk</tt> apparently), even if the <tt>gradle</tt> build couldn't.  It said it would give me the option to install a newer SDK, but that didn't happen, and I rattled along to the end very quickly.  This may come back and bite me.<br/>
+<h3>Back to Gradle
+</h3>
+Well, if I have done nothing else there, I have "discovered" my Android SDK, so let's go back to <tt>gradle</tt> and tell it where that is and see if it can make it any further.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<tt> ANDROID_HOME=</tt>$HOME/Android/Sdk JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64/ ./gradlew build<br/>
+...<br/>
+&gt; Task :app:lintReportDebug<br/>
+Wrote HTML report to file:///home/gareth/acs1552u/AndroidBasicNfcReader/app/build/reports/lint-results-debug.html<br/>
+<br/>
+<br/>
+BUILD SUCCESSFUL in 2m 7s<br/>
+90 actionable tasks: 90 executed<br/>
+</span>
+</blockquote>
+OK, that looks promising.  Do I have an apk or equivalent?<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ find . -name '*.apk'<br/>
+./app/build/outputs/apk/debug/app-debug.apk<br/>
+./app/build/outputs/apk/release/app-release-unsigned.apk<br/>
+$ file ./app/build/outputs/apk/debug/app-debug.apk<br/>
+./app/build/outputs/apk/debug/app-debug.apk: Zip archive data, at least v0.0 to extract, compression method=deflate<br/>
+$ ls -l ./app/build/outputs/apk/debug/app-debug.apk<br/>
+-rw-rw-r-- 1 gareth gareth 5953392 Jan 14 16:42 ./app/build/outputs/apk/debug/app-debug.apk<br/>
+</span>
+</blockquote>
+OK, very good.<br/>
+<h3>Installing on my Phone
+</h3>
+Let's try installing that onto my phone (I really don't think that anything NFC related can be reliably tested in the emulator).<br/>
+<br/>
+So, let's plug the phone in and check that everything works:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ adb devices<br/>
+List of devices attached<br/>
+</span>
+</blockquote>
+OK, no it doesn't.  I'm going to say "this happens to me all the time", but one of the things is that I do this relatively rarely, so it doesn't happen "all the time" and then, the next time it does happen, I've forgotten both why it happens and how to fix it.  Let me wander off and Google a few things.<br/>
+<br/>
+Oh, yes, right.  You can't have your "everyday" phone in "developer mode" all the time because there are a handful of apps (for me, all banking apps) that refuse to start with "USB debugging" turned on.  So I turn it off, but that is what you need in order to be able to use <tt>adb</tt>.  So I have just turned on "USB Debugging" and "Stay awake" for now.  Hopefully I will remember this after I have turned them off and want to come back to this tomorrow :-)<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ adb install app/build/outputs/apk/debug/app-debug.apk <br/>
+Performing Streamed Install<br/>
+Success<br/>
+</span>
+</blockquote>
+<h3>Testing out what I can see
+</h3>
+OK, now can I find that on the phone?  Yes, it's where I would expect it to be and called <tt>AndroidBasicNfcReader</tt>.  When I start it up, it says "Please tap a tag to the reader".  Let's start with my door key:<br/>
+<br/>
+<img border='0' src='https://gmmapowell.com/blog-images/AndroidNFC-1.png' /><br/>
+<br/>
+The first thing that I notice and find surprising is that it says it has an entry <tt>NdefFormatable</tt> but then goes on to say "NOT supporting the NDEF class".<br/>
+<br/>
+What happens when I tap it onto my USB reader?  Uh, nothing.  Huh?  I suppose this has something to do with the fact that it is a reader and not a card.  What if I run up <tt>show-atr</tt> and then tap it?<br/>
+<br/>
+Hmmm ... still nothing.  If I close the app, it beeps in the normal way.  OK, what if I try the <tt>apdu</tt> card emulation that I tried at the end of last episode that failed?<br/>
+<br/>
+It just says "please insert smart card" as if I wasn't in contact with the reader.<br/>
+<br/>
+What I can't do, of course, is to tap the phone to itself, but I can use another Android phone with NFC enabled to do that.<br/>
+<br/>
+<img border='0' src='https://gmmapowell.com/blog-images/AndroidNFC-2.png' /><br/>
+<br/>
+So that works at least and gives a reasonable set of answers, but it's interesting that it still isn't supporting the NDEF class.<br/>
+<br/>
+Looking into the code, it seems the most important thing it does is call <tt>enableReaderMode</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;protected void onResume() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;super.onResume();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (myNfcAdapter != null) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (!myNfcAdapter.isEnabled())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;showWirelessSettings();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Bundle options = new Bundle();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// Work around for some broken Nfc firmware implementations that poll the card too fast<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;options.putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 250);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// Enable ReaderMode for all types of card and disable platform sounds<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// The option NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK is NOT set<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// to get the data of the tag after reading<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;myNfcAdapter.enableReaderMode(this,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NfcAdapter.FLAG_READER_NFC_A |<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NfcAdapter.FLAG_READER_NFC_B |<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NfcAdapter.FLAG_READER_NFC_F |<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NfcAdapter.FLAG_READER_NFC_V |<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NfcAdapter.FLAG_READER_NFC_BARCODE |<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;options);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+This is described in the  <a href='https://developer.android.com/reference/android/nfc/NfcAdapter#enableReaderMode(android.app.Activity,%20android.nfc.NfcAdapter.ReaderCallback,%20int,%20android.os.Bundle)'>manual page</a> for <tt>NfcAdapter</tt> and makes it clear that doing this will turn off peer-peer ("Android Beam") mode.  So maybe that's something I should be looking for.<br/>
+<h2>Conclusion
+</h2>
+It is possible to read "tags" at least from the phone by putting the phone in "reader" mode.  But this still doesn't seem to get us where we want to be, which is having a complex conversation between computer and phone over NFC.  I suspect there is still something I'm missing.  Let's keep looking.<br/>

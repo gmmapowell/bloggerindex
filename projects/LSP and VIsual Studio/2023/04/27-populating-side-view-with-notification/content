@@ -1,0 +1,101 @@
+Following on from my previous post, it has come to my attention that it is also possible to populate the view by using a notification from the back end to the front end.<br/>
+<br/>
+The purpose of notifications is to provide updates without being asked.  In our case, it makes sense when we have updated the repository (after parsing one or more files) to send such a notification.  Otherwise, the front end needs to "guess" when the information may have changed and request it again.<br/>
+<br/>
+So the task here is to try and turn the process around, and instead of sending a request for the information we requested, for the back end to automatically send it when it is ready.<br/>
+<br/>
+Reading through the specification, it seems that this is possible, but that it requires us to "extend" the protocol.  But I'm not entirely sure how to do that.  It turns out that while it's possible, it doesn't seem to me that it's "genuinely" supported at all.<br/>
+<br/>
+On the server side, we need to define a new interface which extends <tt>LanguageClient</tt> and specify the new notification methods that we want, tagged with the <tt>@JsonNotification</tt> attribute, which specifies the command string that will be used in sending the message.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+package ignorance;<br/>
+<br/>
+import org.eclipse.lsp4j.jsonrpc.services.JsonNotification;<br/>
+import org.eclipse.lsp4j.services.LanguageClient;<br/>
+<br/>
+public interface ExtendedLanguageClient extends LanguageClient {<br/>
+&nbsp;&nbsp;@JsonNotification("ignorance/tokens")<br/>
+&nbsp;&nbsp;void sendTokens(Object object);<br/>
+<br/>
+}<br/>
+</span>
+</blockquote>
+It should then just be a case of telling the <tt>LSPLauncher</tt> that this is the protocol we want to use, but none of the factory methods takes an interface - they all assume that you want to use <tt>LanguageClient</tt>.  But fortunately, there is nothing magic about any of these methods, so we can extract it locally and make the change we need.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;Launcher&lt;ExtendedLanguageClient&gt; launcher = createServerLauncher(server, in, out);<br/>
+</span>
+</blockquote>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;private static Launcher&lt;ExtendedLanguageClient&gt; createServerLauncher(IgnorantLanguageServer server, InputStream in, OutputStream out) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return new LSPLauncher.Builder&lt;ExtendedLanguageClient&gt;()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.setLocalService(server)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.setRemoteInterface(ExtendedLanguageClient.class)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.setInput(in)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.setOutput(out)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.create();<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+Likewise, on the client side, it should be just as simple as calling the <tt>onNotification</tt> method of the <tt>client</tt>, but this can only be done once the <tt>client</tt> is ready, and thus after communication has already started up - meaning that some messages might be sent (and lost) before the handler is installed. I tried a number of ways of working around this (there appears to be a notion of <tt>Feature</tt>s which can install handlers) but nothing fixed the fundamental problem, so I ended up having to add my own synchronization around this.  But for now, here's the code that sets up the handler in the <tt>onReady</tt> method.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;client.onReady().then(() =&gt; {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;client.onNotification("ignorance/tokens", () =&gt; {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("received token notification");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+</span>
+</blockquote>
+So to handle the synchronization, we add another command with the message <tt>ignorance/readyForTokens</tt>.  In the <tt>onReady</tt> method we call this AFTER configuring the notification handler.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;client.onNotification("ignorance/tokens", () =&gt; {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("received token notification");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;client.sendRequest(ExecuteCommandRequest.type, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;command: 'ignorance/readyForTokens',<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;arguments: [ ]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;const tokensProvider = new TokensProvider();<br/>
+</span>
+</blockquote>
+On the server side, we can then start sending messages when appropriate.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public CompletableFuture&lt;Object&gt; executeCommand(ExecuteCommandParams params) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;switch (params.getCommand()) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case "java.lsp.requestTokens": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;System.err.println("requestTokens command called for " + params.getArguments().get(0));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return repo.allTokensFor(URI.create(((JsonPrimitive) params.getArguments().get(0)).getAsString()));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case "ignorance/readyForTokens": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;System.err.println("readyForTokens");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;amReady = true;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return CompletableFuture.completedFuture(null);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;default: {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;System.err.println("cannot handle command " + params.getCommand());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return CompletableFuture.completedFuture(null);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+</span>
+</blockquote>
+Which just leaves the process of actually sending a message, which we want to do once we have finished parsing.  There is a certain amount of off-camera wiring to make this happen reliably.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;private void parseAllFiles() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;File file = new File(workspaceRoot.getPath());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;parseDir(file);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;client.sendTokens("hello, world");<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+All the complex wiring is once again left as an exercise for the reader (see <tt>VSCODE_NOTIFICATIONS_COMPLEX_WIRING</tt>).<br/>
+<h2>Conclusion
+</h2>
+It is certainly possible to configure both client and server to handle custom notifications, but there are enough tricky issues involved that I don't think that it can honestly be described as "supported".  But if you're an event-driven freak like me, you just have to bite it off.<br/>

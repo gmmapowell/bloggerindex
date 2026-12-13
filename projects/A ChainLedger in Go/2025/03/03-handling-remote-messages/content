@@ -1,0 +1,245 @@
+<br/>
+We have received messages from other nodes and successfully unpacked them.  Now we need to actually do something with them.<br/>
+<br/>
+We want to do two things:<br/>
+<ul>
+  <li>Validate them and check their signatures;
+  <li>Store them locally in a journal as we would our own messages.
+</ul>
+Once again, this involves more fitting things together than actual code; I'm going to focus on the interesting parts but it's all in the repository if you want to trace through how everything is assembled.  For example, the messages we have been sending up until now have not included the publishing node name, so I have had to add that everywhere.  Likewise, I had to jump through the hoops to make sure that the <tt>TransactionHandler</tt> had access to the node configuration.<br/>
+<br/>
+One thing I do need to point out is that it would seem I misunderstood how <tt>bytes.Buffer</tt> accounts for the number of bytes remaining to be read.  Because I speak English, I assumed that the function I wanted was the one called <tt>Available()</tt> and that's what I used.  It seemed to work and I didn't see any errors.  However, having changed the message to include the publisher name, it suddenly started failing.  Anyway, long story short, the correct method to call is <tt>Len()</tt> which, in spite of the name, does not return the length of the buffer, but the number of bytes remaining to be read.  The <tt>Available()</tt> method, contrariwise, returns the remaining available capacity until the byte slice would need to be reallocated.  I guess that makes sense when you are <i>writing to</i> the buffer, but not so much (to me) when <i>reading from</i> the buffer.<br/>
+<br/>
+This then, is the code we genuinely want to add:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;storage<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rsa"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/records"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;RemoteStorer&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Handle(stx&nbsp;*records.StoredTransaction)&nbsp;error<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;CheckAndStore&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;key&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*rsa.PublicKey<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;journal&nbsp;Journaller<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(cas&nbsp;*CheckAndStore)&nbsp;Handle(stx&nbsp;*records.StoredTransaction)&nbsp;error&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("asked&nbsp;to&nbsp;check&nbsp;and&nbsp;store&nbsp;remote&nbsp;tx\n")<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewRemoteStorer(key&nbsp;*rsa.PublicKey,&nbsp;journal&nbsp;Journaller)&nbsp;RemoteStorer&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;CheckAndStore{key:&nbsp;key,&nbsp;journal:&nbsp;journal}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_REMOTE_STORER:internal/storage/remotehandler.go
+</p>This is, of course, just a stub.  This is mainly just a wrapper around the place where we want to put the code but making sure it's somewhere where we have a pointer to a journal and the public key of the publishing node. We'll come back and fill it in later.<br/>
+<br/>
+And we want to call it from the transaction HTTP handler:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+//&nbsp;ServeHTTP&nbsp;implements&nbsp;http.Handler.<br/>
+<b>func</b>&nbsp;(t&nbsp;*TransactionHandler)&nbsp;ServeHTTP(resp&nbsp;http.ResponseWriter,&nbsp;req&nbsp;*http.Request)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf,&nbsp;err&nbsp;:=&nbsp;io.ReadAll(req.Body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;read&nbsp;the&nbsp;buffer&nbsp;from&nbsp;the&nbsp;request")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;received&nbsp;an&nbsp;internode&nbsp;request&nbsp;length:&nbsp;%d\n",&nbsp;len(buf))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx,&nbsp;err&nbsp;:=&nbsp;records.UnmarshalBinaryStoredTransaction(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;unpack&nbsp;the&nbsp;internode&nbsp;message:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("unmarshalled&nbsp;message&nbsp;to:&nbsp;%v\n",&nbsp;stx)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;publishedBy&nbsp;:=&nbsp;stx.Publisher.Signer.String()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;storer&nbsp;:=&nbsp;t.nodeConfig.RemoteStorer(publishedBy)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;storer&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;find&nbsp;a&nbsp;handler&nbsp;<b>for</b>&nbsp;remote&nbsp;node&nbsp;%s\n",&nbsp;publishedBy)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;storer.Handle(stx)<br/>
+</span>}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_REMOTE_STORER:internal/internode/transactionhandler.go
+</p>Everything else in this commit is just a question of making sure that we have the name of the publisher and everything is in the right place for that call to <tt>RemoteStorer</tt> to work.<br/>
+<h2>Checking the Signature
+</h2>
+So now we have a public key and a <tt>StoredTransaction</tt> in the same place.  There is a very real threat that the transaction we are being given in fraudulent: we have no direct way to verify where it has come from.  Yes, I could require the use of "client certificates" but I want a signature <i>anyway</i> to make sure that the chain is permanently verifiable, so I might as well use it now, which also means I have to write that same verifier code.<br/>
+<br/>
+So let's update the handler we stubbed out above.  We are simply going to delegate checking the signature to the stored transaction and, if it doesn't match, we will return the error to the handler.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(cas&nbsp;*CheckAndStore)&nbsp;Handle(stx&nbsp;*records.StoredTransaction)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("asked&nbsp;to&nbsp;check&nbsp;and&nbsp;store&nbsp;remote&nbsp;tx\n")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;stx.VerifySignature(cas.hasher,&nbsp;cas.signer,&nbsp;cas.key)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_VERIFY_SIGNATURE:internal/storage/remotehandler.go
+</p>This error is "handled" by the HTTP Server panicking:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(t&nbsp;*TransactionHandler)&nbsp;ServeHTTP(resp&nbsp;http.ResponseWriter,&nbsp;req&nbsp;*http.Request)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf,&nbsp;err&nbsp;:=&nbsp;io.ReadAll(req.Body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;read&nbsp;the&nbsp;buffer&nbsp;from&nbsp;the&nbsp;request")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;received&nbsp;an&nbsp;internode&nbsp;request&nbsp;length:&nbsp;%d\n",&nbsp;len(buf))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx,&nbsp;err&nbsp;:=&nbsp;records.UnmarshalBinaryStoredTransaction(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;unpack&nbsp;the&nbsp;internode&nbsp;message:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("unmarshalled&nbsp;message&nbsp;to:&nbsp;%v\n",&nbsp;stx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;publishedBy&nbsp;:=&nbsp;stx.Publisher.Signer.String()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;storer&nbsp;:=&nbsp;t.nodeConfig.RemoteStorer(publishedBy)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;storer&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;find&nbsp;a&nbsp;handler&nbsp;<b>for</b>&nbsp;remote&nbsp;node&nbsp;%s\n",&nbsp;publishedBy)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;storer.Handle(stx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(fmt.Sprintf("failed</b>&nbsp;to&nbsp;store&nbsp;remote&nbsp;transaction:&nbsp;%v",&nbsp;err))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_VERIFY_SIGNATURE:internal/internode/transactionhandler.go
+</p>To be clear, this is definitely <b>NOT</b> the right thing to do in this situation.  As it happens, panicking in a goroutine just kills <i>that goroutine</i>, so this is not as much the end of the world as you might imagine.  On the other hand, it's not a good thing to do.<br/>
+<br/>
+The problem is, what <b>is</b> a good thing to do?  Obviously, we can't store a transaction with an invalid signature - it's either incorrect or fraudulent.  Assuming that <b>our</b> code is all working correctly, it also shouldn't be incorrect, so fraud is the most likely case.  In that case, we don't want to respond to the node which sent the message. All in all, the only thing to do is to forget about it, possibly logging the error.  Later, we will discuss the ramifications of nodes not agreeing on what should or should not be included in the blockchain, although resolving these problems will probably be left as an exercise for the reader.<br/>
+<br/>
+The <tt>StoredTransaction</tt> needs to check the signature is valid.  It's not really enough, though, to just check the signature against the hash, it's important to check that the hash is a valid hash of the transaction information.  So we first re-hash all the information in the transaction, then check that this hash matches the transaction ID (which was obtained from hashing the transaction) and then assert that the signature matches the hash based on the public key of the sending node.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(s&nbsp;*StoredTransaction)&nbsp;VerifySignature(hasher&nbsp;helpers.HasherFactory,&nbsp;signer&nbsp;helpers.Signer,&nbsp;pub&nbsp;*rsa.PublicKey)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;txid&nbsp;:=&nbsp;s.hashMe(hasher)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!txid.Is(s.TxID)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("remote&nbsp;txid&nbsp;%s&nbsp;was&nbsp;not&nbsp;the&nbsp;result&nbsp;of&nbsp;computing&nbsp;it&nbsp;locally:&nbsp;%s",&nbsp;s.TxID.String(),&nbsp;txid.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;signer.Verify(pub,&nbsp;txid,&nbsp;s.Publisher.Signature)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_VERIFY_SIGNATURE:internal/records/storedtransaction.go
+</p>If you're wondering where that <tt>hashMe</tt> function came from, it's the same <i>code</i> that we used to hash the transaction and produce the transaction id on the generating node.  But, in order to reuse it, I've extracted it from <tt>CreateStoredTransaction</tt>.  This is the new <tt>hashMe</tt> function (note that it is a function local to this package:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(stx&nbsp;*StoredTransaction)&nbsp;hashMe(hasherFactory&nbsp;helpers.HasherFactory)&nbsp;types.Hash&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;hasherFactory.NewHasher()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;binary.Write(hasher,&nbsp;binary.LittleEndian,&nbsp;stx.WhenReceived)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte(stx.ContentLink.String()))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte("\n"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(stx.ContentHash)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;v&nbsp;:=&nbsp;range&nbsp;stx.Signatories&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte(v.Signer.String()))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte("\n"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(v.Signature)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;hasher.Sum(nil)<br/>
+}<br/>
+</span>
+</blockquote>
+Once we've extracted that, this is what is left in <tt>CreateStoredTransaction</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;CreateStoredTransaction(clock&nbsp;helpers.Clock,&nbsp;hasherFactory&nbsp;helpers.HasherFactory,&nbsp;signer&nbsp;helpers.Signer,&nbsp;nodeKey&nbsp;*rsa.PrivateKey,&nbsp;tx&nbsp;*api.Transaction)&nbsp;(*StoredTransaction,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;copyLink&nbsp;:=&nbsp;*tx.ContentLink<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;StoredTransaction{WhenReceived:&nbsp;clock.Time(),&nbsp;ContentLink:&nbsp;&amp;copyLink,&nbsp;ContentHash:&nbsp;bytes.Clone(tx.ContentHash),&nbsp;Signatories:&nbsp;make([]*types.Signatory,&nbsp;len(tx.Signatories))}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;v&nbsp;:=&nbsp;range&nbsp;tx.Signatories&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copySigner&nbsp;:=&nbsp;*v.Signer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;copySig&nbsp;:=&nbsp;types.Signature(bytes.Clone(v.Signature))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;signatory&nbsp;:=&nbsp;types.Signatory{Signer:&nbsp;&amp;copySigner,&nbsp;Signature:&nbsp;copySig}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret.Signatories[i]&nbsp;=&nbsp;&amp;signatory<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.TxID&nbsp;=&nbsp;ret.hashMe(hasherFactory)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sig,&nbsp;err&nbsp;:=&nbsp;signer.Sign(nodeKey,&nbsp;ret.TxID)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Publisher&nbsp;=&nbsp;&amp;types.Signatory{Signer:&nbsp;signer.SignerName(),&nbsp;Signature:&nbsp;sig}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+Obviously, we need to provide a <tt>Verify</tt> method on the <tt>Signer</tt> interface, which takes the <b>public</b> key of the remote node (we don't have their private key), the hash to verify and the signature the remote node provided.  This is then implemented by the <tt>RSASigner</tt> class.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Signer&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Sign(pk&nbsp;*rsa.PrivateKey,&nbsp;hash&nbsp;types.Hash)&nbsp;(types.Signature,&nbsp;error)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;SignerName()&nbsp;*url.URL<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;Verify(pub&nbsp;*rsa.PublicKey,&nbsp;hash&nbsp;types.Hash,&nbsp;sig&nbsp;types.Signature)&nbsp;error<br/>
+</span>}<br/>
+<br/>
+<b>type</b>&nbsp;RSASigner&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Name&nbsp;*url.URL<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(s&nbsp;RSASigner)&nbsp;SignerName()&nbsp;*url.URL&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;s.Name<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(s&nbsp;*RSASigner)&nbsp;Sign(pk&nbsp;*rsa.PrivateKey,&nbsp;hash&nbsp;types.Hash)&nbsp;(types.Signature,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sig,&nbsp;err&nbsp;:=&nbsp;rsa.SignPSS(rand.Reader,&nbsp;pk,&nbsp;crypto.SHA512,&nbsp;[]byte(hash),&nbsp;nil)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;sig,&nbsp;nil<br/>
+}<br/>
+<br/>
+<span style='background-color: aquamarine'>
+<b>func</b>&nbsp;(s&nbsp;*RSASigner)&nbsp;Verify(pub&nbsp;*rsa.PublicKey,&nbsp;hash&nbsp;types.Hash,&nbsp;sig&nbsp;types.Signature)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;rsa.VerifyPSS(pub,&nbsp;crypto.SHA512,&nbsp;hash,&nbsp;sig,&nbsp;nil)<br/>
+}<br/>
+</span><br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_VERIFY_SIGNATURE:internal/helpers/signer.go
+</p>You may have noticed that I have updated <tt>RSASigner</tt> but not <tt>MockSigner</tt>.  Yes, once again I'm letting the tests lag behind the actual production code because I'm lazy.  Add it (along with the appropriate tests of the verification code) and send me a pull request.<br/>
+<br/>
+You may also notice that a number of other things changed slightly: once again, I found myself in need of objects I didn't have and had to refactor parts of the of code to make them available.  I'm starting to feel some tension around the messiness of much of this and a desire to go through a much more widespread refactoring to tidy "those kinds of things" up.<br/>
+<h2>Storing the Transaction
+</h2>
+Finally, we need to actually remember that this has come in and add it to our list of transactions pending being appropriated into "the next block".<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(cas&nbsp;*CheckAndStore)&nbsp;Handle(stx&nbsp;*records.StoredTransaction)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("asked&nbsp;to&nbsp;check&nbsp;and&nbsp;store&nbsp;remote&nbsp;tx\n")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;stx.VerifySignature(cas.hasher,&nbsp;cas.signer,&nbsp;cas.key)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;cas.journal.RecordTx(stx);<br/>
+</span>}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_STORE_REMOTE_TX:internal/storage/remotehandler.go
+</p>Yeah, I was surprised it was that easy, too.<br/>
+<h2>Conclusions
+</h2>
+We have taken the message that arrived and was unpacked in the last episode and checked that the hash and signature are correct and then stored them locally in a storage area specific to that remote node (i.e. the transactions generated by each node are kept in separate journals).<br/>
+<br/>
+Now we can move on to handling the blocks as they arrive from remote nodes.<br/>

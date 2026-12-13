@@ -1,0 +1,1281 @@
+<br/>
+So far, I've managed to build a trivial client/server application and a full-on test harness.  I seem to remember setting out to build a blockchain.  So this episode is going to focus on assembling the code needed to build a blockchain - driven by tests.  It will take a few more episodes to build out all the code we need to have that running in a live node.<br/>
+<br/>
+The basic idea of a blockchain is what the name implies: there is a sequence of blocks, and they are chained together.  The purpose of the blockchain is to provide assurance than nothing has been altered - the very idea of a <i>ledger</i>.  Each block gives us assurance about the messages contained in it.  It is therefore important that we can validate each block.  We do this by looking at the block's <i>hash</i> and <i>signature</i>.  The hash is a very short summary of what happened in the last time slice combined with the previous block's hash.  Inductively, this includes every message in every block back to the beginning of time.  This makes it impossible to change any message or block anywhere in the chain without rewriting <b>all</b> of the subsequent blocks and changing <b>all</b> of the hashes and then resigning <b>everything</b> with the node's original signing key.  The security comes from the fact that you can't do that on a public blockchain without somebody noticing (or at least being able to notice). (We will come back to the nodes cross-checking each other's work later; the blocks we build here do not guarantee that, just make it possible for other nodes to do that.)<br/>
+<br/>
+So what we are going to do here is to build a "block" at regular intervals which includes: the hash of the previous block; the name of the node building the block; the time at which the block "closed"; a list of hashes, one for each message published in the timeframe of this block; the hash of all this information, which constitutes this block's ID; a signature of this hash.<br/>
+<br/>
+So what about block 0?  It would be possible to just "start" and say the only thing that is special about block 0 is that it doesn't have a previous block hash.  I don't like that for a number of reasons, but the most obvious is that just seems imprecise.  I don't think it actually opens any security holes that aren't already there, but it may do.<br/>
+<br/>
+So my block 0 is going to all the information we do have: the node name; the start time; and a hash and a signature.  This hash is what will be used in block 1.<br/>
+<h2>Running the Block Builder
+</h2>
+I've said that the block builder needs to build each new block at regular intervals.  On a single machine in Go, the easiest thing to do is to start a goroutine to make that happen.<br/>
+<br/>
+In the last episode, we moved almost all of the Node code into <tt>node.go</tt>.  I now want to add code in here to create and start a block builder, but as I look at it, I realize that it is a bit cluttered, so I'm going to refactor what's there first, and extract all the code that sets up the HTTP API handler into its own method.  I'm not doing this because I'm planning to share or reuse it; just for clarity.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(node&nbsp;*ListenerNode)&nbsp;Start()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("starting&nbsp;chainledger&nbsp;node")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;:=&nbsp;helpers.ClockLive{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config,&nbsp;err&nbsp;:=&nbsp;config.ReadNodeConfig()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;reading&nbsp;config:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pending&nbsp;:=&nbsp;storage.NewMemoryPendingStorage()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver&nbsp;:=&nbsp;NewResolver(&amp;clock,&nbsp;config.NodeKey,&nbsp;pending)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;journaller&nbsp;:=&nbsp;storage.NewJournaller()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node.startAPIListener(resolver,&nbsp;journaller)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(node&nbsp;*ListenerNode)&nbsp;startAPIListener(resolver&nbsp;Resolver,&nbsp;journaller&nbsp;storage.Journaller)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi&nbsp;:=&nbsp;http.NewServeMux()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pingMe&nbsp;:=&nbsp;PingHandler{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/ping",&nbsp;pingMe)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;storeRecord&nbsp;:=&nbsp;NewRecordStorage(resolver,&nbsp;journaller)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/store",&nbsp;storeRecord)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;http.ListenAndServe(node.addr,&nbsp;cliapi)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;!errors.Is(err,&nbsp;http.ErrServerClosed)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;starting&nbsp;server:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NODE_HANDLER_EXTRACT_API:internal/clienthandler/node.go
+</p>I believe I mentioned at the time I moved the code out of the <tt>cmd</tt> package that <tt>clienthandler</tt> didn't feel like the right place for this.  Now that I want to add <tt>BlockBuilder</tt> it certainly doesn't seem right.  But I'm going to refrain from moving it until I have a good idea where I do want to put it.  In the meantime, I am going to add the code for the <tt>BlockBuilder</tt> and put that in its own package <tt>block</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(node&nbsp;*ListenerNode)&nbsp;Start()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("starting&nbsp;chainledger&nbsp;node")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;:=&nbsp;helpers.ClockLive{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config,&nbsp;err&nbsp;:=&nbsp;config.ReadNodeConfig()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;reading&nbsp;config:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pending&nbsp;:=&nbsp;storage.NewMemoryPendingStorage()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver&nbsp;:=&nbsp;NewResolver(&amp;clock,&nbsp;config.NodeKey,&nbsp;pending)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;journaller&nbsp;:=&nbsp;storage.NewJournaller()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node.runBlockBuilder(&amp;clock,&nbsp;journaller)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node.startAPIListener(resolver,&nbsp;journaller)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(node&nbsp;ListenerNode)&nbsp;runBlockBuilder(clock&nbsp;helpers.Clock,&nbsp;journaller&nbsp;storage.Journaller)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;builder&nbsp;:=&nbsp;block.NewBlockBuilder(clock,&nbsp;journaller)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;builder.Start()<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTRODUCE_BLOCK_BUILDER:internal/clienthandler/node.go
+</p>And the code in <tt>block.go</tt> is absolutely minimal at the moment:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;block<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/helpers"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/storage"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;BlockBuilder&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Start()<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;SleepBlockBuilder&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(builder&nbsp;*SleepBlockBuilder)&nbsp;Start()&nbsp;{<br/>
+<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewBlockBuilder(clock&nbsp;helpers.Clock,&nbsp;journal&nbsp;storage.Journaller)&nbsp;BlockBuilder&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;SleepBlockBuilder{}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTRODUCE_BLOCK_BUILDER:internal/block/builder.go
+</p><tt>Start</tt> wants to kick off a goroutine which spends most of its time asleep, but once in a while (for now, let's say every 5s but come back and configure it later) it kicks off a task to build the most recent block.  To allow time for the jounaller to finish storing all of the transactions we have received, we will "pause" for one second before assembling the block.  We don't need to take this into consideration (or the time spent assembling the block) because the moment we have waited for our "official" sleep, we call <tt>After</tt> again to set up the next interval.<br/>
+<br/>
+Let's start with at least putting those "constants" at the top of the file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+const&nbsp;delay&nbsp;=&nbsp;5&nbsp;*&nbsp;time.Second<br/>
+const&nbsp;pause&nbsp;=&nbsp;1&nbsp;*&nbsp;time.Second<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCK_BUILDER_DELAY_LOOP:internal/block/builder.go
+</p>Because I want things in general to be testable, I want to do all of this work with times to go through my testable abstraction <tt>Clock</tt>.  We need to pass this in to the constructor and store it in the <tt>SleepBlockBuilder</tt>.  Then we can implement <tt>Start</tt> as a simple <tt>go</tt> to fork <tt>Run()</tt> in a goroutine.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;SleepBlockBuilder&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;helpers.Clock<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(builder&nbsp;*SleepBlockBuilder)&nbsp;Start()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;builder.Run()<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(builder&nbsp;*SleepBlockBuilder)&nbsp;Run()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;:=&nbsp;builder.clock.After(delay)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;blocktime&nbsp;:=&nbsp;&lt;-timer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;=&nbsp;builder.clock.After(delay)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;runAt&nbsp;:=&nbsp;&lt;-builder.clock.After(pause)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("Building&nbsp;block&nbsp;ending&nbsp;%s&nbsp;at&nbsp;%s\n",&nbsp;blocktime.IsoTime(),&nbsp;runAt.IsoTime())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewBlockBuilder(clock&nbsp;helpers.Clock,&nbsp;journal&nbsp;storage.Journaller)&nbsp;BlockBuilder&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;SleepBlockBuilder{clock:&nbsp;clock}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCK_BUILDER_DELAY_LOOP:internal/block/builder.go
+</p>In <tt>Run</tt>, we start off by creating a timer.  In theory at least, <tt>clock.After</tt> is just a simple wrapper around <tt>time.After</tt> which works by creating and providing a channel down which exactly one message will come, indicating the current time, which is the time from "now", "after" the requested delay has happened.<br/>
+<br/>
+We read this time, which is the "end time" of the block we want to create.  Then we re-initialize the <tt>timer</tt> for the next 5s interval.  We then call <tt>After</tt> again, to pause for the small delay to allow all the transactions to be stored.  For now, we then just print out the current time and the end time of the block.  Everything works exactly as we expected:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2024/12/16 14:36:05 starting chainledger node<br/>
+2024/12/16 14:36:11 Building block ending 2024-12-16_14:36:10.395 at 2024-12-16_14:36:11.399<br/>
+2024/12/16 14:36:16 Building block ending 2024-12-16_14:36:15.399 at 2024-12-16_14:36:16.402<br/>
+2024/12/16 14:36:21 Building block ending 2024-12-16_14:36:20.402 at 2024-12-16_14:36:21.405<br/>
+2024/12/16 14:36:26 Building block ending 2024-12-16_14:36:25.405 at 2024-12-16_14:36:26.408<br/>
+2024/12/16 14:36:31 Building block ending 2024-12-16_14:36:30.408 at 2024-12-16_14:36:31.411<br/>
+</span>
+</blockquote>
+There is one message every 5s, and there is a clear 1s gap (actually a few ms more, as you might expect) between the "end" time and the execution time.<br/>
+<br/>
+While I am attempting to write this code in a way which will allow it to be tested - using <tt>Clock</tt> - I don't actually plan on testing it: the code I am interested in testing is the code that actually builds the block.<br/>
+<br/>
+Even so, I need to provide both "live" and "double" implementations of <tt>Clock.After</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Clock&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Time()&nbsp;types.Timestamp<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;After(d&nbsp;time.Duration)&nbsp;&lt;-chan&nbsp;types.Timestamp<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;ClockDouble&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Times&nbsp;&nbsp;[]types.Timestamp<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;next&nbsp;&nbsp;&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;afters&nbsp;[]chan&nbsp;types.Timestamp<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCK_BUILDER_DELAY_LOOP:internal/helpers/clock.go
+</p>The purpose of the <tt>afters</tt> member is to give us somewhere to store the channels we return to users.  The idea would be that there will be a method on the <tt>ClockDouble</tt> that would allow the test method to put a message on this channel when it wants the code to execute.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(clock&nbsp;*ClockDouble)&nbsp;After(d&nbsp;time.Duration)&nbsp;&lt;-chan&nbsp;types.Timestamp&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make(chan&nbsp;types.Timestamp)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock.afters&nbsp;=&nbsp;append(clock.afters,&nbsp;ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCK_BUILDER_DELAY_LOOP:internal/helpers/clock.go
+</p>And the <tt>After</tt> method creates and returns a channel, and then stores it in that slice.<br/>
+<br/>
+The live version is just a simple wrapper:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(clock&nbsp;*ClockLive)&nbsp;After(d&nbsp;time.Duration)&nbsp;&lt;-chan&nbsp;types.Timestamp&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make(chan&nbsp;types.Timestamp)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mine&nbsp;:=&nbsp;time.After(d)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;func()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;endTime&nbsp;:=&nbsp;&lt;-mine<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;&lt;-&nbsp;types.Timestamp(endTime.UnixMilli())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;close(ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCK_BUILDER_DELAY_LOOP:internal/helpers/clock.go
+</p>I say simple, but this actually a little complicated by the fact that the <tt>After</tt> code does not block, but you need to block in order to wait for the event to fire.  So that code has to be shoved off into a goroutine.<br/>
+<h2>Asking to Build a Block
+</h2>
+So now we have an infinite loop, but it doesn't do anything as yet.  What we want is for it to build a block each time it goes around in the loop, and we also want to build "Block 0" just before the loop starts.<br/>
+<br/>
+If you are thinking, "hang on, what do you mean always build block 0, don't you need to pick up where you left off?", this version of the code is strictly memory-only and doesn't have any ability to store or recover any of the records it creates.  So every time we start the node, we will start building blocks from scratch all over again.  So, yes, we do want to build block 0, every single time.  And, yes, we will need to revisit this when we go web-scale.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;SleepBlockBuilder&nbsp;<b>struct</b>&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;journaller&nbsp;storage.Journaller<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;blocker&nbsp;&nbsp;&nbsp;&nbsp;*Blocker<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;helpers.Clock<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(builder&nbsp;*SleepBlockBuilder)&nbsp;Start()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;builder.Run()<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(builder&nbsp;*SleepBlockBuilder)&nbsp;Run()&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;blocktime&nbsp;:=&nbsp;builder.clock.Time()<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;:=&nbsp;builder.clock.After(delay)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;lastBlock&nbsp;:=&nbsp;builder.blocker.Build(blocktime,&nbsp;nil,&nbsp;nil)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;prev&nbsp;:=&nbsp;blocktime<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;blocktime&nbsp;=&nbsp;&lt;-timer<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;=&nbsp;builder.clock.After(delay)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;-builder.clock.After(pause)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;txs,&nbsp;_&nbsp;:=&nbsp;builder.journaller.ReadTransactionsBetween(prev,&nbsp;blocktime)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;lastBlock&nbsp;=&nbsp;builder.blocker.Build(blocktime,&nbsp;lastBlock,&nbsp;txs)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewBlockBuilder(clock&nbsp;helpers.Clock,&nbsp;journal&nbsp;storage.Journaller)&nbsp;BlockBuilder&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;url,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://node1.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;_&nbsp;:=&nbsp;rsa.GenerateKey(rand.Reader,&nbsp;16)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;SleepBlockBuilder{clock:&nbsp;clock,&nbsp;journaller:&nbsp;journal,&nbsp;blocker:&nbsp;&amp;Blocker{name:&nbsp;url,&nbsp;pk:&nbsp;pk}}<br/>
+</span>}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BASIC_BLOCK_BUILDER:internal/block/builder.go
+</p><tt>NewBlockBuilder</tt> now uses the clock and the journaller to build the <tt>SleepBlockBuilder</tt>.  It also constructs a <tt>Blocker</tt> (see below), passing it a "name" and "private key" (hardcoded for now, to be configured later) and stores that in the <tt>struct</tt>.<br/>
+<br/>
+The code inside <tt>Run()</tt> now tracks the <tt>blocktime</tt>, the last time before which transactions will be included in the block; and a <tt>lastBlock</tt> which is initially created as the empty "block 0".  Inside the loop, the transactions stored during the half-closed interval from <tt>prev</tt> (the previous value of <tt>blocktime</tt>) up to but <i>not</i> including <tt>blocktime</tt> are recovered, and then the blocker asked to create a new block based on the <tt>blocktime</tt>, the previous block and this set of transactions.  The memory of the previous block is then replaced with the information about the current block before the loop repeats.<br/>
+<br/>
+This requires the <tt>Journaller</tt> to have a <tt>ReadTransactionsBetween</tt> method, although we haven't implemented it yet.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Journaller&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;RecordTx(tx&nbsp;*records.StoredTransaction)&nbsp;error<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ReadTransactionsBetween(from&nbsp;types.Timestamp,&nbsp;upto&nbsp;types.Timestamp)&nbsp;([]records.StoredTransaction,&nbsp;error)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(d&nbsp;DummyJournaller)&nbsp;ReadTransactionsBetween(from&nbsp;types.Timestamp,&nbsp;upto&nbsp;types.Timestamp)&nbsp;([]records.StoredTransaction,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BASIC_BLOCK_BUILDER:internal/storage/journal.go
+</p>Then we need an implementation of <tt>Blocker</tt>, which is outlined here:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;block<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rsa"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/url"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/records"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/types"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Blocker&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;name&nbsp;*url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk&nbsp;&nbsp;&nbsp;*rsa.PrivateKey<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(b&nbsp;Blocker)&nbsp;Build(to&nbsp;types.Timestamp,&nbsp;last&nbsp;*records.Block,&nbsp;txs&nbsp;[]records.StoredTransaction)&nbsp;*records.Block&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;:=&nbsp;"&lt;none&gt;"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;last&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;=&nbsp;last.String()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Building&nbsp;block&nbsp;before&nbsp;%s,&nbsp;following&nbsp;%s&nbsp;with&nbsp;%d&nbsp;records\n",&nbsp;to.IsoTime(),&nbsp;ls,&nbsp;len(txs))<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;records.Block{}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BASIC_BLOCK_BUILDER:internal/block/blocker.go
+</p>And we need a struct to represent the <tt>Block</tt>s we want to create:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;records<br/>
+<br/>
+<b>type</b>&nbsp;Block&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(b&nbsp;Block)&nbsp;String()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"Block"<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BASIC_BLOCK_BUILDER:internal/records/block.go
+</p>And once again, this minimal thing logs exactly what we expect:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2024/12/17 13:10:00 starting chainledger node<br/>
+2024/12/17 13:10:00 Building block before 2024-12-17_13:10:00.22, following &lt;none&gt; with 0 records<br/>
+2024/12/17 13:10:06 Building block before 2024-12-17_13:10:05.22, following Block with 0 records<br/>
+2024/12/17 13:10:11 Building block before 2024-12-17_13:10:10.224, following Block with 0 records<br/>
+</span>
+</blockquote>
+<h2>We Can Now Build a Block
+</h2>
+This has taken care of all of mechanisms around building blocks, and now we need to actually do the job we came here to do: build a block  On the upside, although we haven't tested anything up to this point, we have put ourselves in a position where the code we are about to write is testable.<br/>
+<br/>
+Of course, we are back in that hole where I say "the code is testable" and then say "but testing that you hash something correctly is hard".  This time, however, I am not going to give in and run away - I am going to test that the hashing is done correctly (yes, what I am doing here could have been done before; having put the effort in here, I may well go back and retrofit tests).  The thing is, of course, we need a "test double" for our hashing algorithm: the hashing algorithm itself is <i>not</i> under test: that is code provided by the Go library and I have no doubts that it does correctly implement the SHA-512 algorithm.<br/>
+<br/>
+The problem of course, is exactly the same one that we faced with <tt>Clock</tt>: we want to just create a SHA-512 hasher in place, but that ties us to a specific implementation.  So instead, we need to retrofit our code to pass it a "hasher factory": in the live environment, this will call the same constructor for a SHA-512 hasher we would naturally call; but in the test environment it returns a test double we have prepared for it.<br/>
+<br/>
+Here our double will be most similar to a  <a href=''>mock</a> in that we will create a double which knows what calls it expects to be made and checks that those calls are made.  The final call to <tt>Sum</tt> will then return a value passed in to the mock when it was created, and this can then be used further downstream in the testing.<br/>
+<br/>
+Hopefully all this will become clear as we play the game.  Let's start that by writing a test:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;block_test<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"bytes"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rand"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rsa"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/url"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"testing"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/block"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/types"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;TestBuildingBlock0(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nodeName,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://node1.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;_&nbsp;:=&nbsp;rsa.GenerateKey(rand.Reader,&nbsp;32)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;blocker&nbsp;:=&nbsp;block.NewBlocker(nodeName,&nbsp;pk)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buildTo,&nbsp;_&nbsp;:=&nbsp;types.ParseTimestamp("2024-12-12_18:00:00.000")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;retHash&nbsp;:=&nbsp;types.Hash([]byte("computed-hash"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;retSig&nbsp;:=&nbsp;types.Hash([]byte("signed&nbsp;as"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;block0&nbsp;:=&nbsp;blocker.Build(buildTo,&nbsp;nil,&nbsp;nil)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;block0.PrevID&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Block0&nbsp;should&nbsp;have&nbsp;a&nbsp;nil&nbsp;previous&nbsp;block")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;block0.UpUntil&nbsp;!=&nbsp;buildTo&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;block&nbsp;time&nbsp;was&nbsp;not&nbsp;correct")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(block0.Txs)&nbsp;!=&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Block0&nbsp;should&nbsp;not&nbsp;have&nbsp;any&nbsp;messages")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.ID,&nbsp;retHash)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;computed&nbsp;hash&nbsp;was&nbsp;incorrect")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.Signature,&nbsp;retSig)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;computed&nbsp;hash&nbsp;was&nbsp;incorrect")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_MINIMAL_TEST:internal/block/blocker_test.go
+</p>As yet, this doesn't have the "hasher factory" in it, but we have written enough to have a failing test.  It also forces us to write a little more production code.  It calls a <tt>NewBlocker</tt> function to create the <tt>Blocker</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewBlocker(name&nbsp;*url.URL,&nbsp;pk&nbsp;*rsa.PrivateKey)&nbsp;*Blocker&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;Blocker{name:&nbsp;name,&nbsp;pk:&nbsp;pk}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_MINIMAL_TEST:internal/block/blocker.go
+</p>and it depends on the <tt>Block</tt> type having the fields it wants to test:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Block&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ID&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;types.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;PrevID&nbsp;&nbsp;&nbsp;&nbsp;types.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;BuiltBy&nbsp;&nbsp;&nbsp;*url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;UpUntil&nbsp;&nbsp;&nbsp;types.Timestamp<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Txs&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]types.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Signature&nbsp;types.Signature<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_MINIMAL_TEST:internal/records/block.go
+</p>It would either be laughable or scary if this test passed, but I'm glad to report that it doesn't.<br/>
+<br/>
+Let's do the easy bits first:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(b&nbsp;Blocker)&nbsp;Build(to&nbsp;types.Timestamp,&nbsp;last&nbsp;*records.Block,&nbsp;txs&nbsp;[]records.StoredTransaction)&nbsp;*records.Block&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;:=&nbsp;"&lt;none&gt;"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;last&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;=&nbsp;last.String()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Building&nbsp;block&nbsp;before&nbsp;%s,&nbsp;following&nbsp;%s&nbsp;with&nbsp;%d&nbsp;records\n",&nbsp;to.IsoTime(),&nbsp;ls,&nbsp;len(txs))<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;records.Block{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;UpUntil:&nbsp;to,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;BuiltBy:&nbsp;b.name,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PrevID:&nbsp;&nbsp;nil,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Txs:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nil,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_SIMPLE_FIELDS:internal/block/blocker.go
+</p>This gets through the first few assertions, but fails at the hash.  OK, we need that hasher factory now.<br/>
+<br/>
+First, let's work through all the plumbing.  In order to do this, we need an interface for the factory, two implementations (one for SHA512, one for the mock) and we need to instantiate the mock in the test.  Then we need to create a mock factory and pass it in through the test, backfilling the live version as appropriate.  Deep breath!<br/>
+<br/>
+All the new code is going in one file: <tt>helpers/hashing.go</tt><br/>
+<br/>
+The preamble and the interface:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;helpers<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/sha512"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"hash"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;HasherFactory&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;NewHasher()&nbsp;hash.Hash<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_MOCK_HASH:internal/helpers/hashing.go
+</p>The SHA512 implementation:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;SHA512Factory&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(f&nbsp;SHA512Factory)&nbsp;NewHasher()&nbsp;hash.Hash&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;sha512.New()<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_MOCK_HASH:internal/helpers/hashing.go
+</p>(Note that while I am thinking about this as <i>the</i> live implementation, if you wanted other instances for other hashing algorithms, you could do that.)<br/>
+<br/>
+And the outline mock implementation:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;MockHasherFactory&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hashers&nbsp;[]MockHasher<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;next&nbsp;&nbsp;&nbsp;&nbsp;int<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(f&nbsp;*MockHasherFactory)&nbsp;NewHasher()&nbsp;hash.Hash&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;:=&nbsp;f.hashers[f.next]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;f.next++<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;r<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;MockHasher&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+//&nbsp;BlockSize&nbsp;implements&nbsp;hash.Hash.<br/>
+<b>func</b>&nbsp;(m&nbsp;MockHasher)&nbsp;BlockSize()&nbsp;int&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("unimplemented")</b><br/>
+}<br/>
+<br/>
+//&nbsp;Reset&nbsp;implements&nbsp;hash.Hash.<br/>
+<b>func</b>&nbsp;(m&nbsp;MockHasher)&nbsp;Reset()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("unimplemented")</b><br/>
+}<br/>
+<br/>
+//&nbsp;Size&nbsp;implements&nbsp;hash.Hash.<br/>
+<b>func</b>&nbsp;(m&nbsp;MockHasher)&nbsp;Size()&nbsp;int&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("unimplemented")</b><br/>
+}<br/>
+<br/>
+//&nbsp;Sum&nbsp;implements&nbsp;hash.Hash.<br/>
+<b>func</b>&nbsp;(m&nbsp;MockHasher)&nbsp;Sum(b&nbsp;[]byte)&nbsp;[]byte&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("unimplemented")</b><br/>
+}<br/>
+<br/>
+//&nbsp;Write&nbsp;implements&nbsp;hash.Hash.<br/>
+<b>func</b>&nbsp;(m&nbsp;MockHasher)&nbsp;Write(p&nbsp;[]byte)&nbsp;(n&nbsp;int,&nbsp;err&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("unimplemented")</b><br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_MOCK_HASH:internal/helpers/hashing.go
+</p>We will want to use one of these in the <tt>Blocker</tt>, so we need to update that to store one and take one during construction:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Blocker&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;helpers.HasherFactory<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;name&nbsp;&nbsp;&nbsp;*url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*rsa.PrivateKey<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewBlocker(hasher&nbsp;helpers.HasherFactory,&nbsp;name&nbsp;*url.URL,&nbsp;pk&nbsp;*rsa.PrivateKey)&nbsp;*Blocker&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;Blocker{hasher:&nbsp;hasher,&nbsp;name:&nbsp;name,&nbsp;pk:&nbsp;pk}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_MOCK_HASH:internal/block/blocker.go
+</p>In the block builder, we need to pass this in to <tt>NewBlocker</tt>.  Because we aren't (currently) planning on testing that code, the easiest thing to do is to create a <tt>SHA512</tt> instance on the fly and pass that in.  If we did (or ever do) want to test that code, we would need to externalize that so that either a live or a mock instance could be passed in along with <tt>clock</tt> and <tt>journaller</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewBlockBuilder(clock&nbsp;helpers.Clock,&nbsp;journal&nbsp;storage.Journaller)&nbsp;BlockBuilder&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;url,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://node1.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;_&nbsp;:=&nbsp;rsa.GenerateKey(rand.Reader,&nbsp;16)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hf&nbsp;:=&nbsp;helpers.SHA512Factory{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;blocker&nbsp;:=&nbsp;NewBlocker(&amp;hf,&nbsp;url,&nbsp;pk)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;SleepBlockBuilder{clock:&nbsp;clock,&nbsp;journaller:&nbsp;journal,&nbsp;blocker:&nbsp;blocker}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_MOCK_HASH:internal/block/builder.go
+</p>And, finally, we can update our test:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestBuildingBlock0(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nodeName,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://node1.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;_&nbsp;:=&nbsp;rsa.GenerateKey(rand.Reader,&nbsp;32)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;helpers.MockHasherFactory{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;blocker&nbsp;:=&nbsp;block.NewBlocker(&amp;hasher,&nbsp;nodeName,&nbsp;pk)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;buildTo,&nbsp;_&nbsp;:=&nbsp;types.ParseTimestamp("2024-12-12_18:00:00.000")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;retHash&nbsp;:=&nbsp;types.Hash([]byte("computed-hash"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;retSig&nbsp;:=&nbsp;types.Hash([]byte("signed&nbsp;as"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;block0&nbsp;:=&nbsp;blocker.Build(buildTo,&nbsp;nil,&nbsp;nil)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;block0.PrevID&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Block0&nbsp;should&nbsp;have&nbsp;a&nbsp;nil&nbsp;previous&nbsp;block")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;block0.UpUntil&nbsp;!=&nbsp;buildTo&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;block&nbsp;time&nbsp;was&nbsp;not&nbsp;correct")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(block0.Txs)&nbsp;!=&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Block0&nbsp;should&nbsp;not&nbsp;have&nbsp;any&nbsp;messages")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.ID,&nbsp;retHash)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;computed&nbsp;hash&nbsp;was&nbsp;incorrect")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.Signature,&nbsp;retSig)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;computed&nbsp;hash&nbsp;was&nbsp;incorrect")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_MOCK_HASH:internal/block/blocker_test.go
+</p>Nobody will be surprised that the test still fails.  Some may be surprised that it still fails with the same assertion:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+=== RUN   TestBuildingBlock0<br/>
+2024/12/19 11:58:54 Building block before 2024-12-12_18:00:00, following &lt;none&gt; with 0 records<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;blocker_test.go:34: the computed hash was incorrect<br/>
+--- FAIL: TestBuildingBlock0 (0.00s)<br/>
+</span>
+</blockquote>
+The reason, of course, is that although we have done all this hard work to get a hasher in place, we don't actually use it!<br/>
+<br/>
+Adding a trivial call to invoke the <tt>HasherFactory</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(b&nbsp;Blocker)&nbsp;Build(to&nbsp;types.Timestamp,&nbsp;last&nbsp;*records.Block,&nbsp;txs&nbsp;[]records.StoredTransaction)&nbsp;*records.Block&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;:=&nbsp;"&lt;none&gt;"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;last&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;=&nbsp;last.String()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Building&nbsp;block&nbsp;before&nbsp;%s,&nbsp;following&nbsp;%s&nbsp;with&nbsp;%d&nbsp;records\n",&nbsp;to.IsoTime(),&nbsp;ls,&nbsp;len(txs))<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;b.hasher.NewHasher()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Sum(nil)<br/>
+</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;records.Block{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;UpUntil:&nbsp;to,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;BuiltBy:&nbsp;b.name,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PrevID:&nbsp;&nbsp;nil,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Txs:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nil,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HASHER_TRIVIAL_CALL:internal/block/blocker.go
+</p>Gives us the desired failure that we don't have one set up:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+=== RUN   TestBuildingBlock0<br/>
+2024/12/19 12:02:31 Building block before 2024-12-12_18:00:00, following &lt;none&gt; with 0 records<br/>
+--- FAIL: TestBuildingBlock0 (0.00s)<br/>
+panic: runtime error: index out of range [0] with length 0 [recovered]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;panic: runtime error: index out of range [0] with length 0<br/>
+<br/>
+<br/>
+goroutine 4 [running]:<br/>
+testing.tRunner.func1.2({0x574f40, 0xc00001a1b0})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/local/go/src/testing/testing.go:1632 +0x230<br/>
+testing.tRunner.func1()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/local/go/src/testing/testing.go:1635 +0x35e<br/>
+panic({0x574f40?, 0xc00001a1b0?})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/local/go/src/runtime/panic.go:785 +0x132<br/>
+github.com/gmmapowell/ChainLedger/internal/helpers.(*MockHasherFactory).NewHasher(0xc0001001b0?)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/home/gareth/Projects/ChainLedger/internal/helpers/hashing.go:25 +0x39<br/>
+github.com/gmmapowell/ChainLedger/internal/block.Blocker.Build({{0x5beaa0?, 0xc00011c1a0?}, 0xc00012e000?, 0xc000130000?}, 0x193bc071100, 0x0, {0x0?, 0x0, 0x683670?})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/home/gareth/Projects/ChainLedger/internal/block/blocker.go:26 +0x17b<br/>
+github.com/gmmapowell/ChainLedger/internal/block_test.TestBuildingBlock0(0xc00011e4e0)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/home/gareth/Projects/ChainLedger/internal/block/blocker_test.go:23 +0xe5<br/>
+testing.tRunner(0xc00011e4e0, 0x5916d8)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/local/go/src/testing/testing.go:1690 +0xf4<br/>
+created by testing.(*T).Run in goroutine 1<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/usr/local/go/src/testing/testing.go:1743 +0x390<br/>
+FAIL    github.com/gmmapowell/ChainLedger/internal/block        0.006s<br/>
+</span>
+</blockquote>
+So let's sort this out.  We need to add a new mock in the unit test.  I'm going to design this as a mock where the constructor takes the value to be returned by <tt>Sum</tt>, and then we will add the other calls we expect to receive (in the correct order) onto the mock directly using methods.<br/>
+<br/>
+For now, we only need the return value, so we can do this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestBuildingBlock0(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nodeName,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://node1.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;_&nbsp;:=&nbsp;rsa.GenerateKey(rand.Reader,&nbsp;32)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;helpers.MockHasherFactory{}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.AddMock("computed-hash")<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;blocker&nbsp;:=&nbsp;block.NewBlocker(&amp;hasher,&nbsp;nodeName,&nbsp;pk)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buildTo,&nbsp;_&nbsp;:=&nbsp;types.ParseTimestamp("2024-12-12_18:00:00.000")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;retHash&nbsp;:=&nbsp;types.Hash([]byte("computed-hash"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;retSig&nbsp;:=&nbsp;types.Hash([]byte("signed&nbsp;as"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;block0&nbsp;:=&nbsp;blocker.Build(buildTo,&nbsp;nil,&nbsp;nil)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;block0.PrevID&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Block0&nbsp;should&nbsp;have&nbsp;a&nbsp;nil&nbsp;previous&nbsp;block")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;block0.UpUntil&nbsp;!=&nbsp;buildTo&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;block&nbsp;time&nbsp;was&nbsp;not&nbsp;correct")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(block0.Txs)&nbsp;!=&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Block0&nbsp;should&nbsp;not&nbsp;have&nbsp;any&nbsp;messages")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.ID,&nbsp;retHash)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;computed&nbsp;hash&nbsp;was&nbsp;incorrect")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.Signature,&nbsp;retSig)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;computed&nbsp;signature&nbsp;was&nbsp;incorrect")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_FIRST_MOCK:internal/block/blocker_test.go
+</p>The <tt>AddMock</tt> method needs implementing:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(f&nbsp;*MockHasherFactory)&nbsp;AddMock(hashesTo&nbsp;string)&nbsp;MockHasher&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;MockHasher{hashesTo:&nbsp;hashesTo}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;f.hashers&nbsp;=&nbsp;append(f.hashers,&nbsp;ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_FIRST_MOCK:internal/helpers/hashing.go
+</p>which requires us to add <tt>hashesTo</tt> into the struct:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;MockHasher&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hashesTo&nbsp;string<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_FIRST_MOCK:internal/helpers/hashing.go
+</p>Now we will get the <tt>MockHasher</tt> back, but it will <tt>panic</tt> as soon as we try and use it to call <tt>Sum</tt>, so let's implement that by returning the <tt>hashesTo</tt> value.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(m&nbsp;MockHasher)&nbsp;Sum(b&nbsp;[]byte)&nbsp;[]byte&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;This&nbsp;is&nbsp;an&nbsp;implementation&nbsp;detail<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;and&nbsp;can&nbsp;easily&nbsp;be&nbsp;checked&nbsp;by&nbsp;adding&nbsp;another&nbsp;argument&nbsp;to&nbsp;the&nbsp;constructor<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;b&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("mock</b>&nbsp;always&nbsp;expects&nbsp;final&nbsp;block&nbsp;to&nbsp;be&nbsp;nil")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;[]byte(m.hashesTo)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_FIRST_MOCK:internal/helpers/hashing.go
+</p>Note that this is converting a <tt>string</tt> to a <tt>[]byte</tt> just in order to make it easy to write our test code - this allows us to configure the hasher with a string.  The bytes of a string are, of course, a perfectly valid hash value - just an unlikely one to turn up in the real world.<br/>
+<br/>
+In the Blocker itself, we need to capture and store the return value from <tt>Sum</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(b&nbsp;Blocker)&nbsp;Build(to&nbsp;types.Timestamp,&nbsp;last&nbsp;*records.Block,&nbsp;txs&nbsp;[]records.StoredTransaction)&nbsp;*records.Block&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;:=&nbsp;"&lt;none&gt;"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;last&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;=&nbsp;last.String()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Building&nbsp;block&nbsp;before&nbsp;%s,&nbsp;following&nbsp;%s&nbsp;with&nbsp;%d&nbsp;records\n",&nbsp;to.IsoTime(),&nbsp;ls,&nbsp;len(txs))<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;b.hasher.NewHasher()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hash&nbsp;:=&nbsp;hasher.Sum(nil)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;records.Block{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ID:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hash,<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;UpUntil:&nbsp;to,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;BuiltBy:&nbsp;b.name,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PrevID:&nbsp;&nbsp;nil,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Txs:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nil,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_FIRST_MOCK:internal/block/blocker.go
+</p>The test now accepts the hash and moves on to complaining about the signature:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+=== RUN   TestBuildingBlock0<br/>
+2024/12/19 12:16:01 Building block before 2024-12-12_18:00:00, following &lt;none&gt; with 0 records<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;blocker_test.go:38: the computed signature was incorrect<br/>
+--- FAIL: TestBuildingBlock0 (0.00s)<br/>
+</span>
+</blockquote>
+(Again, kudos to the eagle-eyed who had spotted that I had originally duplicated the error message "the computed hash was incorrect".  I had not spotted this and was confused why the hash was incorrect until I looked at the line where the panic occurred.  Whoops!)<br/>
+<h3>Building the Correct Hash
+</h3>
+While we are testing that the hash is being stored correctly - and that <tt>Sum</tt> is being called - we are not testing that the block hash is being built correctly.<br/>
+<br/>
+Remember that for block 0, we just want to hash the node name and the block timestamp (in that order).  As before, the node name will be hashed with a newline on the end.<br/>
+<br/>
+We can assert this in our test:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestBuildingBlock0(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nodeName,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://node1.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;_&nbsp;:=&nbsp;rsa.GenerateKey(rand.Reader,&nbsp;32)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;helpers.MockHasherFactory{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buildTo,&nbsp;_&nbsp;:=&nbsp;types.ParseTimestamp("2024-12-12_18:00:00.000")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mock1&nbsp;:=&nbsp;hasher.AddMock("computed-hash")<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;mock1.ExpectString(nodeName.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mock1.ExpectTimestamp(buildTo)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;blocker&nbsp;:=&nbsp;block.NewBlocker(&amp;hasher,&nbsp;nodeName,&nbsp;pk)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;retHash&nbsp;:=&nbsp;types.Hash([]byte("computed-hash"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;retSig&nbsp;:=&nbsp;types.Hash([]byte("signed&nbsp;as"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;block0&nbsp;:=&nbsp;blocker.Build(buildTo,&nbsp;nil,&nbsp;nil)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;block0.PrevID&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Block0&nbsp;should&nbsp;have&nbsp;a&nbsp;nil&nbsp;previous&nbsp;block")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;block0.UpUntil&nbsp;!=&nbsp;buildTo&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;block&nbsp;time&nbsp;was&nbsp;not&nbsp;correct")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(block0.Txs)&nbsp;!=&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Block0&nbsp;should&nbsp;not&nbsp;have&nbsp;any&nbsp;messages")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.ID,&nbsp;retHash)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;computed&nbsp;hash&nbsp;was&nbsp;incorrect")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.Signature,&nbsp;retSig)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;computed&nbsp;signature&nbsp;was&nbsp;incorrect")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_BLOCK_0:internal/block/blocker_test.go
+</p>where <tt>ExpectString</tt> and <tt>ExpectTimestamp</tt> are new (see below).<br/>
+<br/>
+We can then implement the hashing here:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(b&nbsp;Blocker)&nbsp;Build(to&nbsp;types.Timestamp,&nbsp;last&nbsp;*records.Block,&nbsp;txs&nbsp;[]records.StoredTransaction)&nbsp;*records.Block&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;:=&nbsp;"&lt;none&gt;"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;last&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;=&nbsp;last.String()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Building&nbsp;block&nbsp;before&nbsp;%s,&nbsp;following&nbsp;%s&nbsp;with&nbsp;%d&nbsp;records\n",&nbsp;to.IsoTime(),&nbsp;ls,&nbsp;len(txs))<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;b.hasher.NewHasher()<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte(b.name.String()))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte("\n"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(to.AsBytes())<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;hash&nbsp;:=&nbsp;hasher.Sum(nil)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;records.Block{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ID:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hash,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;UpUntil:&nbsp;to,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;BuiltBy:&nbsp;b.name,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PrevID:&nbsp;&nbsp;nil,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Txs:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nil,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_BLOCK_0:internal/block/blocker.go
+</p>This encodes the <tt>Timestamp</tt> by asking it to convert itself to a slice of bytes, which it does using the <tt>AsBytes</tt> method defined on <tt>Timestamp</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(ts&nbsp;Timestamp)&nbsp;AsBytes()&nbsp;[]byte&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;s&nbsp;=&nbsp;make([]byte,&nbsp;8)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;binary.LittleEndian.PutUint64(s,&nbsp;uint64(ts))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;s<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_BLOCK_0:internal/types/timestamp.go
+</p>As noted before, the timestamp is really just a 64-bit integer, so we can treat it as that and convert it to bytes by storing it as a little-endian 8-byte value (we could equally use big endian, just as long as we are consistent).<br/>
+<br/>
+So far, so good.<br/>
+<br/>
+We now need to go back and implement the necessary methods on the mock, and it starts to get a bit more tricky.  First off, we need to add a few fields to the <tt>MockHasher</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;MockHasher&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;t&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;testing.T<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hashesTo&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;blobs&nbsp;&nbsp;&nbsp;&nbsp;[]byte<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;written&nbsp;&nbsp;[]byte<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_BLOCK_0:internal/helpers/hashing.go
+</p><tt>blobs</tt> is all the bytes that we expect to be written and that is assembled by <tt>ExpectString</tt> and <tt>ExpectTimestamp</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(m&nbsp;*MockHasher)&nbsp;ExpectString(s&nbsp;string)&nbsp;*MockHasher&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m.blobs&nbsp;=&nbsp;append(m.blobs,&nbsp;[]byte(s)...)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;m<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(m&nbsp;*MockHasher)&nbsp;ExpectTimestamp(ts&nbsp;types.Timestamp)&nbsp;*MockHasher&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m.blobs&nbsp;=&nbsp;append(m.blobs,&nbsp;ts.AsBytes()...)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;m<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_BLOCK_0:internal/helpers/hashing.go
+</p><tt>written</tt> meanwhile, tracks all the bytes that are <b>actually</b> written in <tt>Write</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(m&nbsp;*MockHasher)&nbsp;Write(p&nbsp;[]byte)&nbsp;(n&nbsp;int,&nbsp;err&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m.written&nbsp;=&nbsp;append(m.written,&nbsp;p...)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;len(p),&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_BLOCK_0:internal/helpers/hashing.go
+</p>Now, this requires us to change the signature of the method receiver from <tt>(m MockHasher)</tt> to <tt>(m *MockHasher)</tt> in order that the assignment to <tt>written</tt> can update the value passed in.  If we don't do this, when the method is called, the object on which it is called will be copied and any updates will only affect the <i>copy</i> and not the original.  The compiler spots this and warns about an "ineffective assignment":<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+ineffective assignment to field MockHasher.written (SA4005)<br/>
+</span>
+</blockquote>
+Fair enough.  But what happens next confuses me.  It's confused me before and led me to believe strange things about Go, but I think it really just comes down to the error messages being confusing.<br/>
+<br/>
+In <tt>NewHasher</tt> for the <tt>MockHasherFactory</tt>, we now get this error message:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+cannot use r (variable of type MockHasher) as hash.Hash value in return statement: MockHasher does not implement hash.Hash (method Write has pointer receiver)<br/>
+</span>
+</blockquote>
+Why can't I have a pointer receiver if I want one?  It turns out that the problem here is a very subtle issue in the Go type system, which is in and around the area I keep being confused with the relationship between interfaces, structs and pointers to structs.  If <b>all</b> the methods in a struct take non-pointer method receivers, the struct can "implement" an interface.  Otherwise, only a pointer to the struct can implement the interface.  No, even as I write this it still doesn't make sense to me.  But it is, apparently, true.<br/>
+<br/>
+So what I need to do is to change the code that creates, stores and returns a <tt>MockHasher</tt> here:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;MockHasherFactory&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hashers&nbsp;[]MockHasher<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;next&nbsp;&nbsp;&nbsp;&nbsp;int<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(f&nbsp;*MockHasherFactory)&nbsp;AddMock(hashesTo&nbsp;string)&nbsp;MockHasher&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;MockHasher{hashesTo:&nbsp;hashesTo}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;f.hashers&nbsp;=&nbsp;append(f.hashers,&nbsp;ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(f&nbsp;*MockHasherFactory)&nbsp;NewHasher()&nbsp;hash.Hash&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;:=&nbsp;f.hashers[f.next]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;f.next++<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;r<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+to deal with <tt>*MockHasher</tt> references everywhere:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;MockHasherFactory&nbsp;<b>struct</b>&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;hashers&nbsp;[]*MockHasher<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;next&nbsp;&nbsp;&nbsp;&nbsp;int<br/>
+}<br/>
+<br/>
+<span style='background-color: aquamarine'>
+<b>func</b>&nbsp;(f&nbsp;*MockHasherFactory)&nbsp;AddMock(hashesTo&nbsp;string)&nbsp;*MockHasher&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;&amp;MockHasher{hashesTo:&nbsp;hashesTo}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;f.hashers&nbsp;=&nbsp;append(f.hashers,&nbsp;ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(f&nbsp;*MockHasherFactory)&nbsp;NewHasher()&nbsp;hash.Hash&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;:=&nbsp;f.hashers[f.next]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;f.next++<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;r<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+including taking the address of the <tt>MockHasher</tt> the moment it is created.<br/>
+<br/>
+Finally, we need to check that the bytes that are actually written are the same as the ones that were expected.  We can do this in <tt>Sum</tt> as follows:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(m&nbsp;*MockHasher)&nbsp;Sum(b&nbsp;[]byte)&nbsp;[]byte&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;This&nbsp;is&nbsp;an&nbsp;implementation&nbsp;detail<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;and&nbsp;can&nbsp;easily&nbsp;be&nbsp;checked&nbsp;by&nbsp;adding&nbsp;another&nbsp;argument&nbsp;to&nbsp;the&nbsp;constructor<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;b&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("mock</b>&nbsp;always&nbsp;expects&nbsp;final&nbsp;block&nbsp;to&nbsp;be&nbsp;nil")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(m.blobs,&nbsp;m.written)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;m.t.Log("the&nbsp;written&nbsp;blobs&nbsp;were&nbsp;not&nbsp;the&nbsp;expected&nbsp;blobs")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;m.t.Logf("expected:&nbsp;%v\n",&nbsp;m.blobs)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;m.t.Logf("written:&nbsp;&nbsp;%v\n",&nbsp;m.written)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;m.t.Fail()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;[]byte(m.hashesTo)<br/>
+}<br/>
+</span>
+</blockquote>
+In order to tie this in with the testing framework, we need to pass in a <tt>testing.T</tt>, and obviously we need to pass it in through the mock, since we can't reasonably ask the client code to do that.  The moment we do this (see above in the struct definition), we get errors on all the other methods which are still taking non-pointer receivers:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+BlockSize passes lock by value: github.com/gmmapowell/ChainLedger/internal/helpers.MockHasher contains testing.T contains testing.common contains sync.RWMutex<br/>
+</span>
+</blockquote>
+I'm not sure I fully understand this message, but it is basically saying it's not a good idea to copy a Mutex by value, which makes sense.  And, when I think about it, I realize that I should have passed a pointer to <tt>*testing.T</tt>, not an actual object.  So I'll change that.<br/>
+<br/>
+I'm not sure how I feel about all of this.  I have sort-of-sensed that you should put a pointer on a method if it wants to be a "write" method and not if it doesn't.  But the more I think about it, if you are going to copy an object (even a shallow copy) every time you call a read-only method, that seems expensive if the object is any significant size.  I'm tempted to think that I want a pointer receiver for every method.  Maybe I should think about this some more.<br/>
+<br/>
+Anyway, for all the work we have done here, the test still fails to have the right signature.<br/>
+<h3>Signing is Much the Same
+</h3>
+Signing is basically no different from hashing.  It's something where it's very hard to know what the "correct" answer should be, but you do know what the correct steps for any given test are.  So it makes sense to put a mock in place that checks the input and produces a "desired" about that can then be checked.<br/>
+<br/>
+It's so similar, I'm just going to quickly present an overview, rather than going into the same level of detail I did with the Hasher.<br/>
+<br/>
+First, we add the signer to the test case:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestBuildingBlock0(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nodeName,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://node1.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;_&nbsp;:=&nbsp;rsa.GenerateKey(rand.Reader,&nbsp;32)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;helpers.NewMockHasherFactory(t)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buildTo,&nbsp;_&nbsp;:=&nbsp;types.ParseTimestamp("2024-12-12_18:00:00.000")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mock1&nbsp;:=&nbsp;hasher.AddMock("computed-hash")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mock1.ExpectString(nodeName.String()&nbsp;+&nbsp;"\n")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mock1.ExpectTimestamp(buildTo)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;signer&nbsp;:=&nbsp;helpers.MockSigner{}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;retHash&nbsp;:=&nbsp;types.Hash([]byte("computed-hash"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;retSig&nbsp;:=&nbsp;types.Hash([]byte("signed&nbsp;as"))<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;signer.Expect(retSig,&nbsp;pk,&nbsp;retHash)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;blocker&nbsp;:=&nbsp;block.NewBlocker(hasher,&nbsp;&amp;signer,&nbsp;nodeName,&nbsp;pk)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;block0,&nbsp;_&nbsp;:=&nbsp;blocker.Build(buildTo,&nbsp;nil,&nbsp;nil)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;block0.PrevID&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Block0&nbsp;should&nbsp;have&nbsp;a&nbsp;nil&nbsp;previous&nbsp;block")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;block0.UpUntil&nbsp;!=&nbsp;buildTo&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;block&nbsp;time&nbsp;was&nbsp;not&nbsp;correct")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(block0.Txs)&nbsp;!=&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Block0&nbsp;should&nbsp;not&nbsp;have&nbsp;any&nbsp;messages")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.ID,&nbsp;retHash)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;computed&nbsp;hash&nbsp;was&nbsp;incorrect")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.Signature,&nbsp;retSig)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Logf("expected&nbsp;sig:&nbsp;%v\n",&nbsp;retSig)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Logf("actual&nbsp;sig:&nbsp;&nbsp;&nbsp;%v\n",&nbsp;block0.Signature)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;computed&nbsp;signature&nbsp;was&nbsp;incorrect")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_MOCK_SIGNER:internal/block/blocker_test.go
+</p>And use it in the <tt>Blocker</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Blocker&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;helpers.HasherFactory<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;signer&nbsp;helpers.Signer<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;name&nbsp;&nbsp;&nbsp;*url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*rsa.PrivateKey<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(b&nbsp;Blocker)&nbsp;Build(to&nbsp;types.Timestamp,&nbsp;last&nbsp;*records.Block,&nbsp;txs&nbsp;[]records.StoredTransaction)&nbsp;(*records.Block,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;:=&nbsp;"&lt;none&gt;"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;last&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;=&nbsp;last.String()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Building&nbsp;block&nbsp;before&nbsp;%s,&nbsp;following&nbsp;%s&nbsp;with&nbsp;%d&nbsp;records\n",&nbsp;to.IsoTime(),&nbsp;ls,&nbsp;len(txs))<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;b.hasher.NewHasher()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte(b.name.String()))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte("\n"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(to.AsBytes())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hash&nbsp;:=&nbsp;hasher.Sum(nil)<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;sig,&nbsp;err&nbsp;:=&nbsp;b.signer.Sign(b.pk,&nbsp;(*types.Hash)(&amp;hash))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;records.Block{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ID:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hash,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;UpUntil:&nbsp;&nbsp;&nbsp;to,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;BuiltBy:&nbsp;&nbsp;&nbsp;b.name,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PrevID:&nbsp;&nbsp;&nbsp;&nbsp;nil,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Txs:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nil,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Signature:&nbsp;*sig,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},&nbsp;nil<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCKER_MOCK_SIGNER:internal/block/blocker.go
+</p>Note that since signing can fail, we have to handle the <tt>err</tt> return code.  This propagates through the block building process, but I have not shown that since at the moment we just <tt>panic</tt>.  In the fulness of time, we will need to properly handle all errors that occur in a way which respects the principle that a server should keep going even in the face of difficulties, rather than crashing.<br/>
+<br/>
+And obviously we need to define everything to do with signing in the <tt>helpers</tt> package:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;helpers<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"bytes"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rand"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rsa"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"testing"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/types"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Signer&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Sign(pk&nbsp;*rsa.PrivateKey,&nbsp;hash&nbsp;*types.Hash)&nbsp;(*types.Signature,&nbsp;error)<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;RSASigner&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(s&nbsp;RSASigner)&nbsp;Sign(pk&nbsp;*rsa.PrivateKey,&nbsp;hash&nbsp;*types.Hash)&nbsp;(*types.Signature,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sig,&nbsp;err&nbsp;:=&nbsp;rsa.SignPSS(rand.Reader,&nbsp;pk,&nbsp;crypto.SHA512,&nbsp;[]byte(*hash),&nbsp;nil)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ret&nbsp;types.Signature&nbsp;=&nbsp;sig<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret,&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;MockSigner&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;t&nbsp;&nbsp;&nbsp;&nbsp;*testing.T<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sigs&nbsp;[]*MockExpectedSig<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;next&nbsp;int<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(f&nbsp;*MockSigner)&nbsp;Expect(signature&nbsp;types.Hash,&nbsp;pk&nbsp;*rsa.PrivateKey,&nbsp;hash&nbsp;types.Hash)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;&amp;MockExpectedSig{t:&nbsp;f.t,&nbsp;signature:&nbsp;signature,&nbsp;pk:&nbsp;pk,&nbsp;hash:&nbsp;hash}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;f.sigs&nbsp;=&nbsp;append(f.sigs,&nbsp;ret)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(f&nbsp;*MockSigner)&nbsp;Sign(pk&nbsp;*rsa.PrivateKey,&nbsp;hash&nbsp;*types.Hash)&nbsp;(*types.Signature,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;:=&nbsp;f.sigs[f.next]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;pk&nbsp;!=&nbsp;r.pk&nbsp;{&nbsp;//&nbsp;this&nbsp;is&nbsp;a&nbsp;pointer&nbsp;comparison,&nbsp;which&nbsp;is&nbsp;almost&nbsp;undoubtedly&nbsp;valid&nbsp;<b>for</b>&nbsp;tests<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;f.t.Log("primary&nbsp;keys&nbsp;did&nbsp;not&nbsp;match")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;f.t.Fail()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(r.hash,&nbsp;*hash)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;f.t.Log("hash&nbsp;was&nbsp;not&nbsp;correct")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;f.t.Fail()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;f.next++<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;(*types.Signature)(&amp;r.signature),&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;MockExpectedSig&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;t&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*testing.T<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*rsa.PrivateKey<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hash&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;types.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;signature&nbsp;[]byte<br/>
+}<br/>
+</span>
+</blockquote>
+This is simpler than its equivalent hasher, because there is no need to "customize" the expected signatures: we know the input and provide the output at initialization.  Other than that, we have an interface, a "live" version corresponding to the <tt>rsa.SignPSS</tt> method with specific customizations, and then the mock works in the expected way, handling <tt>Expect</tt> and <tt>Sign</tt>.  Again, the mock takes a pointer to the testing environment so that it can cause the tests to fail.<br/>
+<h2>Building Subsequent Blocks
+</h2>
+So much for Block 0.  It is necessary, but it is not a chain.  Fortunately, however, it represents most of the work that we have to do.  To demonstrate this, let's add another test case.  I'm going to refactor the (shared) initialization out of the test cases so that I don't duplicate it (the extracted <tt>setup</tt> function is not shown).<br/>
+<br/>
+This test case just tests that we can chain the blocks together; the block does not contain any messages.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestBuildingSubsequentBlockWithNoMessages(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;setup(t)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mock1.ExpectString(string(prevID))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mock1.ExpectString(nodeName.String()&nbsp;+&nbsp;"\n")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mock1.ExpectTimestamp(buildTo)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;prev&nbsp;:=&nbsp;records.Block{ID:&nbsp;prevID}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;block0,&nbsp;_&nbsp;:=&nbsp;blocker.Build(buildTo,&nbsp;&amp;prev,&nbsp;nil)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.PrevID,&nbsp;prevID)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Block1&nbsp;should&nbsp;have&nbsp;a&nbsp;previous&nbsp;block&nbsp;id&nbsp;%v,&nbsp;not&nbsp;%v",&nbsp;prevID,&nbsp;block0.PrevID)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;block0.UpUntil&nbsp;!=&nbsp;buildTo&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;block&nbsp;time&nbsp;was&nbsp;not&nbsp;correct")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(block0.Txs)&nbsp;!=&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Block0&nbsp;should&nbsp;not&nbsp;have&nbsp;any&nbsp;messages")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.ID,&nbsp;retHash)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;computed&nbsp;hash&nbsp;was&nbsp;incorrect")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.Signature,&nbsp;retSig)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Logf("expected&nbsp;sig:&nbsp;%v\n",&nbsp;retSig)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Logf("actual&nbsp;sig:&nbsp;&nbsp;&nbsp;%v\n",&nbsp;block0.Signature)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;computed&nbsp;signature&nbsp;was&nbsp;incorrect")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCK_LATER_EMPTY:internal/block/blocker_test.go
+</p>We can then make this test pass by using the <tt>ID</tt> of the previous block as the <tt>PrevID</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(b&nbsp;Blocker)&nbsp;Build(to&nbsp;types.Timestamp,&nbsp;last&nbsp;*records.Block,&nbsp;txs&nbsp;[]records.StoredTransaction)&nbsp;(*records.Block,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;:=&nbsp;"&lt;none&gt;"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lastID&nbsp;types.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;last&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;=&nbsp;last.String()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;lastID&nbsp;=&nbsp;last.ID<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Building&nbsp;block&nbsp;before&nbsp;%s,&nbsp;following&nbsp;%s&nbsp;with&nbsp;%d&nbsp;records\n",&nbsp;to.IsoTime(),&nbsp;ls,&nbsp;len(txs))<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;b.hasher.NewHasher()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(lastID)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte(b.name.String()))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte("\n"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(to.AsBytes())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hash&nbsp;:=&nbsp;hasher.Sum(nil)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sig,&nbsp;err&nbsp;:=&nbsp;b.signer.Sign(b.pk,&nbsp;(*types.Hash)(&amp;hash))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;records.Block{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ID:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hash,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;UpUntil:&nbsp;&nbsp;&nbsp;to,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;BuiltBy:&nbsp;&nbsp;&nbsp;b.name,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PrevID:&nbsp;&nbsp;&nbsp;&nbsp;lastID,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Txs:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nil,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Signature:&nbsp;*sig,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},&nbsp;nil<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCK_LATER_EMPTY:internal/block/blocker.go
+</p><h2>Including Messages in a Block
+</h2>
+Believe it or not, we do now have a blockchain - a chain of blocks.  But sadly, there are no messages included in the chain.  So let's add that and then we will have a functioning, single-node blockchain.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;TestBuildingSubsequentBlockWithTwoMessages(t&nbsp;*testing.T)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;setup(t)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mock1.ExpectString(string(prevID))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mock1.ExpectString(nodeName.String()&nbsp;+&nbsp;"\n")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mock1.ExpectTimestamp(buildTo)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;prev&nbsp;:=&nbsp;records.Block{ID:&nbsp;prevID}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m1id&nbsp;:=&nbsp;types.Hash([]byte("msg1"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m2id&nbsp;:=&nbsp;types.Hash([]byte("msg2"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mock1.ExpectHash(m1id)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mock1.ExpectHash(m2id)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg1&nbsp;:=&nbsp;records.StoredTransaction{TxID:&nbsp;m1id}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg2&nbsp;:=&nbsp;records.StoredTransaction{TxID:&nbsp;m2id}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;block0,&nbsp;_&nbsp;:=&nbsp;blocker.Build(buildTo,&nbsp;&amp;prev,&nbsp;[]records.StoredTransaction{msg1,&nbsp;msg2})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.PrevID,&nbsp;prevID)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Block1&nbsp;should&nbsp;have&nbsp;a&nbsp;previous&nbsp;block&nbsp;id&nbsp;%v,&nbsp;not&nbsp;%v",&nbsp;prevID,&nbsp;block0.PrevID)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;block0.UpUntil&nbsp;!=&nbsp;buildTo&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;stored&nbsp;block&nbsp;time&nbsp;was&nbsp;not&nbsp;correct")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(block0.Txs)&nbsp;!=&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("Block0&nbsp;should&nbsp;not&nbsp;have&nbsp;any&nbsp;messages")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.ID,&nbsp;retHash)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;computed&nbsp;hash&nbsp;was&nbsp;incorrect")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!bytes.Equal(block0.Signature,&nbsp;retSig)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Logf("expected&nbsp;sig:&nbsp;%v\n",&nbsp;retSig)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Logf("actual&nbsp;sig:&nbsp;&nbsp;&nbsp;%v\n",&nbsp;block0.Signature)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.Fatalf("the&nbsp;computed&nbsp;signature&nbsp;was&nbsp;incorrect")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCK_LATER_MSGS:internal/block/blocker_test.go
+</p>And then add the code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(b&nbsp;Blocker)&nbsp;Build(to&nbsp;types.Timestamp,&nbsp;last&nbsp;*records.Block,&nbsp;txs&nbsp;[]records.StoredTransaction)&nbsp;(*records.Block,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;:=&nbsp;"&lt;none&gt;"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lastID&nbsp;types.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;last&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ls&nbsp;=&nbsp;last.String()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;lastID&nbsp;=&nbsp;last.ID<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Building&nbsp;block&nbsp;before&nbsp;%s,&nbsp;following&nbsp;%s&nbsp;with&nbsp;%d&nbsp;records\n",&nbsp;to.IsoTime(),&nbsp;ls,&nbsp;len(txs))<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;b.hasher.NewHasher()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(lastID)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte(b.name.String()))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write([]byte("\n"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(to.AsBytes())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;m&nbsp;:=&nbsp;range&nbsp;txs&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasher.Write(m.TxID)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hash&nbsp;:=&nbsp;hasher.Sum(nil)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sig,&nbsp;err&nbsp;:=&nbsp;b.signer.Sign(b.pk,&nbsp;(*types.Hash)(&amp;hash))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;records.Block{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ID:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hash,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;UpUntil:&nbsp;&nbsp;&nbsp;to,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;BuiltBy:&nbsp;&nbsp;&nbsp;b.name,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PrevID:&nbsp;&nbsp;&nbsp;&nbsp;lastID,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Txs:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nil,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Signature:&nbsp;*sig,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},&nbsp;nil<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>BLOCK_LATER_MSGS:internal/block/blocker.go
+</p>And we have working tests of a working blocker.  Sadly, we don't have a working application.  For that, we need to implement the journal functions to remember and retrieve messages.  Next time.<br/>
+<h2>Running Tests in VSCode
+</h2>
+Thanks to  <a href='https://stackoverflow.com/questions/68808036/vscode-run-all-go-tests-in-folder-with-launch-configuration'>this article</a> I was finally able to figure out how to launch my unit tests in the VSCode debugger <tt>launch.json</tt> configuration.<br/>
+<br/>
+It would seem that the issue has something to do with <tt>dlv</tt> which I've seen referenced a number of times but not actually delved into (pun intended, I think).  So I now have this testing target:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;"configurations": [{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"name": "test",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"type": "go",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"request": "launch",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"mode": "test",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"program": "${workspaceFolder}/internal/block"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+</span>
+</blockquote>
+It's sad that this is not what the tool automatically generates.<br/>
+<h2>Refactoring and Tidying Up
+</h2>
+While doing all of this, I've noticed some things about the code that I don't like anymore.  This is basically because my understanding of Go - particularly around what does and does not constitute a "pointer value" - has improved, and I've been taking addresses of things that basically are pointers, or of things like <tt>Timestamp</tt>s that are essentially just 64-bit quantities.<br/>
+<br/>
+I also fixed a bunch of minor annoyances and mistypings, and I also added tests for the hashing and signature functions that previously weren't tested in <tt>resolver_test.go</tt>: you will notice that some specifically test that the right things are hashed and signed, although others gloss over it; meanwhile the signature test uses the "live" hasher and signer so that it can verify the signature.<br/>
+<br/>
+If you're interested in this, you can see what I did in the commit tagged <tt>REFACTOR_POINTER_THINGS</tt>.<br/>

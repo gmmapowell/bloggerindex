@@ -1,0 +1,86 @@
+So, time to start writing some code.  Or, at least copying it.<br/>
+<br/>
+I created a new directory in the ignorance repository, called <tt>vscode-java</tt>.  This is where I'm going to put the VSCode half of the language server - the client if you will.  As trailed in the last post, my starting point is going to be copying the <tt>contentprovider</tt>&nbsp;sample and simplifying it.  So that's the code that I copied.<br/>
+<br/>
+And then I went through "simplifying" it - i.e. deleting most of the actual code so that I was just left with the syntax highlighting portion.  I then copied in a couple of sample text files from my own repository.  And obviously I had to run <tt>npm install</tt>&nbsp;and open it in VSCode.<br/>
+<h2>How Syntax Highlighting Works</h2>
+The instructions on &nbsp;<a href='https://code.visualstudio.com/api/language-extensions/syntax-highlight-guide'>configuring syntax highlighting in the Microsoft documentation</a>&nbsp;are actually quite clear, but not very exhaustive.  Mainly it seems to defer most of the details to "it's the same as TextMate" without referencing anything.<br/>
+<br/>
+The official word on TextMate grammars appears to be &nbsp;<a href=''>this document</a>, but it's not very detailed itself.  I haven't managed (yet) to find any more introductory work.<br/>
+<br/>
+The key thing seems to be to configure language and grammar contributions in <tt>package.json</tt>, so I did this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+"contributes": {<br/>
+&nbsp;&nbsp;"languages": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"id": "flas",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"extensions": [ ".fl" ]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"id": "flas-st",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"extensions": [ ".st" ]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;],<br/>
+&nbsp;&nbsp;"grammars": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"language": "flas",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"path": "./syntax/flas.json",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"scopeName": "source.flas"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"language": "flas-st",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"path": "./syntax/flas-st.json",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"scopeName": "source.flas-st"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;]<br/>
+}<br/>
+</span>
+</blockquote>
+Here I appear to be defining two languages, but that's just because I have two types of file for my language: the main files have extension <tt>.fl</tt>&nbsp;and the system tests have <tt>.st</tt>.  Each of these has its own grammar.  The grammars are placed in files under the syntax directory and each has its own scope name for theming purposes.<br/>
+<h2>Defining the Grammars</h2>
+The grammars are defined in JSON approximately in line with the description of "TextMate grammars" insofar as I understand it (not a lot as yet).  I'm sure it will become clearer as I dig in more.  Sadly, the syntax is sufficiently opaque as to discourage you from learning by example.<br/>
+<br/>
+However, this is an excerpt of one of the grammars I defined.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+{<br/>
+&nbsp;&nbsp;"name": "flas",<br/>
+&nbsp;&nbsp;"scopeName": "source.flas",<br/>
+&nbsp;&nbsp;"patterns": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{ "include": "#comment" },<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{ "include": "#contract-intro"}<br/>
+&nbsp;&nbsp;],<br/>
+&nbsp;&nbsp;"repository" : {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"comment": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"name": "comment.line.file",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"match": "^[^ \t].*$"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"contract-intro": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"begin": "\tcontract\\b",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"beginCaptures": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"0": { "name": "keyword.intro" }<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"end": "(//.*$|$)",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"name": "statement.contract",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"patterns": [{"include":"#typename"}]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+The <tt>name</tt>&nbsp;and <tt>scopeName</tt>&nbsp;match the <tt>language</tt>&nbsp;and <tt>scopeName</tt>&nbsp;from the <tt>package.json</tt>.  Failure to match both invalidates the grammar and it will not be used for syntax highlighting.  The <tt>patterns</tt>&nbsp;array defines a set of productions or rules that can occur at the top level.  In spite of being defined by regular expressions, there is an element of grammar productions to this, and it is certainly NOT the case that each regular expression just matches what it feels like.<br/>
+<br/>
+The <tt>repository</tt>&nbsp;allows you to define more complex, (possibly recursively) nested rules.  The <tt>#include</tt>&nbsp;syntax says that instead of specifying a specific pattern it is possible to delegate to a rule in the repository.  The reference to the rule name must begin with a <tt>#</tt>, while the rule name itself does not;  I'm not sure why.  The <tt>patterns</tt>&nbsp;array both at the top level and within a repository definition is an array, <i>any</i>&nbsp;of which of the patterns may match some or all of the portion of the inner text, but it is not possible for them to match overlapping text.<br/>
+<br/>
+It's also important to realize that the <tt>begin</tt>&nbsp;and <tt>end</tt>&nbsp;patterns are <i>not</i>&nbsp;part of the body of the rule and so are not included in the sub-matching of the <tt>patterns</tt>&nbsp;array but rather have separate logic to style them (<tt>beginCaptures</tt>&nbsp;and <tt>endCaptures</tt>).<br/>
+<h2>Debugging</h2>
+If reading (and writing) these grammars is hard, figuring out what is going on - and wrong - is insanely hard.  First off, every time you make a change to any of the grammar files, you need to restart the Extension instance.  This is done by using <tt>Sh-F5</tt>&nbsp;to stop the current instance and then <tt>F5</tt>&nbsp;to start a new instance.<br/>
+<br/>
+It is then possible to see the consequences of your actions.  If you're fortunate, you will see visual effects on the screen.  If not, or if you just want clarity about what happened, it's possible to bring up the Token Inspector to see what happens.  In the extension window, type <tt>M-Sh-P</tt>&nbsp;to bring up the command window and then type some portion of <tt>Developer: Inspect Editor Tokens and Scopes</tt>.  Selecting this pops up a window which shows which rules were applied at the current location.  To choose a different location, simply click there (unless it's under the popup window, in which case you may need to resort to trickery such as clicking elsewhere first or using the keyboard).  To dismiss the window, press <tt>ESC</tt>.<br/>
+<br/>
+On the upside, every time you restart, VSCode picks up from where it left off, so you don't need to go through the steps of re-opening the relevant windows.  It also learns fairly quickly that you want to use the Token Inspector and suggests it sooner.  And of course, if you are desperate, you can bind it to a simple keyboard shortcut.<br/>
+<h2>Conclusion</h2>
+Actually wiring up syntax highlighting was surprisingly easy.  Getting the patterns to work was not.  The complete lack of any tooling (at least in VSCode) that points out errors or failings was really annoying.  Some things that particularly caught me out were forgetting the <tt>#</tt>&nbsp;when referencing a rule in the repository; not doubling the backslash characters before special characters (such as <tt>\b</tt>) in regular expressions (but note that this is <i>not</i>&nbsp;wanted for <tt>\t</tt>, which is a tab character); the <tt>begin</tt>&nbsp;and <tt>end</tt>&nbsp;syntax along with the fact that they are not included in the inner patterns; and the fact that regular expressions do not overlap.<br/>
+<br/>
+I need to spend considerably more time looking into the syntax and trying to figure out how to use it to reasonably describe a quite complex "context sensitive" grammar using this weird mixture of regular expressions and production rules.  But that is more for the "real world" than it is for this blog (although I may come back here if I have any wisdom to distill), and in the meantime it is time to move on to the task of integrating with a Java back end.<br/>

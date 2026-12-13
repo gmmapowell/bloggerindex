@@ -1,0 +1,39 @@
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/using-api-gateway-with-java.html"><i>Go to the Table of Contents for the Java API Gateway</i></a><br />
+<br />
+Logging is an important means of being able to determine what is going on in any system.&nbsp; This is particularly true for otherwise opaque systems in the cloud.<br />
+<br />
+API Gateway offers the ability to log through <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Cloudwatch</span> by providing the handler with a <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">Context</span> object containing a logging service in its <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">getLogger</span> property.&nbsp; We can obtain this in our handler, wrap it in a "generic" interface (to log a string) and then pass that to any userspace handlers that want it.<br />
+<br />
+These changes are tagged <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">AWS_GATEWAY_LOGGING</span> in the repository.<br />
+<br />
+So, in TDAHandler we add this constructor:<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; outline: none; padding: 0px;"><span style="color: #333333; font-family: monospace , monospace;"><span style="font-size: 12px; white-space: pre-wrap;">  ServerLogger logger = new AWSLambdaLogger(cx.getLogger());</span></span><span style="color: rgba(0 , 0 , 0 , 0); font-family: monospace , monospace;"><span style="white-space: pre-wrap;">
+</span></span></code></pre>
+The AWSLambdaLogger is define as:<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public class AWSLambdaLogger implements ServerLogger {
+  private final LambdaLogger logger;
+
+  public AWSLambdaLogger(LambdaLogger logger) {
+    this.logger = logger;
+  }
+
+  @Override
+  public void log(String string) {
+    logger.log(string);
+  }
+}
+</code></pre>
+Finally, in ProcessorRequest we pass it off to anybody who asks for it by implementing the DesiresLogger interface:<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; outline: none; padding: 0px;"><span style="color: #333333; font-family: monospace , monospace;"><span style="font-size: 12px; white-space: pre-wrap;">  if (handler instanceof DesiresLogger) {
+    ((DesiresLogger)handler).provideLogger(logger);
+  }</span></span><span style="color: rgba(0 , 0 , 0 , 0); font-family: monospace , monospace;"><span style="white-space: pre-wrap;">
+</span></span></code></pre>
+It would, of course, be possible to integrate this with frameworks such as SLF4J by providing a suitable implementation of the concrete classes.&nbsp; This is left as an exercise to the reader (but look at <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">aws-lambda-java-log4j</span>).<br />
+<br />
+If you don't have access to "the context" you can still log.&nbsp; You just need to obtain the logger from a static method on LambdaRuntime:<br />
+<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">LambdaLogger logger = LambdaRuntime.getLogger();
+</code></pre>
+One thing to note (if you are unused to Cloudwatch Logging): it often takes a while for logging to work its way through Amazon's cloud.&nbsp; This can be very distracting, particularly since a lot of issues never seem to get logged at all.&nbsp; How do you determine if a log failed to get through, or just hasn't come through yet?&nbsp; And having to wait a minute or two (sometimes more) for feedback on what just went wrong can kill productivity.&nbsp; Sadly, I don't have a solution for&nbsp; this other than to "test" as little as possible on AWS and to always assume that every time you push everything except the environment is perfect.&nbsp; And then to change the environment as little as possible, and always in small steps so that it is always "green" to "green" and any time you do see a failure, you know what the problem "must be".<br />
+<br />
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/handling-websocket-traffic.html">Next: Getting Started with Websockets</a>

@@ -1,0 +1,235 @@
+I claim that all the "hardcore" code we need has now been written; all we need to do is couple the two halves together.<br/>
+<br/>
+Flicking back to what we did with Neptune, we have functions <tt>ConnectEndpoint</tt> and <tt>DisconnectEndpoint</tt>.  To use these, we need a db endpoint address, a user id and a connection id.  We don't have the db endpoint in our new lambdas, but we can easily provide that (through hardcoding or otherwise).  As I look at this code, I see that it has been written based on the assumption it is running within a one-shot <tt>main</tt> routine, so I think some refactoring will need to be done there to make it work with the more long-term model expected by the lambdas.<br/>
+<br/>
+For the publisher, we have the <tt>FindStockWatchers</tt> method, which again opens the database internally, so again needs to be refactored.  In looking through this, I realized that I don't have any code to update the stock price in DynamoDB, so I will need to add a "hardcore" function to do that, although strictly that isn't necessary to complete the update and publication tasks.  The calls to <tt>openDynamo</tt> also need to be moved up to avoid repeatedly opening dynamo connections. And then we have all the publication code in the <tt>publish</tt> lambda we wrote last time.<br/>
+<br/>
+OK, let's get to it.<br/>
+<br/>
+I did all the refactoring and checked it in as <tt>NEPTUNE_EXTRACT_OPEN</tt>.<br/>
+<h2>Wiring up the watcher
+</h2>
+The handler in the websocket listener is a piece of code which follows a somewhat confusing pattern.  The handler function is only called once for any <i>given</i> client, because our clients only send one message to the server; but it may be called multiple times for <i>different</i> clients.  So, when it is called, it may have been called before, or it may not.  We thus make the provisioning of resources conditional on them not already existing.  It is, however, my firm belief that the code does not need to handle multi-threading; if AWS needs higher throughput it creates multiple instances of a lambda; it does not invoke the same one multiple times in parallel.<br/>
+<br/>
+On the other hand, every time it is invoked, it will have a different connection id.<br/>
+<br/>
+The first responsibility of the lambda is to make sure that all of the AWS client connections are in place; so we need to open neptune and dynamo.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;sender&nbsp;*client.Sender<br/>
+<b>var</b>&nbsp;nepcli&nbsp;*neptunedata.Client<br/>
+<b>var</b>&nbsp;dyncli&nbsp;*dynamodb.Client<br/>
+<br/>
+<b>func</b>&nbsp;handleRequest(ctx&nbsp;context.Context,&nbsp;event&nbsp;events.APIGatewayWebsocketProxyRequest)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;nepcli&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;err&nbsp;error<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nepcli,&nbsp;err&nbsp;=&nbsp;neptune.OpenNeptune("user-stocks")<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;open&nbsp;neptune")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;dyncli&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;err&nbsp;error<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dyncli,&nbsp;err&nbsp;=&nbsp;dynamo.OpenDynamo()<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;open&nbsp;dynamo")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;sender&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sender&nbsp;=&nbsp;client.NewSender(event.RequestContext.DomainName,&nbsp;event.RequestContext.Stage)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CONNECTING_PARTS:neptune/lambda/watch/main.go
+</p>Then we basically rewrite all of the code to respond to the user connection:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"user":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("request&nbsp;<b>for</b>&nbsp;stocks&nbsp;<b>for</b>&nbsp;%s\n",&nbsp;request.Userid)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;neptune.ConnectEndpoint(nepcli,&nbsp;request.Userid,&nbsp;event.RequestContext.ConnectionID)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Failed&nbsp;to&nbsp;record&nbsp;connection&nbsp;id&nbsp;<b>for</b>&nbsp;%s&nbsp;in&nbsp;neptune:&nbsp;%v\n",&nbsp;request.Userid,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;stocks,&nbsp;err&nbsp;:=&nbsp;neptune.FindWatchedStocks(nepcli,&nbsp;request.Userid)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Failed&nbsp;to&nbsp;find&nbsp;stocks&nbsp;<b>for</b>&nbsp;%s:&nbsp;%v\n",&nbsp;request.Userid,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;quotes,&nbsp;err&nbsp;:=&nbsp;dynamo.FindStockPrices(dyncli,&nbsp;"Stocks",&nbsp;stocks)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Failed&nbsp;to&nbsp;find&nbsp;stock&nbsp;prices&nbsp;<b>for</b>&nbsp;%s&nbsp;(%v):&nbsp;%v\n",&nbsp;request.Userid,&nbsp;stocks,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;payload&nbsp;[]client.Quote<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;t,&nbsp;p&nbsp;:=&nbsp;range&nbsp;quotes&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;payload&nbsp;=&nbsp;append(payload,&nbsp;client.Quote{Ticker:&nbsp;t,&nbsp;Price:&nbsp;p})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;sender.SendTo(event.RequestContext.ConnectionID,&nbsp;payload)<br/>
+</span>
+</blockquote>
+</span><p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CONNECTING_PARTS:neptune/lambda/watch/main.go
+</p>Here, it first records the new connection in Neptune; then it asks Neptune to find all the stocks that are watched by this user; then it turns to Dynamo and finds the prices of all those stocks; it then constructs the payload by turning those into an appropriate list (there is an obvious refactoring to be done here to smooth the two data models); and then it sends that payload back to the newly opened connection.<br/>
+<h2>Wiring up the publisher
+</h2>
+In the publisher, we have a somewhat different pattern.  The client here is a single-shot: that is, it is invoked exactly once for each HTTP gateway request.  But again, the lambda itself is long lived and needs to consider that it might be called multiple times.  This being the case, it again needs to open the databases just the once.<br/>
+<br/>
+After that, it has two responsibilities: first it must update the dynamo database so that any clients which join after this will see the updated price, and then it must find and notify all the clients which are already connected.<br/>
+<br/>
+The publisher starts off in exactly the same way as the watcher (which suggests a refactoring: move more code into internal, extract the (different) error handling, create a shared base class):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;sender&nbsp;*client.Sender<br/>
+<b>var</b>&nbsp;nepcli&nbsp;*neptunedata.Client<br/>
+<b>var</b>&nbsp;dyncli&nbsp;*dynamodb.Client<br/>
+<br/>
+<b>func</b>&nbsp;handleRequest(ctx&nbsp;context.Context,&nbsp;event&nbsp;events.APIGatewayV2HTTPRequest)&nbsp;(events.APIGatewayV2HTTPResponse,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;nepcli&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;err&nbsp;error<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nepcli,&nbsp;err&nbsp;=&nbsp;neptune.OpenNeptune("user-stocks")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;open&nbsp;neptune")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;events.APIGatewayV2HTTPResponse{StatusCode:&nbsp;500,&nbsp;Body:&nbsp;"could&nbsp;not&nbsp;open&nbsp;neptune"},&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;dyncli&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;err&nbsp;error<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dyncli,&nbsp;err&nbsp;=&nbsp;dynamo.OpenDynamo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;open&nbsp;dynamo")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;events.APIGatewayV2HTTPResponse{StatusCode:&nbsp;500,&nbsp;Body:&nbsp;"could&nbsp;not&nbsp;open&nbsp;dynamo"},&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;sender&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sender&nbsp;=&nbsp;client.NewSender("n2n2psybtd.execute-api.us-east-1.amazonaws.com",&nbsp;"development")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CONNECTING_PARTS:neptune/lambda/publish/main.go
+</p>The code to retrieve the information from the form and build the quotes is preserved, and then the rest of the handler is basically rewritten:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;updater,&nbsp;err&nbsp;:=&nbsp;dynamo.NewUpdater(dyncli)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;create&nbsp;updater")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;events.APIGatewayV2HTTPResponse{StatusCode:&nbsp;500,&nbsp;Body:&nbsp;"could&nbsp;not&nbsp;create&nbsp;updater"},&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;q&nbsp;:=&nbsp;range&nbsp;quotes&nbsp;{<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;s&nbsp;:=&nbsp;model.Stock{Symbol:&nbsp;q.Ticker,&nbsp;Price:&nbsp;q.Price}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;updater.Update("Stocks",&nbsp;s)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;update&nbsp;price&nbsp;<b>for</b>&nbsp;%s:&nbsp;%v\n",&nbsp;q.Ticker,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;conns,&nbsp;err&nbsp;:=&nbsp;neptune.FindStockWatchers(nepcli,&nbsp;q.Ticker)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;recover&nbsp;watchers&nbsp;<b>for</b>&nbsp;%s:&nbsp;%v\n",&nbsp;q.Ticker,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;conn&nbsp;:=&nbsp;range&nbsp;conns&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;quotes&nbsp;%v;&nbsp;sending&nbsp;to&nbsp;%s\n",&nbsp;quotes,&nbsp;conn)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;sender.SendTo(conn.ConnectionId,&nbsp;quotes)<br/>
+</span>
+</blockquote>
+</span><p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CONNECTING_PARTS:neptune/lambda/publish/main.go
+</p>We create a new <tt>Updater</tt>, which is a new class based on <tt>Inserter</tt> (in fact, because of the semantics of DynamoDB it is in fact identical) which is designed to update an existing item.<br/>
+<br/>
+We then scan through all the quotes we have been asked to update, first notifying Dynamo of the new price, then asking Neptune for all the watchers for this stock.<br/>
+<br/>
+Finally, we scan through the list of watchers and send the latest quotes package to all of them.<br/>
+<h2>Cleaning up errors
+</h2>
+For completeness, the lambda should handle the <tt>$disconnect</tt> route for when the client disconnects, but I can't really be bothered.  But we really do need to handle the error case when we send to a client which reports that the connection has disappeared and call the <tt>neptune.DisconnectEndpoint</tt> method.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;sender.SendTo(conn.ConnectionId,&nbsp;quotes)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Failed&nbsp;to&nbsp;send&nbsp;to&nbsp;connection&nbsp;id&nbsp;%s&nbsp;<b>for</b>&nbsp;%s&nbsp;in&nbsp;neptune:&nbsp;%v\n",&nbsp;conn.ConnectionId,&nbsp;conn.User,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;neptune.DisconnectEndpoint(nepcli,&nbsp;conn.ConnectionId)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;disconnecting&nbsp;%s&nbsp;<b>for</b>&nbsp;%s:&nbsp;%v\n",&nbsp;conn.ConnectionId,&nbsp;conn.User,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_CONNECTING_PARTS:neptune/lambda/publish/main.go
+</p>This ensures that we don't end up with an ever-increasing graph full of dead connections.<br/>
+<h2>Getting it to Work
+</h2>
+Writing code is one thing; getting it to work, especially in a pernicious environment like AWS Lambdas within VPCs is a different matter.  For me, the only realistic way to do this is to add lots of tracing so that you know where it is falling down.  I'm not going to show you my tracing statements here, but they're in the repository under the tag <tt>NEPTUNE_GETTING_WORKING</tt>.<br/>
+<br/>
+When we try to run the code, it hangs and eventually we receive a message that the lambda has timed out.  Adding the appropriate tracing leads us to the conclusion that it is timing out trying to find the db cluster endpoints.  There are a handful of quick things to think when this happens: permissions and connectivity are the top two.  On this occasion, I believe I have solved all my connectivity problems with IPv6 and the egress-only gateway.  So, it must be permissions.  And just thinking that makes me think, "oh, yeah, I don't have neptune permissions on my lambdas".  When I was doing it before, by hand, I was doing everything as my admin user who has all the privileges.<br/>
+<br/>
+Looking at  <a href='https://docs.aws.amazon.com/neptune/latest/userguide/security-iam-access-managed-policies.html'>the documentation</a>, there are a number of managed policies I can apply to quickly get up to speed.  So let's add some permissions and see what happens.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+Specific&nbsp;things&nbsp;not&nbsp;covered&nbsp;in&nbsp;the&nbsp;managed&nbsp;policies<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;"rds:DescribeDBClusterEndpoints"&nbsp;"*"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;policy&nbsp;"NeptuneFullAccess"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;policy&nbsp;"AmazonDynamoDBFullAccess"<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_GETTING_WORKING:neptune/dply/infrastructure.dply
+</p>But this doesn't make any difference.  I actually did this in two stages - I didn't realize that for some reason, in the long list of permissions included in the <tt>NeptuneFullAccess</tt> policy, <tt>rds:DescribeDBClusterEndpoints</tt> is nowhere to be seen so I added that separately.<br/>
+<br/>
+At which point, I go back to connectivity.  It turns out that the calls to the neptune management API don't operate over IPv6 (what????), so our IPv6 egress-only gateway does not work to route traffic to the neptune management API (really????).  I am getting so frustrated by all this.  I am sure there are reasons for it, but I just cannot imagine what they are, especially when you <b>have</b> to put your neptune instances inside a VPC.<br/>
+<br/>
+Well, at this point in life, I just want to get this done.  This discovery is the "best" way of finding the endpoints, but we could also use configuration, or, even, hardcoding.  That seems the easiest thing to get working, so I'll do that.  Now, I run into the problem that the endpoint cannot be reached.  There's a simple reason for that: I don't have an instance running.  But I have a deployer rule to fix that, and in 20 minutes I can have an instance up and running.<br/>
+<br/>
+Ok, now I can take one furhter step and interact with neptune.  But my lambda still hangs when it attempts to connect to Dynamo.  Aaargh.  Aagain, it would seem Dynamo does not support IPv6, but a different approach seems to be applicable here, using a  <a href='https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-ddb.html'>service gateway endpoint</a>.  These are free and it would seem available for some services and not others.  Dynamo is one which is supported, so let's add that to our VPC.<br/>
+<br/>
+And, as if by magic, I suddenly see stock prices in my watcher.<br/>
+<h2>And Publishing
+</h2>
+So now, let's see if the publisher works.  Hopefully, the permissions will be shared because we are using the same role.  And hopefully the connectivity issues have all been resolved, and the change we made to <tt>OpenNeptune</tt> above was refactored into common code.<br/>
+<br/>
+Lo and behold it works first time!  In the browser window, the stock prices update.<br/>
+<br/>
+On the other hand, the response to curl shows an error:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{"message":"Internal Server Error"}<br/>
+</span>
+</blockquote>
+but on examining the log, that's because some of the connections dropped.  That is probably a false error and should not be reported, but I cannot be bothered to tidy up that loose end at this point.  I'm done: the one that is currently open worked and saw the updates.  Yay!  I sense an overwhelming sense of relief!<br/>
+<h2>Conclusion
+</h2>
+We have been able to build an end-to-end process for publishing stock prices to websocket listeners, using neptune to keep track of all the links.<br/>
+<br/>
+If it wasn't obvious, there are a whole host of sloppy corners in this code; for example, the combination of updating multiple stock prices at once, sending the entire packet to all subscribers, and having the web app just happily insert any "new" stocks it finds means that apps display ever more stocks that users aren't actually interested in.  It is left as an exercise to the reader to (a) choose an appropriate solution to this problem and (b) implement it, all while (c) refactoring everything to remove duplication of quote objects and payloads. I also didn't circle back and sort out the green/red fade when stock prices change.  It may or may not work for green; it won't work for red.<br/>
+<h2>Final Thoughts
+</h2>
+So if you really want to use a graph database, it's clear how to use Neptune to get some simple work done, and more complex queries are just extensions of that.<br/>
+<br/>
+Of course, in general, you don't want to "use a graph database", you want to solve  a problem in the real world. And in this case I want to solve a problem identifying relationships.<br/>
+<br/>
+I've shown how I can model that in Neptune, but I also know how to model it in a plain old relational database. These have a bad rap in cloud computing circles, but, having done what I've done here, I've come to the following conclusions:<br/>
+<ul>
+  <li>whether I use Neptune or Aurora, I need to use two databases:
+  <li>neither solution scales seamlessly across regions;
+  <li>both cost money to keep servers live continuously, and, indeed, Aurora seems cheaper;
+  <li>it seems that Neptune is, in fact, built on top of a relational database;
+  <li>the claim seems to be that Aurora has better IPv6 support.
+</ul>
+That being the case, I think I'm just going to use Aurora and develop locally with Postgres. I'll probably work through this same sample code, but won't blog in detail about it.<br/>

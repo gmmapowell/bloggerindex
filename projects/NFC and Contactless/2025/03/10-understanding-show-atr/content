@@ -1,0 +1,87 @@
+<br/>
+Now that we can run the provided samples in Go, let's try and understand what they do.  I'm going to start with <tt>show-atr</tt> because I think I basically understand what it's trying to do and it works by itself, without requiring me to figure out how to ask it to do what I want it to do.<br/>
+<br/>
+I managed to find out on Google back in Episode 1 that ATR was an abbreviation for  <a href='https://buzz.smartcardfocus.com/smart-card-terminology-explained/'>Answer to Reset</a> and looking at that reference, it seems that when the card is first detected, the "reset" command is sent from the reader to the card and it "responds with a dozen or more bytes of data known as the Answer To Reset (ATR). This is usually a fixed sequence for any particular make and model of card, and is intended to tell the reader/system some (limited) information about the card and its capabilities, for example the maximum speed it can operate at, and its preferred voltage and clock frequency".<br/>
+<h2>Main Code
+</h2>
+So here's the code for <tt>show-atr</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+func main() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ctx, err := smartcard.EstablishContext()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if err != nil {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;panic(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;defer ctx.Release()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("\nWaiting for card...")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;reader, err := ctx.WaitForCardPresent()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if err != nil {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;panic(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;card, err := reader.Connect()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if err != nil {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;panic(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("\n\nATR: %s\n\n", card.ATR())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;card.Disconnect()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("Please remove card")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;reader.WaitUntilCardRemoved()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("\n\n")<br/>
+}<br/>
+</span>
+</blockquote>
+So, ignoring the error handling and the fact that <tt>Release</tt> is called in <tt>defer</tt>, we have:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ctx := smartcard.EstablishContext()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;reader := ctx.WaitForCardPresent()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;card := reader.Connect()<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;atr := card.ATR()<br/>
+<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;card.Disconnect()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;reader.WaitUntilCardRemoved()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ctx.Release()<br/>
+</span>
+</blockquote>
+In other words:<br/>
+<ul>
+  <li>Establish a "context"
+  <li>Wait for a card to be present, then we have a "reader"
+  <li>Ask the reader to "Connect"
+  <li>Read the "Answer to Reset"
+  <li>Disconnect the card (reversing "Connect")
+  <li>Wait for the card to be "removed"
+  <li>Release the "context"
+</ul>
+<h2>Build Constraints
+</h2>
+Looking around the code, I notice that there are two different implementations of the function <tt>EstablishContext</tt> in <tt>smartcard</tt>.  Which one gets called?  It turns out that there are two different "builds" here, one for Windows (using WINSCard) and one for Linux (using PCSC-Lite and the <tt>pcscd</tt> daemon).  Which is used depends on the operating system that the application is being compiled for, which in turn, is determined by a comment at the top of the file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+// +build windows<br/>
+</span>
+</blockquote>
+After some googling, I discovered  <a href='https://pkg.go.dev/cmd/go#hdr-Build_constraints'>this description</a> in the Go documentation which doesn't seem to exactly match what was done here, but close enough.<br/>
+<h2>ATR data
+</h2>
+Digging through the code in the smartcard package didn't enlighten me that much.  It seems to be a reasonably defined wrapper around a (unix) socket connection to the <tt>pcscd</tt>.  For some reason, it seems to need to use <tt>unsafe</tt> pointers; it's not obvious why, but I think it may have something to do with optimising the protocol which depends on sending fixed-size blocks with a size and an overlarge buffer.<br/>
+<br/>
+So, instead I'm going to turn to what's in the ATR data.  Googling turns up a  <a href='https://en.wikipedia.org/wiki/Answer_to_reset'>Wikipedia Page</a> which really doesn't enlighten me very much.  Given that the ATR is about communicating basic information about how to interact with the card, and much of the information here is at a very low level, I'm going to assume that I don't need to know any of this.  But before I go any further, I'm going to see what happens when I try and use my phone with the reader since that, after all, is why I'm here.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+Waiting for card...<br/>
+<br/>
+<br/>
+ATR: 3b80800101<br/>
+<br/>
+<br/>
+Please remove card<br/>
+</span>
+</blockquote>
+In my investigations, I came across  <a href='https://smartcard-atr.apdu.fr'>this website</a> which can parse out the ATR and "explain" what it means.  For my phone, it gives  <a href='https://smartcard-atr.apdu.fr/parse?ATR=3b80800101'>this output</a>.<br/>
+<h2>Conclusion
+</h2>
+The Answer To Reset may be simple, and a good test of connectivity, but it isn't going to get us anywhere.  We need to go and look at APDU.<br/>

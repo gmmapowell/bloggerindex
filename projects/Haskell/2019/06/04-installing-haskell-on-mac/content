@@ -1,0 +1,26 @@
+I'm not going to tell you how to install any Haskell implementation on any box.&nbsp; I'm just going to help you a little bit by telling you what I did to install <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">ghc</span> on my Mac.<br />
+<br />
+Basically, I followed <a href="https://docs.haskellstack.org/en/stable/install_and_upgrade/#os-x">these instructions</a>.<br />
+<br />
+What this amounts to is running this curl script:<br />
+<div class="p1">
+<span class="s1"><br /></span>
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">$ curl -sSL https://get.haskellstack.org/ | sh</span><br />
+<span class="s1"><br /></span>
+<span class="s1">Towards the end, it asks for permission to "sudo" in order to install to /usr/local/bin and you need to give your password.</span></div>
+<div class="p1">
+<br />
+In order to do the code generation, it needs you to carry out two additional steps, which it informs you about towards the end of the installation:<br />
+<br />
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">$ xcode-select --install</span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"></span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><span style="font-size: x-small;">$ open /Library/Developer/CommandLineTools/Packages/macOS_SDK_headers_for_macOS</span></span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">_10.</span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">14.pkg</span><br />
+<span class="s1"><span style="font-size: x-small;"><br /></span></span>
+<span class="s1">And then you need to run the compiler at least once to download the latest version and so on:</span><br />
+<span class="s1"><br /></span></div>
+<div class="p1">
+<span class="s1"></span></div>
+<div class="p1">
+<span class="s1" style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">$ stack ghc</span></div>

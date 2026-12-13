@@ -1,0 +1,307 @@
+<br/>
+Step two is to assemble all the infrastructure in the cloud to deliver prices.  For now, we are just going to deliver one price, statically, on connection, but, believe me, it's the principle of the thing that counts.<br/>
+<h2>Websocket Quote Listener
+</h2>
+The first thing we're going to do here is to add a JavaScript listener.  Basically, we're going to copy the outline of the code we wrote for the mock listener, open a websocket and connect that to the watcher.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+class&nbsp;WebsocketStockQuoter&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;constructor(wsuri)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.conn&nbsp;=&nbsp;new&nbsp;WebSocket(wsuri);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.conn.onmessage&nbsp;=&nbsp;msg&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log(msg);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(this.lsnr)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;data&nbsp;=&nbsp;JSON.parse(msg.data);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;(data.action&nbsp;&amp;&amp;&nbsp;data.action&nbsp;===&nbsp;'quotes')&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.lsnr.quotes(data.quotes)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.conn.onopen&nbsp;=&nbsp;()&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("telling&nbsp;lambda&nbsp;who&nbsp;we&nbsp;are&nbsp;-&nbsp;expect&nbsp;quotes&nbsp;after&nbsp;this");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.conn.send(JSON.stringify({"action":"user","id":"user003"}));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.conn.onclose&nbsp;=&nbsp;err&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("closing&nbsp;because",&nbsp;err);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;provideQuotesTo(lsnr)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.lsnr&nbsp;=&nbsp;lsnr<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+export&nbsp;{&nbsp;WebsocketStockQuoter&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_WEBSOCKET_QUOTER:neptune/app/js/webstockquoter.js
+</p>The <tt>console.log</tt> statements are there for the debugging I know I am going to have to do.<br/>
+<br/>
+When you use APIGateway with Lambda with a websocket, there are three routes you can listen to: <tt>$connect</tt>, <tt>$default</tt> and <tt>$disconnect</tt>.  I am just going to listen to <tt>$default</tt> and so nothing is going to happen until I send a message - in <tt>onopen</tt>.  In reality, it would generally be necessary for the user to perform some kind of security, so it's rare that you can in fact do anything on the server side before the client sends their first message anyway.  Consider passing over our user name as "doing security".<br/>
+<br/>
+And we change <tt>stocks.js</tt> to use this (keeping the old code around commented out "just in case"):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+//&nbsp;<b>import</b>&nbsp;{&nbsp;MockStockQuoter&nbsp;}&nbsp;from&nbsp;'./mockstockquoter.js';<br/>
+<b>import</b>&nbsp;{&nbsp;WebsocketStockQuoter&nbsp;}&nbsp;from&nbsp;'./webstockquoter.js';<br/>
+<b>import</b>&nbsp;{&nbsp;QuoteWatcher&nbsp;}&nbsp;from&nbsp;'./quotewatcher.js';<br/>
+<br/>
+window.addEventListener("load",&nbsp;()&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;table&nbsp;=&nbsp;document.querySelector(".stock-table&nbsp;tbody");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;templ&nbsp;=&nbsp;document.getElementById("stockrow");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;quoteWatcher&nbsp;=&nbsp;new&nbsp;QuoteWatcher(table,&nbsp;templ);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;quoter&nbsp;=&nbsp;new&nbsp;WebsocketStockQuoter("wss://n2n2psybtd.execute-api.us-east-1.amazonaws.com/development/");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;<b>var</b>&nbsp;quoter&nbsp;=&nbsp;new&nbsp;MockStockQuoter();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;quoter.provideQuotesTo(quoteWatcher);<br/>
+});<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_WEBSOCKET_QUOTER:neptune/app/js/stocks.js
+</p><h2>Defining the Infrastructure
+</h2>
+In order to work in the AWS cloud, we need to deploy a <i>lot</i> of infrastructure.  In large part, it was this specific use case that set me down the path of writing my own, "sensible" deployer tool, so let's use it here.  Hopefully the commentary within the script explains what is going on.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+We&nbsp;want&nbsp;to&nbsp;have&nbsp;a&nbsp;web&nbsp;app&nbsp;that&nbsp;can&nbsp;access&nbsp;Neptune.&nbsp;&nbsp;In&nbsp;order&nbsp;for&nbsp;that&nbsp;to&nbsp;work,&nbsp;we&nbsp;need&nbsp;to<br/>
+define&nbsp;and&nbsp;declare&nbsp;a&nbsp;lambda,&nbsp;and&nbsp;then&nbsp;connect&nbsp;it&nbsp;through&nbsp;an&nbsp;API&nbsp;Gateway.&nbsp;&nbsp;We&nbsp;actually&nbsp;need<br/>
+multiple&nbsp;units&nbsp;to&nbsp;handle&nbsp;watching&nbsp;prices&nbsp;and&nbsp;updating&nbsp;them<br/>
+<br/>
+First&nbsp;off,&nbsp;we&nbsp;need&nbsp;an&nbsp;S3&nbsp;bucket&nbsp;to&nbsp;store&nbsp;our&nbsp;code&nbsp;in<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ensure&nbsp;aws.S3.Bucket&nbsp;"ignorance-bucket.blogger.com"&nbsp;=&gt;&nbsp;bucket<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@teardown&nbsp;preserve<br/>
+<br/>
+We&nbsp;need&nbsp;to&nbsp;recover&nbsp;the&nbsp;VPC&nbsp;we&nbsp;have&nbsp;put&nbsp;Neptune&nbsp;in<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;find&nbsp;aws.VPC.VPC&nbsp;"Test"&nbsp;=&gt;&nbsp;vpc<br/>
+<br/>
+Then&nbsp;we&nbsp;need&nbsp;a&nbsp;lambda<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;lambda.function&nbsp;"watch-lambda"&nbsp;=&gt;&nbsp;watch_lambda<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@teardown&nbsp;delete<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Runtime&nbsp;<b>&lt;-</b>&nbsp;"go"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Code&nbsp;&lt;=&nbsp;aws.S3.Location<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Bucket&nbsp;<b>&lt;-</b>&nbsp;"ignorance-bucket.blogger.com"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Key&nbsp;<b>&lt;-</b>&nbsp;"lambda-watch.zip"<br/>
+<br/>
+The&nbsp;role&nbsp;for&nbsp;the&nbsp;lambda&nbsp;needs&nbsp;to&nbsp;say&nbsp;that&nbsp;it&nbsp;can&nbsp;be&nbsp;assumed&nbsp;by&nbsp;lambda,<br/>
+and&nbsp;then&nbsp;needs&nbsp;to&nbsp;have&nbsp;the&nbsp;permissions&nbsp;to&nbsp;set&nbsp;up&nbsp;the&nbsp;VPC,&nbsp;along&nbsp;with<br/>
+permissions&nbsp;to&nbsp;access&nbsp;other&nbsp;services&nbsp;we&nbsp;will&nbsp;need.<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Role&nbsp;&lt;=&nbsp;aws.IAM.WithRole&nbsp;"ignorance-lambda-role"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;assume<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;"sts:AssumeRole"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;principal&nbsp;"Service"&nbsp;"lambda.amazonaws.com"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;policy<br/>
+<br/>
+These&nbsp;permissions&nbsp;are&nbsp;needed&nbsp;to&nbsp;allow&nbsp;the&nbsp;lambda&nbsp;to&nbsp;configure&nbsp;its&nbsp;VPC<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;aws.action.ec2.CreateNetworkInterface&nbsp;"*"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;aws.action.ec2.DescribeNetworkInterfaces&nbsp;"*"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;aws.action.ec2.DeleteNetworkInterface&nbsp;"*"<br/>
+<br/>
+These&nbsp;allow&nbsp;the&nbsp;lambda&nbsp;to&nbsp;write&nbsp;to&nbsp;CloudWatch<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;"logs:CreateLogGroup"&nbsp;"*"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;"logs:CreateLogStream"&nbsp;"*"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;"logs:PutLogEvents"&nbsp;"*"<br/>
+<br/>
+This&nbsp;permission&nbsp;is&nbsp;a&nbsp;weird&nbsp;one,&nbsp;and&nbsp;it's&nbsp;hard&nbsp;to&nbsp;track&nbsp;down&nbsp;a&nbsp;definitive&nbsp;reference&nbsp;for&nbsp;the&nbsp;resource&nbsp;API,<br/>
+but&nbsp;it's&nbsp;what&nbsp;allows&nbsp;the&nbsp;lambda&nbsp;to&nbsp;send&nbsp;websocket&nbsp;messages.&nbsp;&nbsp;The&nbsp;resource&nbsp;pattern&nbsp;is:<br/>
+<br/>
+arn:aws:execute-api:REGION:ACCOUNT:GWID/STAGE/METHOD/@connections/CONNECTION-ID<br/>
+<br/>
+You&nbsp;obviously&nbsp;stand&nbsp;no&nbsp;chance&nbsp;of&nbsp;guessing&nbsp;the&nbsp;connection&nbsp;ID,&nbsp;but&nbsp;we&nbsp;could&nbsp;generate&nbsp;the&nbsp;rest&nbsp;exactly&nbsp;when<br/>
+we&nbsp;create&nbsp;the&nbsp;APIGW&nbsp;below,&nbsp;but&nbsp;it's&nbsp;easier&nbsp;to&nbsp;just&nbsp;do&nbsp;this.&nbsp;&nbsp;Note&nbsp;that,&nbsp;unlike&nbsp;most&nbsp;resource&nbsp;IDs&nbsp;in&nbsp;permissions,<br/>
+something&nbsp;needs&nbsp;to&nbsp;appear&nbsp;in&nbsp;both&nbsp;the&nbsp;REGION&nbsp;and&nbsp;ACCOUNT&nbsp;slots&nbsp;(I&nbsp;have&nbsp;used&nbsp;*);&nbsp;it&nbsp;is&nbsp;not&nbsp;acceptable&nbsp;to<br/>
+just&nbsp;leave&nbsp;them&nbsp;blank&nbsp;between&nbsp;colons.<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow&nbsp;"execute-api:ManageConnections"&nbsp;"arn:aws:execute-api:*:*:*/development/*/@connections/*"<br/>
+<br/>
+Lambda&nbsp;has&nbsp;a&nbsp;lot&nbsp;of&nbsp;complicated&nbsp;features,&nbsp;but&nbsp;we&nbsp;will&nbsp;just&nbsp;set&nbsp;up&nbsp;to&nbsp;use<br/>
+the&nbsp;basic&nbsp;publication&nbsp;and&nbsp;alias&nbsp;features&nbsp;using&nbsp;the&nbsp;alias&nbsp;"next"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PublishVersion&nbsp;<b>&lt;-</b>&nbsp;true<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Alias&nbsp;<b>&lt;-</b>&nbsp;"next"<br/>
+<br/>
+In&nbsp;order&nbsp;to&nbsp;access&nbsp;Neptune,&nbsp;the&nbsp;Lambda&nbsp;needs&nbsp;to&nbsp;be&nbsp;in&nbsp;the&nbsp;same&nbsp;VPC.&nbsp;&nbsp;For&nbsp;whatever<br/>
+reason,&nbsp;we&nbsp;can't&nbsp;just&nbsp;specify&nbsp;the&nbsp;VPC&nbsp;name,&nbsp;we&nbsp;have&nbsp;to&nbsp;find&nbsp;it&nbsp;(above)&nbsp;and&nbsp;then<br/>
+copy&nbsp;across&nbsp;the&nbsp;Subnets&nbsp;and&nbsp;Security&nbsp;Groups.<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;VpcConfig&nbsp;&lt;=&nbsp;aws.VPC.Config<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Subnets&nbsp;<b>&lt;-</b>&nbsp;vpc-&gt;subnets<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;SecurityGroups&nbsp;<b>&lt;-</b>&nbsp;vpc-&gt;securityGroups<br/>
+<br/>
+We&nbsp;want&nbsp;to&nbsp;work&nbsp;through&nbsp;the&nbsp;alias,&nbsp;which&nbsp;was&nbsp;just&nbsp;created,&nbsp;so&nbsp;find&nbsp;that&nbsp;specifically<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;find&nbsp;aws.Lambda.Alias&nbsp;"next"&nbsp;=&gt;&nbsp;nextAlias<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;FunctionName&nbsp;<b>&lt;-</b>&nbsp;"watch-lambda"<br/>
+<br/>
+Now&nbsp;we&nbsp;need&nbsp;to&nbsp;define&nbsp;a&nbsp;websocket&nbsp;API&nbsp;Gateway&nbsp;to&nbsp;access&nbsp;this&nbsp;lambda:<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;api.gatewayV2&nbsp;"stock-watch"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@teardown&nbsp;delete<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Protocol&nbsp;<b>&lt;-</b>&nbsp;"websocket"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;RouteSelectionExpression&nbsp;<b>&lt;-</b>&nbsp;"$request.body.action"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;integration&nbsp;"lambda"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>Type</b>&nbsp;<b>&lt;-</b>&nbsp;"AWS_PROXY"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Uri&nbsp;<b>&lt;-</b>&nbsp;nextAlias-&gt;arn<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;route&nbsp;"$default"&nbsp;"lambda"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;stage&nbsp;"development"<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_DEPLOYER_API:neptune/dply/infrastructure.dply
+</p>So now we have all the pieces in place to run our websocket quoter, but we still need the code for a lambda, which we're going to write in Go.<br/>
+<h2>The Lambda
+</h2>
+We're going to start with a fairly simple lambda that responds to input and sends a static stock price back.<br/>
+<br/>
+First, the obligatory ceremony at the top of the file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"context"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"encoding/json"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/url"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-lambda-go/events"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-lambda-go/lambda"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/aws"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/config"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/service/apigatewaymanagementapi"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;transport&nbsp;"github.com/aws/smithy-go/endpoints"<br/>
+)<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_WATCH_LAMBDA:neptune/lambda/watch/main.go
+</p>Skipping to the end, AWS requires that every lambda has a <tt>main()</tt> function that calls <tt>lambda.Start()</tt> with the actual handler, which has one of a variety of defined function types.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;lambda.Start(handleRequest)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_WATCH_LAMBDA:neptune/lambda/watch/main.go
+</p>The input message is an event which has a defined type in AWS, <tt>events.APIGatewayWebsocketProxyRequest</tt>, which contains all the elements we need such as the <tt>ConnectionId</tt> and the <tt>Body</tt> as a string.  We can then unmarshal that to our own event.  So we define our input and output types as follows:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;messagePayload&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Action&nbsp;string&nbsp;`json:"action"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Userid&nbsp;string&nbsp;`json:"id"`<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;quotesPayload&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Action&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string&nbsp;&nbsp;`json:"action"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ConnectionId&nbsp;string&nbsp;&nbsp;`json:"connection-id"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Quotes&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]Quote&nbsp;`json:"quotes"`<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;Quote&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Ticker&nbsp;string&nbsp;`json:"ticker"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Price&nbsp;&nbsp;int&nbsp;&nbsp;&nbsp;&nbsp;`json:"price"`<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_WATCH_LAMBDA:neptune/lambda/watch/main.go
+</p>And then we can actually handle the request in the <tt>handleRequest</tt> method (the name of this method is not significant; it is the function passed in the argument to <tt>lambda.Start</tt>).  This starts by unpacking the event into the <tt>messagePayload</tt> structure, and then creating a client to send messages back across the websocket.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;apiClient&nbsp;*apigatewaymanagementapi.Client<br/>
+<br/>
+<b>func</b>&nbsp;handleRequest(ctx&nbsp;context.Context,&nbsp;event&nbsp;events.APIGatewayWebsocketProxyRequest)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;event.IsBase64Encoded&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("cannot&nbsp;unmarshal&nbsp;request&nbsp;in&nbsp;base64")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;request&nbsp;messagePayload<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;:=&nbsp;json.Unmarshal([]byte(event.Body),&nbsp;&amp;request);&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Failed&nbsp;to&nbsp;unmarshal&nbsp;body:&nbsp;%v",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;apiClient&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;apiClient&nbsp;=&nbsp;NewAPIGatewayManagementClient(event.RequestContext.DomainName,&nbsp;event.RequestContext.Stage)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_WATCH_LAMBDA:neptune/lambda/watch/main.go
+</p>The <tt>action</tt> field determines what we are being asked to do, and so we can switch on that.  At the moment, we only have only type of incoming action, which is to identify the user interested in receiving stock quotes.  For now, when we receive this message, we immediately respond with a static list of quotes, marshalled from the structures above.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;request.Action&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"user":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("request&nbsp;<b>for</b>&nbsp;stocks&nbsp;<b>for</b>&nbsp;%s\n",&nbsp;request.Userid)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;resp&nbsp;:=&nbsp;quotesPayload{Action:&nbsp;"quotes",&nbsp;ConnectionId:&nbsp;event.RequestContext.ConnectionID,&nbsp;Quotes:&nbsp;[]Quote{{Ticker:&nbsp;"EIQQ",&nbsp;Price:&nbsp;2200}}}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;msgData,&nbsp;err&nbsp;:=&nbsp;json.Marshal(&amp;resp)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;connectionInput&nbsp;:=&nbsp;&amp;apigatewaymanagementapi.PostToConnectionInput{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ConnectionId:&nbsp;aws.String(event.RequestContext.ConnectionID),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Data:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;msgData,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;err&nbsp;=&nbsp;apiClient.PostToConnection(context.TODO(),&nbsp;connectionInput)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("sent&nbsp;message&nbsp;to&nbsp;%s,&nbsp;err&nbsp;=&nbsp;%v\n",&nbsp;event.RequestContext.ConnectionID,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;default:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("cannot&nbsp;handle&nbsp;user&nbsp;request:&nbsp;%s",&nbsp;request.Action)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_WATCH_LAMBDA:neptune/lambda/watch/main.go
+</p>Finally, in order to send messages across a websocket, you need to create an <tt>apigatewaymanagementclient</tt> which has to be "told" exactly which APIGateway to connect to.  It took me a fair while to figure this out, sampling from a number of sources across the internet, until I reached this which "almost" works:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewAPIGatewayManagementClient(domain,&nbsp;stage&nbsp;string)&nbsp;*apigatewaymanagementapi.Client&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cfg,&nbsp;err&nbsp;:=&nbsp;config.LoadDefaultConfig(context.TODO())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;init&nbsp;config:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;apigatewaymanagementapi.NewFromConfig(cfg,&nbsp;<b>func</b>(opts&nbsp;*apigatewaymanagementapi.Options)&nbsp;{<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;opts.EndpointResolverV2&nbsp;=&nbsp;&amp;endpointResolver{domain:&nbsp;domain,&nbsp;stage:&nbsp;stage}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;})<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;endpointResolver&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;domain&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stage&nbsp;&nbsp;string<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(e&nbsp;*endpointResolver)&nbsp;ResolveEndpoint(ctx&nbsp;context.Context,&nbsp;params&nbsp;apigatewaymanagementapi.EndpointParameters)&nbsp;(transport.Endpoint,&nbsp;error)&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;uri&nbsp;:=&nbsp;url.URL{Scheme:&nbsp;"https",&nbsp;Host:&nbsp;e.domain,&nbsp;Path:&nbsp;e.stage}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;transport.Endpoint{URI:&nbsp;uri},&nbsp;nil<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_WATCH_LAMBDA:neptune/lambda/watch/main.go
+</p>The core of this is where the code creates a client using the default configuration; this is modified by a function which takes the <tt>Options</tt> associated with that, and binds the <tt>EndpointResolverV2</tt> to the function which defines the <tt>uri</tt> on the highlighted line.<br/>
+<br/>
+So far, so good.  We can then build and deploy this using the <tt>scripts/deploy</tt> command.  The key to deploying a lambda in Go is to build the binary as an executable called <tt>bootstrap</tt>, and then put that as the only (or last) file in a zip archive.  We can then upload this file to an S3 bucket and point our lambda configuration to that location.  The deployer knows to update the function code every time it is asked to update the infrastructure and then to publish it and update the <tt>next</tt> alias.  In short, every time we re-run <tt>scripts/deploy</tt>, all the necessary work is done to bring the lambda up to date.<br/>
+<br/>
+We can now reload our webapp, and find out what happens.  Which it turns out is nothing.  After a while, an error appears in the browser console:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{"message": "Endpoint request timed out", "connectionId":"O9iVddyboAMCJ1A=", "requestId":"O9iVeH0VoAMEtnw="}<br/>
+</span>
+</blockquote>
+It's not entirely clear from this what's gone wrong, but I have past experience with lambdas running in a VPC and I was totally expecting this.  By default, lambdas in a VPC cannot access the internet or (almost) any AWS services outside of the VPC.  It's a real pain.<br/>
+<h2>Conclusion
+</h2>
+We managed to build a lambda, and update our code to connect to it.  But as yet, we don't get any stock prices because the lambda cannot connect to the api management gateway.  This strikes me as incredibly dumb: to require many lambdas to be in VPCs (because neptune HAS to be in a VPC), but then not allow them to send messages back to their clients.<br/>
+<br/>
+There are solutions, and in a special bonus episode, we will figure this out next time.<br/>

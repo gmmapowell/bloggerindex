@@ -1,0 +1,98 @@
+<br/>
+What I really want to do at this point is support multiple routes, but I'm (more than) a little bit annoyed by how the app behaves on the watch itself.  First, a screen appears that has an "IQ" logo and the words "metrolink-watch".  Then the screen goes blank.  For quite a while.  Sometimes forever.<br/>
+<br/>
+My interpretation of this is that the first of these is a splash screen which (hopefully) I can configure.  If I can, I should.<br/>
+<br/>
+Then there is a delay while the query for the data happens, during which time the screen is blank; we should change that.  I believe that generally we will get some answer back, even if it is that the query timed out, so the "forever" is probably when the query fails but we don't handle the response properly.<br/>
+<br/>
+In fact, there are two possibiities: there is an error of some form which we should report; or there is simply no data, which should be interpreted as "no trams currently running on those routes", which we should explain.<br/>
+<h2>Splash Screen
+</h2>
+Tackling the splash screen first, there are a couple of parameters in  <a href='https://developer.garmin.com/connect-iq/core-topics/manifest-and-permissions/#applicationattributes'>the manifest</a> which enable you to configure how this looks.  The <tt>name</tt> is a reference to a string resource, and the <tt>launcherIcon</tt> is a reference to a drawable resource.  Hopefully if I configure those, I can get a picture of a nice yellow tram and the words "Tram Info" to appear.<br/>
+<br/>
+I downloaded an image from the internet with the Bee Network logo and saved it as <tt>metrolink.png</tt>.  I then changed the <tt>drawables.xml</tt> resource file to reference this.  Then in <tt>strings.xml</tt> I changed <tt>AppName</tt> to be <tt>Next Tram</tt>, which is the information which this app is intended to provide.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;drawables&gt;<br/>
+&nbsp;&nbsp;&lt;bitmap id="LauncherIcon" filename="metrolink.png" /&gt;<br/>
+&lt;/drawables&gt;<br/>
+&lt;strings&gt;<br/>
+&nbsp;&nbsp;&lt;string id="AppName"&gt;Next Tram&lt;/string&gt;<br/>
+&lt;/strings&gt;<br/>
+</span>
+</blockquote>
+Since the splash screen does not appear in the simulator (it shows a blue triangle while loading the widget), I compiled it and downloaded it onto the watch.  I understand that it is both important to verify apps that are downloaded and that it is going to be slow on a low-power device, but it is painful to sit and wait for it to happen.  This is not my kind of development cycle.   Eventually, however, I can see an icon (it's somewhat indistinct, so I think I'll ultimately be designing something else) and the words Next Tram.<br/>
+<br/>
+I have checked those changes in as <tt>METROLINK_MC_SPLASH_SCREEN</tt>.<br/>
+<h2>Status
+</h2>
+But that only lasts for a moment before the screen goes completely black.  I suspect that this is the moment it renders my view.  So, by the time <tt>onUpdate</tt> returns, I need to have displayed a message saying "Please Wait, Loading Data..." or some such.  At the same time, it's very important that this message does not scribble over existing data when we are <i>re-</i>loading the data from the server.<br/>
+<br/>
+So I'm going to add a variable <tt>showWait</tt> which is initially <tt>true</tt>; if this is <tt>true</tt> in <tt>onUpdate</tt>, the waiting message will be shown and the <tt>showWait</tt> variable set to <tt>false</tt>.  I don't fully understand the lifecycle yet, so I'm going to assume that setting it in <tt>initialize</tt> is reasonable enough.  If it doesn't work the way I expect, I will come back and do something differently.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+using Toybox.Timer;<br/>
+<br/>
+class metrolink_watchView extends WatchUi.View {<br/>
+&nbsp;&nbsp;var showWait;<br/>
+&nbsp;&nbsp;var route;<br/>
+&nbsp;&nbsp;var textArea;<br/>
+&nbsp;&nbsp;var timer as Timer.Timer?;<br/>
+<br/>
+&nbsp;&nbsp;function initialize(route as Route) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.showWait = true;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.route = route;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;View.initialize();<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;// Update the view<br/>
+&nbsp;&nbsp;function onUpdate(dc as Dc) as Void {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (showWait) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;textArea.setText("\n\nPlease Wait.\nLoading Data...\n");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;showWait = false;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (timer == null) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var params = {};<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (route.from) {<br/>
+</span>
+</blockquote>
+This is checked in as <tt>METROLINK_MC_PENDING_SCREEN</tt>.<br/>
+<br/>
+In order to handle the error screen, I temporarily fiddle with the route information to make it impossible to find any trams.  Running the app again, it just sits there saying "Please Wait...".  Not what we want.<br/>
+<br/>
+Because of the way in which <tt>PHP</tt> represents associative arrays, an empty dictionary is indistinguishable from an empty array, and <tt>json_encode</tt> encodes it as an empty array.  Consequently, in <tt>onReceive</tt>, we can spot "no trams found" case as an array rather than a dictionary.  We already test for this case so that <tt>assembleMessage</tt> does not fail.  So we will simply display a different message which explains that no trams could be found for the specified route.<br/>
+<br/>
+Finally, if we receive an error code, I am going to display a message that doesn't explain anything but includes the response code.  Hopefully knowing that an error happened is enough, since there probably isn't anything you can do right now.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;if (responseCode == 200) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (data instanceof Dictionary) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;textArea.setText(assembleMessage(data));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;} else {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;textArea.setText("\nNo trams currently found on the\n" + route.name + "\nroute");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;WatchUi.requestUpdate();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;} else {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;textArea.setText("Error querying server.\nResponse Code:\n" + responseCode + "\nroute\n" + route.name);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+Checked in as <tt>METROLINK_MC_ERROR_CONDITIONS</tt>.<br/>
+<h2>No BLE Connection Available
+</h2>
+The moment I put this onto the watch, I see an error message, code <tt>-104</tt>.  Comparing this to the list of constants in  <a href='https://developer.garmin.com/connect-iq/api-docs/Toybox/Communications.html#constants'>$Toybox.Communications$</a>, I see that it says that it is because there is no BLE Connection Available.  In other words, the watch needs to talk to my phone and can't.<br/>
+<br/>
+This is odd, because my watch is receiving other phone notifications, and it hasn't had this problem before.  But I'm not really here to try and debug my watch (or phone), but to make an app.  And it seems that, in spite of saying above that I wasn't going to try and identify all the different cases, this one is special enough that I want to have a special message for it.  I know that the moment I do this, the situation will never arise again and I will not see the message - but I can force it to happen by turning off bluetooth on my phone.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;switch (responseCode) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case Communications.BLE_CONNECTION_UNAVAILABLE:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;msg = "\nCannot connect to phone using Bluetooth";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;default:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;msg = "Error querying server.\nResponse Code:\n" + responseCode + "\nroute\n" + route.name;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+Checked in as <tt>METROLINK_MC_NO_BLE_ERROR</tt>.<br/>

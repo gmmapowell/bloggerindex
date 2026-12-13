@@ -1,0 +1,632 @@
+It is starting to feel (to me, at least) as if we are making progress towards having an actual blockchain.<br/>
+<br/>
+The biggest obstacle remaining is that the nodes are all operating independently, and none of them are checking each other's work, let alone certifying it in a non-repudiatable fashion.<br/>
+<br/>
+The next three posts are going to tackle that, as we divide the work up:<br/>
+<ul>
+  <li>In this post, we are going to improve configurability, so that nodes are at least aware of each other's existence;
+  <li>In the next post, we will handle the communication by making sure that each node sends and receives the transactions and blocks it is processing;
+  <li>In the third post, we will check and store all the incoming messages.
+</ul>
+We still have quite a bit of work to do after that, but don't panic! We'll take it one step at a time.<br/>
+<h2>The Current State
+</h2>
+As it currently stands, node configuration is a mess.  This is mainly because I haven't thought about it very much.  Or rather, because the products of my thoughts have not yet made it into the code.  So let's start by reviewing my thoughts.<br/>
+<br/>
+There are three different ways in which I visualize a node starting:<br/>
+<ul>
+  <li>As a chainledger node from the command line;
+  <li>As a node within a harness test;
+  <li>As a lambda function (or equivalent) launched in an AWS environment.
+</ul>
+Now, we'll come back to thinking about the third one later, but clearly these three are significantly different from each other.  And want to be configured differently.  For now, it's reasonable to assume that configuring a node on the command line would be most easily done by reading a (JSON?) file.  Within the harness, I would expect the harness to have information about <b>all</b> the nodes, and to be able to slice and dice this to give each node the information it specifically needs about the world.  In the AWS universe, it is possible to read from a file in S3, a table in DynamoDB, parameters in the parameter store, etc. (we will probably use some combination of all these).<br/>
+<br/>
+Clearly, however, from the perspective of a node starting up, it wants an interface that can hide all of this.<br/>
+<br/>
+In order to run properly, each node needs to know at least:<br/>
+<ul>
+  <li>It's own name, which is the base url other nodes will use to communicate with it;
+  <li>A port to listen on;
+  <li>A private signing key;
+</ul>
+As well as information about all the other nodes, specifically, a record for each remote node, detailing:<br/>
+<ul>
+  <li>A URL to communicate with it ;
+  <li>A public key to check the signatures on the records they send.
+</ul>
+This is not at all what we have at the moment.  To review:<br/>
+<ul>
+  <li>In <tt>config/config.go</tt>, we have a <tt>NodeConfig</tt>, but it's a <tt>struct</tt>, not an <tt>interface</tt>:
+</ul>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;NodeConfig&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Name&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ListenOn&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;NodeKey&nbsp;&nbsp;*rsa.PrivateKey<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_BLOCK:internal/config/config.go
+</p><ul>
+  <li>In <tt>chainledger/main.go</tt>, we just hardcode in a couple of values and call <tt>ReadNodeConfig</tt> (inside <tt>Start()</tt>) to generate a random key:
+</ul>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;url,&nbsp;_&nbsp;:=&nbsp;url.Parse("https://localhost:5001")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node&nbsp;:=&nbsp;clienthandler.NewListenerNode(url,&nbsp;":5001")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node.Start()<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_BLOCK:cmd/chainledger/main.go
+</p><ul>
+  <li>In the harness, we read the same couple of values for each node from the configuration file, and likewise call <tt>ReadNodeConfig</tt> inside <tt>Start</tt>.
+</ul>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(nc&nbsp;*NodeConfig)&nbsp;UnmarshalJSON(bs&nbsp;[]byte)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;wire&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Name&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ListenOn&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;:=&nbsp;json.Unmarshal(bs,&nbsp;&amp;wire);&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;url,&nbsp;err&nbsp;:=&nbsp;url.Parse(wire.Name);&nbsp;err&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nc.Name&nbsp;=&nbsp;url<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nc.ListenOn&nbsp;=&nbsp;wire.ListenOn<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_BLOCK:internal/config/config.go
+</p><ul>
+  <li>And <tt>ReadNodeConfig</tt> doesn't do any reading, but generates a new key pair:
+</ul>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;ReadNodeConfig(name&nbsp;*url.URL,&nbsp;addr&nbsp;string)&nbsp;(*NodeConfig,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;err&nbsp;:=&nbsp;rsa.GenerateKey(rand.Reader,&nbsp;2048)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;NodeConfig{Name:&nbsp;name,&nbsp;ListenOn:&nbsp;addr,&nbsp;NodeKey:&nbsp;pk},&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_BLOCK:internal/config/config.go
+</p><ul>
+  <li>The common code to run a node (<tt>ListenerNode</tt>) is created in <tt>NewListenerNode</tt>:
+</ul>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewListenerNode(name&nbsp;*url.URL,&nbsp;addr&nbsp;string)&nbsp;Node&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ListenerNode{name:&nbsp;name,&nbsp;addr:&nbsp;addr,&nbsp;Control:&nbsp;make(types.PingBack)}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_BLOCK:internal/clienthandler/node.go
+</p><ul>
+  <li>And then <tt>Start</tt> looks like this:
+</ul>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(node&nbsp;*ListenerNode)&nbsp;Start()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("starting&nbsp;chainledger&nbsp;node&nbsp;%s\n",&nbsp;node.name)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;:=&nbsp;&amp;helpers.ClockLive{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;&amp;helpers.SHA512Factory{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;signer&nbsp;:=&nbsp;&amp;helpers.RSASigner{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config,&nbsp;err&nbsp;:=&nbsp;config.ReadNodeConfig(node.name,&nbsp;node.addr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;reading&nbsp;config:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pending&nbsp;:=&nbsp;storage.NewMemoryPendingStorage()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver&nbsp;:=&nbsp;NewResolver(clock,&nbsp;hasher,&nbsp;signer,&nbsp;config.NodeKey,&nbsp;pending)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node.journaller&nbsp;=&nbsp;storage.NewJournaller(node.name.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node.runBlockBuilder(clock,&nbsp;node.journaller,&nbsp;config)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node.startAPIListener(resolver,&nbsp;node.journaller)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>STORE_BLOCK:internal/clienthandler/node.go
+</p>So let's rip it up and start again.<br/>
+<h2>The Interfaces
+</h2>
+Naming things is one of the two irreducibly hard problems of computer science.  I'm not very happy with the names I've come up with in this section, so don't be surprised if I change them at some point.<br/>
+<br/>
+We have two different "sorts" of nodes: ones that we want to launch, and ones that we want to talk to.  Obviously, each node fills both roles "in the real world", but within the code of a single node, the node that is running is qualitatively different from the others.  I have distinguished these as just a plain <tt>NodeConfig</tt> and a <tt>LaunchableNodeConfig</tt> if it has the additional properties needed to be launched.  When we try and initialize a <tt>ListenerNode</tt>, we will pass it a <tt>LaunchableNodeConfig</tt> which, in turn, contains a list of the <tt>OtherNodes</tt> we want to talk to, each of which is a <tt>NodeConfig</tt>.  Clear?<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;NodeConfig&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Name()&nbsp;*url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;PublicKey()&nbsp;*rsa.PublicKey<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;LaunchableNodeConfig&nbsp;<b>interface</b>&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;NodeConfig<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;ListenOn()&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;PrivateKey()&nbsp;*rsa.PrivateKey<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;OtherNodes()&nbsp;[]NodeConfig<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:internal/config/config.go
+</p>Here the use of <tt>NodeConfig</tt> in <tt>LaunchableNodeConfig</tt> is approximately equivalent to saying that the interface <tt>LaunchableNodeConfig</tt> <i>extends</i> the interface <tt>NodeConfig</tt>.  Or, in other words, all the methods that are declared in <tt>NodeConfig</tt> are also to be declared in <tt>LaunchableNodeConfig</tt>.<br/>
+<br/>
+The rest of the code that was in <tt>config.go</tt> has been thrown away.  We are going to do things differently.<br/>
+<h2>Using the Configuration
+</h2>
+Now that we have an interface, we can rework the code in <tt>Start</tt>.  Firstly, here is the new code for <tt>NewListenerNode</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewListenerNode(config&nbsp;config.LaunchableNodeConfig)&nbsp;Node&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ListenerNode{config:&nbsp;config,&nbsp;Control:&nbsp;make(types.PingBack)}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:internal/clienthandler/node.go
+</p>Instead of taking a name and an address, this now takes a <tt>LaunchableNodeConfig</tt>, which has all the information we need to start a node.  It stores this in the <tt>ListenerNode</tt> struct:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;ListenerNode&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;config.LaunchableNodeConfig<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Control&nbsp;&nbsp;&nbsp;&nbsp;types.PingBack<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;server&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*http.Server<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;journaller&nbsp;storage.Journaller<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:internal/clienthandler/node.go
+</p>And inside <tt>Start</tt> we now have everything we need to pass around:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(node&nbsp;*ListenerNode)&nbsp;Start()&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("starting&nbsp;chainledger&nbsp;node&nbsp;%s\n",&nbsp;node.Name())<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;clock&nbsp;:=&nbsp;&amp;helpers.ClockLive{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;&amp;helpers.SHA512Factory{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;signer&nbsp;:=&nbsp;&amp;helpers.RSASigner{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pending&nbsp;:=&nbsp;storage.NewMemoryPendingStorage()<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver&nbsp;:=&nbsp;NewResolver(clock,&nbsp;hasher,&nbsp;signer,&nbsp;node.config.PrivateKey(),&nbsp;pending)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node.journaller&nbsp;=&nbsp;storage.NewJournaller(node.Name())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node.runBlockBuilder(clock,&nbsp;node.journaller,&nbsp;node.config)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;node.startAPIListener(resolver,&nbsp;node.journaller)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:internal/clienthandler/node.go
+</p>So we need to update the <tt>chainledger</tt> and <tt>harness</tt> commands to provide this.<br/>
+<h2>The chainledger command
+</h2>
+The simpler of the two is the <tt>chainledger</tt> command, but it is also the more dramatic of the two, because it is such a big change.<br/>
+<br/>
+The <tt>chainledger</tt> command now takes an argument and reads its configuration from that file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(os.Args)&nbsp;&lt;&nbsp;2&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Println("Usage:&nbsp;chainledger&nbsp;&lt;config&gt;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config&nbsp;:=&nbsp;config.ReadNodeConfig(os.Args[1])<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node&nbsp;:=&nbsp;clienthandler.NewListenerNode(config)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node.Start()<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:cmd/chainledger/main.go
+</p>Although <tt>ReadNodeConfig</tt> has the same name as a function we used to have, it is a completely new function in a completely new file in the <tt>config</tt> directory:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;config<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rsa"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/x509"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"encoding/base64"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"encoding/json"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"io"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/url"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;NodeJsonConfig&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Name&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ListenOn&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;PrivateKey&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;PublicKey&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;OtherNodes&nbsp;[]NodeJsonConfig<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;NodeConfigWrapper&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config&nbsp;&nbsp;NodeJsonConfig<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;url&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;*rsa.PrivateKey<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;&nbsp;*rsa.PublicKey<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;others&nbsp;&nbsp;[]NodeConfig<br/>
+}<br/>
+<br/>
+//&nbsp;ListenOn&nbsp;implements&nbsp;LaunchableNodeConfig.<br/>
+<b>func</b>&nbsp;(n&nbsp;*NodeConfigWrapper)&nbsp;ListenOn()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;n.config.ListenOn<br/>
+}<br/>
+<br/>
+//&nbsp;Name&nbsp;implements&nbsp;LaunchableNodeConfig.<br/>
+<b>func</b>&nbsp;(n&nbsp;*NodeConfigWrapper)&nbsp;Name()&nbsp;*url.URL&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;n.url<br/>
+}<br/>
+<br/>
+//&nbsp;OtherNodes&nbsp;implements&nbsp;LaunchableNodeConfig.<br/>
+<b>func</b>&nbsp;(n&nbsp;*NodeConfigWrapper)&nbsp;OtherNodes()&nbsp;[]NodeConfig&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;n.others<br/>
+}<br/>
+<br/>
+//&nbsp;PrivateKey&nbsp;implements&nbsp;LaunchableNodeConfig.<br/>
+<b>func</b>&nbsp;(n&nbsp;*NodeConfigWrapper)&nbsp;PrivateKey()&nbsp;*rsa.PrivateKey&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;n.private<br/>
+}<br/>
+<br/>
+//&nbsp;PublicKey&nbsp;implements&nbsp;LaunchableNodeConfig.<br/>
+<b>func</b>&nbsp;(n&nbsp;*NodeConfigWrapper)&nbsp;PublicKey()&nbsp;*rsa.PublicKey&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;n.public<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ReadNodeConfig(file&nbsp;string)&nbsp;LaunchableNodeConfig&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fd,&nbsp;err&nbsp;:=&nbsp;os.Open(file)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;fd.Close()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bytes,&nbsp;_&nbsp;:=&nbsp;io.ReadAll(fd)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;config&nbsp;NodeJsonConfig<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;json.Unmarshal(bytes,&nbsp;&amp;config)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;url,&nbsp;err&nbsp;:=&nbsp;url.Parse(config.Name)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("cannot</b>&nbsp;parse&nbsp;url&nbsp;"&nbsp;+&nbsp;config.Name)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pkbs,&nbsp;err&nbsp;:=&nbsp;base64.StdEncoding.DecodeString(config.PrivateKey)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("cannot</b>&nbsp;parse&nbsp;base64&nbsp;private&nbsp;key&nbsp;"&nbsp;+&nbsp;config.PrivateKey)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;err&nbsp;:=&nbsp;x509.ParsePKCS1PrivateKey(pkbs)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("cannot</b>&nbsp;parse&nbsp;private&nbsp;key&nbsp;after&nbsp;conversion&nbsp;from&nbsp;"&nbsp;+&nbsp;config.PrivateKey)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;others&nbsp;:=&nbsp;make([]NodeConfig,&nbsp;len(config.OtherNodes))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;json&nbsp;:=&nbsp;range&nbsp;config.OtherNodes&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;base64.StdEncoding.DecodeString(json.PublicKey)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("cannot</b>&nbsp;parse&nbsp;base64&nbsp;public&nbsp;key&nbsp;"&nbsp;+&nbsp;json.PublicKey)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;pub,&nbsp;err&nbsp;:=&nbsp;x509.ParsePKCS1PublicKey(bs)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("cannot</b>&nbsp;parse&nbsp;public&nbsp;key&nbsp;after&nbsp;conversion&nbsp;from&nbsp;"&nbsp;+&nbsp;json.PublicKey)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;others[i]&nbsp;=&nbsp;&amp;NodeConfigWrapper{config:&nbsp;json,&nbsp;public:&nbsp;pub}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;NodeConfigWrapper{config:&nbsp;config,&nbsp;url:&nbsp;url,&nbsp;private:&nbsp;pk,&nbsp;public:&nbsp;&amp;pk.PublicKey,&nbsp;others:&nbsp;others}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:internal/config/node_json_config.go
+</p>There's a lot going on here, so let's take it slowly.<br/>
+<br/>
+Because we want to parse a JSON file using the standard <tt>json.Unmarshal</tt> code provided by Go, we declare a type <tt>NodeJsonConfig</tt> which exactly matches the JSON input (in terms of <tt>strings</tt> and nested <tt>NodeJsonConfig</tt> objects for the remote nodes).  We then separately define a <tt>NodeConfigWrapper</tt> which stores both the underlying configuration and the "parsed" versions of <tt>url</tt>, <tt>private</tt> key and <tt>public</tt> key.<br/>
+<br/>
+In <tt>ReadNodeConfig</tt>, the first few lines open the file (checking for errors and deferring the closing of it):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;fd,&nbsp;err&nbsp;:=&nbsp;os.Open(file)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;fd.Close()<br/>
+</span>
+</blockquote>
+The next few read the file and then parse out the JSON into a <tt>NodeJsonConfig</tt> struct:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;bytes,&nbsp;_&nbsp;:=&nbsp;io.ReadAll(fd)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;config&nbsp;NodeJsonConfig<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;json.Unmarshal(bytes,&nbsp;&amp;config)<br/>
+</span>
+</blockquote>
+And then the rest of the code turns the various string values (including the nested string values inside the <tt>OtherNodes</tt>) into the appropriate internal objects.  The final line builds up a <tt>NodeConfigWrapper</tt> object, which can then handle all the config requests easily:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;NodeConfigWrapper{config:&nbsp;config,&nbsp;url:&nbsp;url,&nbsp;private:&nbsp;pk,&nbsp;public:&nbsp;&amp;pk.PublicKey,&nbsp;others:&nbsp;others}<br/>
+</span>
+</blockquote>
+We also need to provide an actual JSON configuration file (or two).  Here's the first one, for node "5001":<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"name": "http://localhost:5001",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"listenOn": ":5001",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"privateKey": "MIIEowIBAAKCAQEArcZdpZM6fipqtMMmts3xkD7s6PQWNnF0KCYEESRIebSFX0fKVC8urvF6wkf4EMFDT36bDtzg3Lh/fxaCYadxaxxs36M1MpYRoBi9CX/VyIIiwpej7Zccm2cfGSAghy48ArAX2SPZS0EGEjTNBuVSh+gkFsy3rQkmQs8/XFR5C9iPhpzUCkqhue6k9euyfN14YoOdEB1xlfp42YEXISuhWoMNyN8Qb4qk39JxxsYE7YBxUbIN6gB7Hi8eAoI6bbcITUifGP4Ax0t/O9YnO/kL6h+hEECK4izQU8kKvVE4jNoBScBwfQChD48vFgNdcDAs+4cwyJkMebV8FXplRIKMDwIDAQABAoIBAQCWE/NcxEKII+n0I3aT+ljd0vqYVfW5H1LKOcrZYxSUx6tIFqBPBFC1FiiHEdDT55VSWm1f8LLi7RRvlekUnZ/+eZYtrq6K+cBPHA5m3disSnfqxzv0PcWfEPhyoqR1GyEI0TxHdAZ+T7IGl0Na6ULVzU8dwb//2R8KJCL8gpfn+bui99835zfTCJj0NTTgfb78VpiSASZ2UJK03YZ0w3n+RiuehBErPVe8mxpdQrucgavIvZvCgnifF25FmWHoH3thEM7Mcvauug3qhZeAEeU+4OhNd8kYX5N5AmtvjDWbGzgJMbZZ7/VxIOR+cv9PPwxXK31vGLC3O0pFMXCW0AhBAoGBANtKtHF7vyV1QCibTHf+kRCDty6cNua4HlMy7ICyy7Lnoz/e0Y6FR8JIxTtyr6+wsd0IsefC+X/UTw+8HE2kSgTyqEls/EW07ot1b8AtpY4OR3rbQ1tYGYtM1nacK2goh0E0Hzj+snx6OHxeOe3GK6S3ydqDxvHzlQaGsFUr4DrdAoGBAMrdIGx44LxNpzshD90TzD7K1gi8zZLUWRW9zzC1UoNM/TaSmRsVgfCe2r2U58v1t9rCm5w4L7XYS1D5nigfEQSndi5jhdLM9Zco/B8rYBiBLRzFN458GvWZ5jhJRu9eRt4rXkdl0QW2tSYAl0Jsnw6M8Kkwtgafi7y6oJH1Y2XbAoGAPnU2k6P1O0v77BTfYMXmt1dskx/3GxuRt4yng7hpABmti4GBGiCn4ZQsaNQvadDft97EHQiRW3Ey235uaUbDtkkO2WrrJ0dzMdFO9OOLZbx3a2yL8LZVADHwW3P7gP0aGN4pjmgsmfuNnw6PXUO2JoIaQdyKi1sfNO6jxn5qrRkCgYAoZe6+Czhd52zlFoltMjMbUhNbfBXIJqdy7/Cht4ouAZfvVTROM3ND8q6G0G90q4Moela4vmup39/nyT3YqY8fCSY8yK7ussg5iPzkTCP/3UGZmCCfLFHGFRbGoLkSlAiy15oXx8vfQmpCnh2BKdZm9GQ8nSmymfUe6V9ukZpwvwKBgBuEiNLS2TE8E4V6bhP9mMjDFP3hhIm9BngnJECCW7RdPIiNpwqd4LngUeM5xbRcOoxPBMzXtfJSazFDJcO0mXZgqTDr4cwSon3fVhboyim4JFHWIo5fgnRoH5m6Ty11SzaT73pLsa8g83VECBgR/oWSQqn2EoqYs4xjbCtBBjqX",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"otherNodes": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{"name": "http://localhost:5002", "publicKey": "MIIBCgKCAQEArRX2JO4Shwb1dsw6/3vIV7aTDWWjEHvI8sYsV3qcRt6pQGMlmLu8+h5Wn76iuM5+TIfTJu8Ct3x/xeD0DrGWgjjTsb8ehMnkzviU+qKOWkeDzqmxRWZNlfayZRxl4gAC8JShQA8mGTs2im8EcJTFP6FsX7aBBpIXiM0C7JHKnmmYGhHJixHl4fPxdnfeunqgJWNuQNZ0sYgcdQcwgZoAAcZUVbLUOLKvkT4odovQLo7knVlfa+2rDt6hJ00v5Q17OCedNyYD16Rp7JBGeV8d9M7ZD7+/gFKzRfSfFONiNO0wXJo4LtgVFMZ3Jr3Z493uOb/po4IR+Ui+ij8YdECsXQIDAQAB"}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:config/nodes/node5001.json
+</p>Where did those private and public keys come from?  Well, I created a new command called <tt>keypair</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rand"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rsa"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/x509"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"encoding/base64"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;err&nbsp;:=&nbsp;rsa.GenerateKey(rand.Reader,&nbsp;2048)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("could</b>&nbsp;not&nbsp;generate&nbsp;key")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("private&nbsp;key:&nbsp;%s\n",&nbsp;base64.StdEncoding.EncodeToString(x509.MarshalPKCS1PrivateKey(pk)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("public&nbsp;&nbsp;key:&nbsp;%s\n",&nbsp;base64.StdEncoding.EncodeToString(x509.MarshalPKCS1PublicKey(&amp;pk.PublicKey)))<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:cmd/keypair/main.go
+</p>This command generates a new keypair every time it is run, so that you can initialize all the different nodes.  This is a tedious business, but in reality you have to do something like this.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+private key: MIIEpAIBAAKCAQEAwODwdGwL7jGUG7yuuTvRjYz3fQZUrulj5ULzfPKVR01IFQv7GYdWuaRVJtKd6dTDSYRge0tcUp4X9yFiIMBRWVZAOInRHUE8ISN2eGLuznQdRK73U8Dr31l91rrVcp3WGw594Bksmvb47oDZM6Zmywiv5niH0IQ3CHu8BD7fXwo4GTQ4kC7UAVks2HikKUpInsW+tR+yPgajfNsOPM/iiRVG/wTNRnRoRLi0u7+WH14fBTQdA6uvAIxik+dNtQT291hPWL7QcSK5WnNTjqfHwYAmtHTplN2XkLRc0G7YD7l4ZD4EqAFFXK8vmkdJSfIHxmHZmrd1k0WOxDOcsKywOQIDAQABAoIBAFd8L9S+xVKPDlzeYmoGZfBMhl0hJ/wGRJdSnNqJtYgX16AkRQq5Rm8ByNXJJnNPXBzWfGSwM/oNV1VywO2WDc/1vT9n03/vfPSS/0NvrF3ccQIcUnacxOAT2W4yZGqOiPTQx+uDv6WybArSSrKQwYNKN27UMNY1gjjI1ukeE3cpg50V/FrAXZEUUcvh9VS8ixbF9VwCV2b0KwghZjyWQxxdoeCyFssRahfNUyzWSs2ZCN0zFmpQLdNq6/cx94ofnEUZDHuOoSVLCMZMvPcYeg/YlueIU3Z9giHRPw3t7eMJhw1C+7HhwsqfOUlmVWwvkgfYN8fXlsyXgLU627bRmLkCgYEA0zBfjWw6DvW3sg0yka0l3Qiz0TXwtypbhVFydr8JQfKfVIjop0adwzWf9a2vAhJWbmMt+edtOx+FV0AUViP0sT+yhTnq092nS+gGEQuXTqbODW6XKXwnSHS55qo+/FQ8XDiSsuqBkx25BFQvVDWX5JYCjA/m8tv14yQuUOaWgFsCgYEA6c32+8batQPCqaijbtV779IRwRxjrIqjXf/CYJBs118uvbf98SVvxe3XmMgoP0aCArzTLLn53ZYHIrvbhWNbwvs0t7y6We5Ep5nSfdDIo5w7TGjsc3osnXv0qrB8rcmm4J7YfVOgsQ3fhTHgOw5Zf5Dx6qirSLirV6tJ9b2+NfsCgYEAuSyZG+/hmGxrfXuE86bWpFCVGsQpJPHG/cbEjspC28hZXE4PcVzByAClGU4JPc/GaVQdZBo/9K9Ww4I0UrOEQkaPybFW7h5UKoJvj1KSgSxRUAXAFWf/KdDvkAmG4Mkbg+E3ABoPM2fEar9GIJg9bvj5ksX+wsOLfnajBdyp6jECgYAF+qpyTeeR8YKs7A8h6nu86lZh5eP2qaT75mqGJati5qA/YdEwtZBiM27sDVJaK+dvQnz0C92D+S49iShYBO530gzLFhx96EYBM0HazdgTtw8dKSHC4kD51g2vv8uwdhO6ctV+fwEBBiXNNjVRzVAknwRQx/d5aJ+ZIlxF2JBguQKBgQCsWwfln+HK4jWftaJTUbzIQ8dQmogIYTuF3aSc9OeB5222VNO8IeeYttvxI4U1xv3g+JSOIFnTJ+QdX+4LitdiKlqPy8lYV9DcpLLgZQhOTLgilXtcPVhTddSwhcEni9N1UZLu+HO1DF39UN8OYkh0fAmy/CEWCoUaImOwbYZVIg==<br/>
+public  key: MIIBCgKCAQEAwODwdGwL7jGUG7yuuTvRjYz3fQZUrulj5ULzfPKVR01IFQv7GYdWuaRVJtKd6dTDSYRge0tcUp4X9yFiIMBRWVZAOInRHUE8ISN2eGLuznQdRK73U8Dr31l91rrVcp3WGw594Bksmvb47oDZM6Zmywiv5niH0IQ3CHu8BD7fXwo4GTQ4kC7UAVks2HikKUpInsW+tR+yPgajfNsOPM/iiRVG/wTNRnRoRLi0u7+WH14fBTQdA6uvAIxik+dNtQT291hPWL7QcSK5WnNTjqfHwYAmtHTplN2XkLRc0G7YD7l4ZD4EqAFFXK8vmkdJSfIHxmHZmrd1k0WOxDOcsKywOQIDAQAB<br/>
+</span>
+</blockquote>
+I then just did the copy-and-paste from the output here into the files.  Obviously, if you are doing this seriously, you need to take a lot more care about how you store (and where you show) your private keys.<br/>
+<h2>The harness
+</h2>
+The harness is more complicated by far, for two reasons.  Firstly, it has to handle multiple nodes.  Secondly, I want it to infer from a single data source all the configurations for all the nodes and all the clients.  I don't want to have to explain to each node what all the other nodes are (although I may want the ability to fudge something later so that I can test what happens when one or more nodes are misconfigured).  And I don't want to go through the tedious business of hand-generating public and private keys when the harness can do all of that itself.<br/>
+<br/>
+In reworking this, I also decided that my previous layout with nodes and clients separate was not the best fit for this brave new world, so I reworked the configuration like so:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"nodes": [{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"name": "http://localhost:5001",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"listenOn": ":5001",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"clients": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{ "user": "https://user1.com/", "count": 10 },<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{ "user": "https://user2.com/", "count": 2 }<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;},<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"name": "http://localhost:5002",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"listenOn": ":5002",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"clients": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{ "user": "https://user1.com/", "count": 5 },<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{ "user": "https://user2.com/", "count": 6 }<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}]<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:config/harness/node_2.json
+</p>Now the clients associated with each node are embedded within the definition of the node.  I commented at the time that I wanted them separate so that I could run clients without running nodes.  If I still want to do that, I will have to figure out how to make that happen.  The obvious thing would be to remove the <tt>listenOn</tt> field, since that would stop the nodes being launched.  We could also add an extra <tt>launch</tt> field on each node, which, when set to <tt>true</tt> would launch the node but, when set to <tt>false</tt>, would only launch the clients.<br/>
+<br/>
+To read this configuration, I have used much the same technique as for the single node, of unpacking the JSON into a "holding" configuration, and then building out the actual configurations on top of that:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;HarnessConfig&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Nodes&nbsp;[]*HarnessNode<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;keys&nbsp;&nbsp;map[string]*rsa.PrivateKey<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;HarnessNode&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Name&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ListenOn&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Clients&nbsp;&nbsp;[]*CliConfig<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;url&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*url.URL<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;CliConfig&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;User&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Count&nbsp;int<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:internal/harness/config.go
+</p>Here <tt>HarnessConfig</tt> holds the overall configuration - a list of nodes (we'll come back to the map <tt>keys</tt>).  Each node is represented by a <tt>NodeConfig</tt> (we'll come back to the <tt>url</tt>), and the each of the clients is read into a <tt>CliConfig</tt> struct.<br/>
+<br/>
+This is read from the configuration file by <tt>ReadConfig</tt> as before, although the contents of the function have changed dramatically:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;ReadConfig(file&nbsp;string)&nbsp;Config&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fd,&nbsp;err&nbsp;:=&nbsp;os.Open(file)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;fd.Close()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bytes,&nbsp;_&nbsp;:=&nbsp;io.ReadAll(fd)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ret&nbsp;HarnessConfig<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;json.Unmarshal(bytes,&nbsp;&amp;ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.keys&nbsp;=&nbsp;make(map[string]*rsa.PrivateKey)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;n&nbsp;:=&nbsp;range&nbsp;ret.Nodes&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;name&nbsp;:=&nbsp;n.Name<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;url,&nbsp;err&nbsp;:=&nbsp;url.Parse(name)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("could</b>&nbsp;not&nbsp;parse&nbsp;name&nbsp;"&nbsp;+&nbsp;name)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;n.url&nbsp;=&nbsp;url<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;err&nbsp;:=&nbsp;rsa.GenerateKey(rand.Reader,&nbsp;2048)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("key</b>&nbsp;generation&nbsp;failed")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret.keys[name]&nbsp;=&nbsp;pk<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:internal/harness/config.go
+</p>The first two blocks operate in much the same way as the node configuration above, but note that we slip in an initialization of the <tt>keys</tt> map.<br/>
+<br/>
+The <tt>range</tt> loop iterates over all the nodes, parsing the node name and storing it in <tt>url</tt> and then generating a private key and storing it in the <tt>keys</tt> map.  (We could have chosen different strategies for storing these; this is just what came naturally to me at the time.)<br/>
+<br/>
+This is basically a direct representation of the data that we read from the harness configuration file.  We want to use this information to generate information about:<br/>
+<ul>
+  <li>each node we want to launch;
+  <li>each client we want to launch;
+  <li>all the remote nodes as viewed from any given node.
+</ul>
+To do this, we start by declaring an interface <tt>harness.Config</tt> like so:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Config&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;NodeNames()&nbsp;[]string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Launcher(forNode&nbsp;string)&nbsp;config.LaunchableNodeConfig<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Remote(forNode&nbsp;string)&nbsp;config.NodeConfig<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ClientsFor(forNode&nbsp;string)&nbsp;[]*CliConfig<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:internal/harness/config.go
+</p>which represents all the operations we will want to carry out from within the harness driver.<br/>
+<br/>
+<tt>HarnessConfig</tt> then implements these various methods given the data it has loaded and generated.<br/>
+<br/>
+It can return the list of node names thus:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(c&nbsp;*HarnessConfig)&nbsp;NodeNames()&nbsp;[]string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make([]string,&nbsp;len(c.Nodes))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;n&nbsp;:=&nbsp;range&nbsp;c.Nodes&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret[i]&nbsp;=&nbsp;n.Name<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:internal/harness/config.go
+</p>This allocates an array of strings and then goes through the list of nodes storing the name of each node in the array.  Finally it returns them.  <tt>Remote</tt> and <tt>ClientsFor</tt> similarly scan the list of nodes, returning the appropriate entries:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(c&nbsp;*HarnessConfig)&nbsp;Remote(forNode&nbsp;string)&nbsp;config.NodeConfig&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;n&nbsp;:=&nbsp;range&nbsp;c.Nodes&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;n.Name&nbsp;==&nbsp;forNode&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;HarnessRemote{from:&nbsp;n,&nbsp;public:&nbsp;&amp;c.keys[forNode].PublicKey}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("no</b>&nbsp;node&nbsp;found&nbsp;<b>for</b>&nbsp;"&nbsp;+&nbsp;forNode)<br/>
+}<br/>
+<br/>
+//&nbsp;ClientsPerNode&nbsp;implements&nbsp;Config.<br/>
+<b>func</b>&nbsp;(c&nbsp;*HarnessConfig)&nbsp;ClientsFor(forNode&nbsp;string)&nbsp;[]*CliConfig&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;n&nbsp;:=&nbsp;range&nbsp;c.Nodes&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;n.Name&nbsp;==&nbsp;forNode&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;n.Clients<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("no</b>&nbsp;node&nbsp;found&nbsp;<b>for</b>&nbsp;"&nbsp;+&nbsp;forNode)<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:internal/harness/config.go
+</p>(As an aside, I notice when reviewing this that while I have refactored this to change the function names, the comments have <i>not</i> been updated.  These comments seem cool, but if they are not going to be kept up to date, they really aren't.)<br/>
+<br/>
+Finally, <tt>Launcher</tt> does much the same thing, but it returns a <tt>HarnessLauncher</tt> which is quite a complex beast in its own right.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(c&nbsp;*HarnessConfig)&nbsp;Launcher(forNode&nbsp;string)&nbsp;config.LaunchableNodeConfig&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;n&nbsp;:=&nbsp;range&nbsp;c.Nodes&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;n.Name&nbsp;==&nbsp;forNode&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;HarnessLauncher{config:&nbsp;c,&nbsp;launching:&nbsp;n,&nbsp;private:&nbsp;c.keys[n.Name],&nbsp;public:&nbsp;&amp;c.keys[n.Name].PublicKey}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>panic("no</b>&nbsp;node&nbsp;found&nbsp;<b>for</b>&nbsp;"&nbsp;+&nbsp;forNode)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:internal/harness/config.go
+</p>So much so that I put it in its own file, which I'll reproduce here with almost no commentary.  It's much like <tt>HarnessConfig</tt> but on a smaller scale.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;harness<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rsa"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/url"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/config"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;HarnessLauncher&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;config&nbsp;&nbsp;&nbsp;&nbsp;*HarnessConfig<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;launching&nbsp;*HarnessNode<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;private&nbsp;&nbsp;&nbsp;*rsa.PrivateKey<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;public&nbsp;&nbsp;&nbsp;&nbsp;*rsa.PublicKey<br/>
+}<br/>
+<br/>
+//&nbsp;Name&nbsp;implements&nbsp;config.LaunchableNodeConfig.<br/>
+<b>func</b>&nbsp;(h&nbsp;*HarnessLauncher)&nbsp;Name()&nbsp;*url.URL&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;h.launching.url<br/>
+}<br/>
+<br/>
+//&nbsp;PublicKey&nbsp;implements&nbsp;config.LaunchableNodeConfig.<br/>
+<b>func</b>&nbsp;(h&nbsp;*HarnessLauncher)&nbsp;PublicKey()&nbsp;*rsa.PublicKey&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;h.config.keys[h.launching.Name].PublicKey<br/>
+}<br/>
+<br/>
+//&nbsp;ListenOn&nbsp;implements&nbsp;config.LaunchableNodeConfig.<br/>
+<b>func</b>&nbsp;(h&nbsp;*HarnessLauncher)&nbsp;ListenOn()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;h.launching.ListenOn<br/>
+}<br/>
+<br/>
+//&nbsp;OtherNodes&nbsp;implements&nbsp;config.LaunchableNodeConfig.<br/>
+<b>func</b>&nbsp;(h&nbsp;*HarnessLauncher)&nbsp;OtherNodes()&nbsp;[]config.NodeConfig&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make([]config.NodeConfig,&nbsp;len(h.config.NodeNames())-1)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;j&nbsp;:=&nbsp;0<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;n&nbsp;:=&nbsp;range&nbsp;h.config.NodeNames()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;n&nbsp;==&nbsp;h.launching.Name&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret[j]&nbsp;=&nbsp;h.config.Remote(n)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;j++<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+<br/>
+//&nbsp;PrivateKey&nbsp;implements&nbsp;config.LaunchableNodeConfig.<br/>
+<b>func</b>&nbsp;(h&nbsp;*HarnessLauncher)&nbsp;PrivateKey()&nbsp;*rsa.PrivateKey&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;h.private<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:internal/harness/harness_launcher.go
+</p>The one thing that feels worth pointing out is the <tt>OtherNodes</tt> method (which is not yet used, but will be in the next episode).  This has to return a list of all the nodes <i>except</i> the current node under consideration.  When the <tt>HarnessLauncher</tt> is created, it is a configuration created from the list of all nodes for a specific node.  So by going back to the original configuration - and specifically the list of all the nodes - we can find a list of all the nodes <i>except</i> this one, and then ask the configuration to return us the <tt>Remote</tt> configuration for all of those.  You'll notice that we again allocate a slice with the correct number of elements in it so that we don't need to use <tt>append</tt> or reallocate the slice at any point.<br/>
+<h2>Conclusion
+</h2>
+This feels as if we have reached an abrupt end, but that's possibly because we did things backwards and wrote all the code to launch the nodes first, and then came back and did all the work with the configuration.  In doing so, I tried to change everything as little as possible, so most of the harness code didn't even change.<br/>
+<br/>
+All we were really trying to do was to set up the node configuration so that each node could ask for the URLs and public keys of the other nodes in the system.<br/>

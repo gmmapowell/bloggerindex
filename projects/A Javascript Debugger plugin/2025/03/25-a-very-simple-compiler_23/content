@@ -1,0 +1,890 @@
+<br/>
+In this episode, we're going to write a compiler.<br/>
+<br/>
+Now, when I was younger, I thought that writing compilers was the very pinnacle of software development.  That if I could do that, I could do anything.  After I had mastered the art of writing compilers, I then went and worked on real-time software with race conditions and realised that writing compilers was actually quite easy.<br/>
+<br/>
+It's even easier if you leave out all of the hard parts such as type checking, helpful error messages, error cascade detection and so on.  So if you're scared by the assertion that we are going to write a compiler in this blog post, don't be.  On the other hand, if you're hoping to learn all the intricacies of doing so, that won't happen either.<br/>
+<br/>
+If you are completely unfamiliar with compilers, they operate in "phases", with one phase generally coming after the next.  While a typical compiler may have a dozen phases, we are just going to implement the most important two.  <i>Parsing</i> is the process by which we understand the human-readable text of the source code and convert it into an internal data structure.  Then <i>Code Generation</i> is the process by which we turn an internal data structure into something that can be executed (in our case a JSON file which can be read in the browser).  Obviously, since we only have these two phases the "internal data structure" must be the same in both cases.<br/>
+<h2>A Toy Language
+</h2>
+And if you want to make it really easy, you write a compiler for a toy language.  I spent some time thinking about what the simplest language I could come up with was, and while I didn't quite get <i>there</i>, I think I've come up with something fairly simple.  For my purposes, the key feature it has to have is that it mustn't <i>look</i> like JavaScript, and it mustn't be possible to just say "ah, use a source map".  So:<br/>
+<ul>
+  <li>Its source code mustn't map directly onto underlying JavaScript;
+  <li>The runtime data layout must not be at all obvious from the debugger;
+  <li>Ideally, the function call stack isn't either.
+</ul>
+In other words, I want a language where you would be almost hopelessly lost trying to use the standard Chrome JavaScript debugger to try and debug programs.  If that seems like an odd specification for a language, bear in mind that I'm trying to motivate building a whole new debugger plugin for Chrome, and that I already have a non-trivial language with these characteristics (I know, because I'm struggling to debug it with the Chrome debugger).<br/>
+<br/>
+So the concept I ended up with was a language to program the kinds of tills that you see these days in coffee shops.  Now, when I last worked in such a place (Burger King, 1986), these things were all pretty much "manual".  I'm sure there was something that mapped the buttons to the orders, but it wasn't on an iPad.<br/>
+<br/>
+My vision, then, is of something with (say) five rows and four columns - 20 buttons.  Each of those buttons has some label on it.  Some of them are "nouns" - items you can order like tea or coffee.  Others are "adjectives" - things that describe how you would like it, such as "strong" or "milk".  And then there are a couple of "verbs" - "item is complete" and "order is complete".<br/>
+<br/>
+As you push one or more of the buttons, it changes which other buttons are available.  For instance, once you push "coffee", you can't push "tea" anymore.  Until you have selected one "noun", neither "next" or "done" are available.  How does it know?  Because we have written a program, of course.  In a programming language, of course.  A very simple, toy programming language that I have, imaginatively, named <tt>till</tt>.<br/>
+<br/>
+So, before I start writing a compiler, I'm going to present a sample of what I naively think is going to be a working <tt>till</tt> program.  I've checked this in, and we will see whether it actually ends up looking anything like this when I'm done.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+A&nbsp;layout&nbsp;enables&nbsp;us&nbsp;to&nbsp;say&nbsp;where&nbsp;the&nbsp;buttons&nbsp;go&nbsp;on&nbsp;the&nbsp;screen.<br/>
+<br/>
+In&nbsp;theory,&nbsp;we&nbsp;could&nbsp;have&nbsp;any&nbsp;number&nbsp;of&nbsp;layouts,&nbsp;but&nbsp;for&nbsp;ease,&nbsp;I'm&nbsp;only&nbsp;going&nbsp;to&nbsp;support&nbsp;one&nbsp;for&nbsp;now,<br/>
+and&nbsp;thus&nbsp;the&nbsp;name&nbsp;is&nbsp;irrelevant.&nbsp;&nbsp;If&nbsp;we&nbsp;did&nbsp;support&nbsp;multiple&nbsp;layouts,&nbsp;then&nbsp;the&nbsp;idea&nbsp;would&nbsp;be<br/>
+that&nbsp;there&nbsp;would&nbsp;be&nbsp;a&nbsp;verb&nbsp;"show"&nbsp;that&nbsp;switched&nbsp;to&nbsp;a&nbsp;different&nbsp;layout.&nbsp;&nbsp;It&nbsp;may&nbsp;be&nbsp;the&nbsp;case&nbsp;that&nbsp;I<br/>
+will&nbsp;find&nbsp;that&nbsp;adding&nbsp;more&nbsp;will&nbsp;add&nbsp;an&nbsp;essential&nbsp;complexity&nbsp;to&nbsp;the&nbsp;language&nbsp;that&nbsp;makes&nbsp;the&nbsp;debugger<br/>
+more&nbsp;interesting.<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;layout&nbsp;main<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;row1&nbsp;<b>&lt;-</b>&nbsp;Coffee&nbsp;Tea&nbsp;Steamer&nbsp;Water<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;row2&nbsp;<b>&lt;-</b>&nbsp;Strong&nbsp;Black<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;row3&nbsp;<b>&lt;-</b>&nbsp;Dairy&nbsp;blank&nbsp;Oat&nbsp;Almond<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;row4&nbsp;<b>&lt;-</b>&nbsp;blank&nbsp;blank&nbsp;blank&nbsp;blank<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;row5&nbsp;<b>&lt;-</b>&nbsp;NEXT&nbsp;blank&nbsp;blank&nbsp;DONE<br/>
+<br/>
+All&nbsp;good&nbsp;programming&nbsp;languages&nbsp;need&nbsp;an&nbsp;entry&nbsp;point&nbsp;and&nbsp;this&nbsp;one&nbsp;is&nbsp;no&nbsp;different.<br/>
+<br/>
+The&nbsp;entry&nbsp;point&nbsp;is&nbsp;always&nbsp;called&nbsp;init,&nbsp;and,&nbsp;as&nbsp;shown&nbsp;here,&nbsp;does&nbsp;not&nbsp;have&nbsp;any&nbsp;arguments.<br/>
+All&nbsp;routines&nbsp;are&nbsp;the&nbsp;same&nbsp;in&nbsp;that&nbsp;they&nbsp;have&nbsp;a&nbsp;header&nbsp;at&nbsp;one&nbsp;level&nbsp;of&nbsp;indentation&nbsp;and&nbsp;then<br/>
+nested&nbsp;operations.&nbsp;&nbsp;We'll&nbsp;come&nbsp;back&nbsp;to&nbsp;what&nbsp;the&nbsp;operations&nbsp;mean&nbsp;later.<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;init<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;enable&nbsp;all<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;disable&nbsp;NEXT<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;disable&nbsp;DONE<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;milks&nbsp;<b>&lt;-</b>&nbsp;Oat&nbsp;Dairy&nbsp;Almond<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;drinks&nbsp;<b>&lt;-</b>&nbsp;Tea&nbsp;Coffee&nbsp;Steamer&nbsp;Water<br/>
+<br/>
+Each&nbsp;button&nbsp;on&nbsp;the&nbsp;screen&nbsp;has&nbsp;a&nbsp;name&nbsp;which&nbsp;is&nbsp;both&nbsp;an&nbsp;identifier&nbsp;(used&nbsp;elsewhere&nbsp;in&nbsp;the&nbsp;program)<br/>
+and&nbsp;the&nbsp;label&nbsp;that&nbsp;appears&nbsp;on&nbsp;the&nbsp;button.&nbsp;&nbsp;For&nbsp;simplicity,&nbsp;spaces&nbsp;are&nbsp;not&nbsp;allowed.&nbsp;&nbsp;When&nbsp;pressed,<br/>
+the&nbsp;operations&nbsp;listed&nbsp;"inside"&nbsp;it&nbsp;are&nbsp;carried&nbsp;out.<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;button&nbsp;Coffee<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;style&nbsp;noun<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;noun&nbsp;<b>&lt;-</b>&nbsp;Coffee<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;disable&nbsp;all<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;enable&nbsp;Strong&nbsp;Black&nbsp;milks<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;enable&nbsp;NEXT<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;button&nbsp;Tea<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;noun&nbsp;<b>&lt;-</b>&nbsp;Tea<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;disable&nbsp;all<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;enable&nbsp;Black&nbsp;milks<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;enable&nbsp;NEXT<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;button&nbsp;Water<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;disable&nbsp;all<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;enable&nbsp;NEXT<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;button&nbsp;Oat<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;style&nbsp;adjective<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;adjs&nbsp;<b>&lt;-</b>&nbsp;Oat<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;disable&nbsp;milks&nbsp;Water<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;button&nbsp;Dairy<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;adjs&nbsp;<b>&lt;-</b>&nbsp;Dairy<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;disable&nbsp;milks&nbsp;Water<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;button&nbsp;Almond<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;adjs&nbsp;<b>&lt;-</b>&nbsp;Almond<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;disable&nbsp;milks&nbsp;Water<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;button&nbsp;NEXT<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;order&nbsp;<b>&lt;-</b>&nbsp;noun&nbsp;adjs<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;clear&nbsp;noun&nbsp;adjs<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;enable&nbsp;all<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;disable&nbsp;NEXT<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;button&nbsp;DONE<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;submit&nbsp;order<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;clear&nbsp;order<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;enable&nbsp;all<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;disable&nbsp;NEXT<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;disable&nbsp;DONE<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SAMPLE:cdp-till/samples/cafe.till
+</p>I have no idea how intuitive this is to you right now, or even if it looks like a program to you.  Certainly don't sweat the details, we should come back to all of that before we're done.  The key point is that this language has been designed to be very, very easy to compile to a JSON intermediate form that we can then load into the browser and "run", just so we can get around to trying to debug it.<br/>
+<br/>
+I suspect that if you are familiar with functional languages such as Miranda or Haskell the style will be a lot more familiar that if you are more used to C, Java, Go or JavaScript.  To be clear, while I have designed this to be event driven and in some sense "declarative", it is most certainly not a <i>functional</i> language.<br/>
+<br/>
+It does follow the "semi-literate" style of Miranda's "literate scripts".  That is, any line which is <i>not</i> indented is treated as commentary and no attempt is made to parse it or use it in the compiler program.  Identation is the exclusive means by which nesting is defined (no braces or keywords are used) with the caveat that non-indented lines, because they are ignored, may appear anywhere.<br/>
+<br/>
+We are going to support three "top-level" keywords: <tt>layout</tt>, <tt>init</tt> and <tt>button</tt>.  <tt>layout</tt> takes an argument which we will not (currently) use.  <tt>init</tt> does not take an argument.  <tt>button</tt> takes an argument that acts both as an identifier (by which it is referenced elsewhere) and a label.  For simplicity, everything is case-sensitive and spaces are not permitted.<br/>
+<br/>
+Inside the <tt>layout</tt>, we simply indicate for each row which buttons should appear on it.<br/>
+<br/>
+Inside the other two blocks, we have a series of <tt>action</tt>s.  Each action is either of the form <tt>keyword</tt> <i>args</i> or of the form <i>var</i> <tt>&lt;-</tt> <i>args</i>.  There are a bunch of keywords such as <tt>style</tt>, <tt>enable</tt>, <tt>disable</tt>, <tt>clear</tt> and <tt>submit</tt> which are "built in" to the language definition.  The variables are <i>not</i> builtin and you can use them as you wish.<br/>
+<br/>
+The "assignment" operator <tt>&lt;-</tt> is not an assignment operator as such, but a "create-and-append" operator.  All variables in Till are lists, and the <tt>&lt;-</tt> operator appends the items on the right to the list on the left.  If it does not already exist, an empty list is created.  A variable which is referenced but does not exist has the "empty" value.  If you want to remove things from a list, you use the <tt>clear</tt> keyword.<br/>
+<br/>
+This probably all sounds more complicated than it really is.<br/>
+<h2>A Parser
+</h2>
+One time, when the team I was on was writing a parser for a templating language (like <tt>Velocity</tt> or <tt>Freemarker</tt>), a colleague asked me why we didn't use "tell-don't-ask" to write parsers.  I explained that there were reasons, but we had a go anyway ... and failed.<br/>
+<br/>
+Since then, I've practised doing TDA a lot more, and I've learnt how to do this.  There are still reasons why it is tricky, mainly involving "global state", and I'm still not sure whether I like it or not, but the resulting parsers that are quite testable at a "unit" level.<br/>
+<br/>
+So here is the basic tell-don't-ask parser pipeline:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;parser<br/>
+<br/>
+<b>import</b>&nbsp;"github.com/gmmapowell/ignorance/cdp-till/internal/compiler"<br/>
+<br/>
+<b>func</b>&nbsp;Parse(repo&nbsp;compiler.Repository,&nbsp;srcdir&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;scope&nbsp;:=&nbsp;NewGlobalScope(repo)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;lineLexicator&nbsp;:=&nbsp;NewLineLexicator()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;blocker&nbsp;:=&nbsp;NewBlocker(scope,&nbsp;lineLexicator)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;splitter&nbsp;:=&nbsp;NewSplitter(blocker)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;scanner&nbsp;:=&nbsp;NewScanner(splitter)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;scanner.ScanFilesInDirectory(srcdir)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_TDA_PARSER:cdp-till/internal/parser/parser.go
+</p>In the same commit, I have checked in all the minimal code to make this compile.  It doesn't run - for a start, we haven't attached this to any code anywhere yet! - but it is enough to explain how we expect the parser to operate.  In a little while, we will come back to the code generation pipeline.<br/>
+<br/>
+As with all TDA code, this reads "backwards", so to understand what it does, you have to read from the bottom upwards.  The <tt>Scanner</tt> is (going to be) a class that looks at a directory on the file system and finds files with the <tt>.till</tt> extension.  It provides the paths to each of these files in turn to the splitter.  The <tt>Splitter</tt> has the easy task of splitting these files into lines and telling <i>its</i> client about files starting, ending and the line number and text content of each line.  Here, we specify its client as a <tt>Blocker</tt>, which is responsible for tracking indentation, throwing away comment lines and then keeping a "stack" of indentations and indented scopes.  It has a <tt>scope</tt> which represents the "top level" scope, within which all the others will be nested, and a <tt>lineLexicator</tt> which is responsible for breaking up each line into tokens.  Internally, it will pass the resulting tokens to the current scope and that will generate new scopes and build up the parse tree.  This will become clearer when we look at the <tt>Blocker</tt> in detail.<br/>
+<br/>
+All of these units communicate using interfaces to make it easy to test them in isolation.  I am not going to do much of this here for two reasons:  the didactic one is that it is just more code to present; the other is that I am stealing a lot of this code from other places and modifying it - in those other places there are unit tests.<br/>
+<br/>
+Now, let's start filling in the blanks.  I'm sure some or all of the assumptions I've made in this checkin will change, but no worries...<br/>
+<h2>The Basic OS Stuff
+</h2>
+The scanner and the splitter are so boring, I'm tempted to not even mention them.  But they are there, so here we go.<br/>
+<br/>
+The scanner just looks through a directory on the disk, given a path name.<br/>
+<br/>
+(For ease, speed and clarity I am avoiding most of the usual error handling and just ignoring errors or panicking as seems appropriate.)<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;parser<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"path/filepath"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"strings"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;FileHandler&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ProcessFile(file&nbsp;string)<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;Scanner&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handler&nbsp;FileHandler<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(s&nbsp;*Scanner)&nbsp;ScanFilesInDirectory(srcdir&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s.scanFor(srcdir,&nbsp;".till")<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(s&nbsp;*Scanner)&nbsp;scanFor(srcdir,&nbsp;suffix&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;files,&nbsp;err&nbsp;:=&nbsp;os.ReadDir(srcdir)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(fmt.Sprintf("could&nbsp;not&nbsp;read&nbsp;src&nbsp;directory&nbsp;%s:&nbsp;%v",&nbsp;srcdir,&nbsp;err))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;f&nbsp;:=&nbsp;range&nbsp;files&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!f.IsDir()&nbsp;&amp;&amp;&nbsp;strings.HasSuffix(f.Name(),&nbsp;suffix)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;s.handler.ProcessFile(filepath.Join(srcdir,&nbsp;f.Name()))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewScanner(handler&nbsp;FileHandler)&nbsp;*Scanner&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;Scanner{handler:&nbsp;handler}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_PARSER_OS:cdp-till/internal/parser/scanner.go
+</p>This is just a simple piece of code that uses <tt>os.ReadDir</tt> to find all the files in a directory, sees if they have the desired suffix and, if so, joins the file name to the directory path and hands all of that off to the file handler.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;parser<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"bufio"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;LineHandler&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;BeginFile(file&nbsp;string)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ProcessLine(lineNo&nbsp;int,&nbsp;line&nbsp;string)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;EndFile(file&nbsp;string)<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;Splitter&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handler&nbsp;LineHandler<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(s&nbsp;*Splitter)&nbsp;ProcessFile(file&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stream,&nbsp;err&nbsp;:=&nbsp;os.Open(file)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(fmt.Sprintf("could&nbsp;not&nbsp;process&nbsp;%s:&nbsp;%v",&nbsp;file,&nbsp;err))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;defer&nbsp;stream.Close()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s.handler.BeginFile(file)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;scanner&nbsp;:=&nbsp;bufio.NewScanner(stream)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;i&nbsp;:=&nbsp;1<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;scanner.Scan()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;text&nbsp;:=&nbsp;scanner.Text()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;s.handler.ProcessLine(i,&nbsp;text)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;i++<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s.handler.EndFile(file)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewSplitter(handler&nbsp;LineHandler)&nbsp;*Splitter&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;Splitter{handler:&nbsp;handler}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_PARSER_OS:cdp-till/internal/parser/splitter.go
+</p>The splitter, likewise, takes a file and between notifying the <tt>LineHandler</tt> of the start and end of the file, splits it into lines and sends each line - along with its number - to the <tt>LineHandler</tt>.<br/>
+<h2>The Blocker
+</h2>
+The <tt>Blocker</tt> implements <tt>LineHandler</tt> and is responsible for grouping the incoming lines by indentation.  Lines which are blank or have no leading white space are discarded.  All other lines must begin with one or more tabs, followed by a non-white-space character.  Anything else is an error (and we will panic).<br/>
+<br/>
+We start off with some interface definitions, which provide placeholders for us to "send requests":<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;parser<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"path/filepath"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"unicode"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Scope&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;PresentTokens([]string)&nbsp;Scope<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Close()<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;LineLexer&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Lexicate(line&nbsp;string)&nbsp;[]string<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;Blocker&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;lineLexer&nbsp;LineLexer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;scopes&nbsp;&nbsp;&nbsp;&nbsp;[]Scope<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_BLOCKER:cdp-till/internal/parser/blocker.go
+</p>The idea of a <tt>Scope</tt> is that it is something which knows what can be parsed there, and can attach any nested lines to it.  We will have a total of about four different scopes (global, layout, methods and "invalid") in this language.  The idea is that we present the tokenized version of a line to its immediate parent scope, which interprets it and updates the repository structures, and then returns a new, nested scope.  If nothing can be legally nested inside the current command, an "invalid" scope is returned which will just panic if <tt>PresentTokens</tt> is called.<br/>
+<br/>
+Because this implements the <tt>LineHandler</tt> interface, we next have the three methods for that.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(b&nbsp;*Blocker)&nbsp;BeginFile(file&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("%s:\n",&nbsp;filepath.Base(file))<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(b&nbsp;*Blocker)&nbsp;ProcessLine(lineNo&nbsp;int,&nbsp;line&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;indent,&nbsp;remaining&nbsp;:=&nbsp;figureIndent(lineNo,&nbsp;line)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;indent&nbsp;==&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;b.closeScopes(indent)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;indent&nbsp;&gt;&nbsp;len(b.scopes)+1&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(fmt.Sprintf("double&nbsp;indent&nbsp;at&nbsp;line&nbsp;%d",&nbsp;lineNo))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tokens&nbsp;:=&nbsp;b.lineLexer.Lexicate(remaining)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;inner&nbsp;:=&nbsp;b.scopes[len(b.scopes)-1].PresentTokens(tokens)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;b.scopes&nbsp;=&nbsp;append(b.scopes,&nbsp;inner)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(b&nbsp;*Blocker)&nbsp;EndFile(file&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;b.closeScopes(1)<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_BLOCKER:cdp-till/internal/parser/blocker.go
+</p>The <tt>BeginFile</tt> method just echos the filename so that we can see where we are up to in the compilation.  The <tt>EndFile</tt> method closes off any scopes that may still be open (except the global scope).  Most of the interesting code here, is, of course, in <tt>ProcessLine</tt>.<br/>
+<br/>
+It delegates to <tt>figureIndent</tt> (below) the task of figuring out if this line is blank, a comment, invalid or a code line.  If it is blank or a comment, it returns an indent of zero, and we just give up.  If it is invalid it panics, so we don't see the result.  So the other possibility is that it returns a non-zero indent.<br/>
+<br/>
+In this case, we close all the scopes which we created at this level of indentation or more.  There is a quick check that we haven't "double indented" (e.g. going from 1 to 3 without 2), and then we tokenize the line.  We present these tokens to the current scope and then append the returned scope to our list of current scopes.<br/>
+<br/>
+<tt>figureIndent</tt> is just an exercise in string handling.  It's supposed to do what I described above and while it isn't hard, it isn't clean, either.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;figureIndent(lineNo&nbsp;int,&nbsp;line&nbsp;string)&nbsp;(int,&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(line)&nbsp;==&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;it's&nbsp;an&nbsp;empty&nbsp;line<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;0,&nbsp;""<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;runes&nbsp;:=&nbsp;[]rune(line)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasnontabs&nbsp;:=&nbsp;false<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;indent&nbsp;:=&nbsp;-1<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;r&nbsp;:=&nbsp;range&nbsp;runes&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;unicode.IsSpace(r)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;r&nbsp;!=&nbsp;'\t'&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasnontabs&nbsp;=&nbsp;true<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;indent&nbsp;=&nbsp;i<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;indent&nbsp;&gt;&nbsp;0&nbsp;&amp;&amp;&nbsp;hasnontabs&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(fmt.Sprintf("line&nbsp;%d&nbsp;has&nbsp;non-tab&nbsp;characters&nbsp;in&nbsp;indent",&nbsp;lineNo))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;indent&nbsp;&lt;=&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;it's&nbsp;blank&nbsp;or&nbsp;a&nbsp;comment<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;0,&nbsp;""<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;indent,&nbsp;string(runes[indent:])<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_BLOCKER:cdp-till/internal/parser/blocker.go
+</p>Closing scopes just involves what you'd think: going around a loop until you've got the number down to what you want and telling each one that's going away that you're closing it, and then removing it from the end of the list.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(b&nbsp;*Blocker)&nbsp;closeScopes(upto&nbsp;int)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;len(b.scopes)&nbsp;&gt;&nbsp;upto&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b.scopes[len(b.scopes)-1].Close()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b.scopes&nbsp;=&nbsp;b.scopes[:len(b.scopes)-1]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_BLOCKER:cdp-till/internal/parser/blocker.go
+</p>And <tt>NewBlocker</tt> gets the show on the road by creating a new blocker with a list of scopes which has just the global scope in it and the line lexer.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewBlocker(scope&nbsp;Scope,&nbsp;lineLexicator&nbsp;LineLexer)&nbsp;*Blocker&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;scopes&nbsp;:=&nbsp;append(make([]Scope,&nbsp;0),&nbsp;scope)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;Blocker{scopes:&nbsp;scopes,&nbsp;lineLexer:&nbsp;lineLexicator}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_BLOCKER:cdp-till/internal/parser/blocker.go
+</p><h2>Tokenization
+</h2>
+On the subject of that lexer, I've tried to keep that as simple as possible as well.  Almost everything in this language is an alphanumeric string separated by spaces.  The exception is the assign/append operator (<tt>&lt;-</tt>), but that is easy to spot as well.  So we are just going to rattle through the input string, gathering up alphanumeric strings, spotting the assign operator, and panicking if anything else happens.  This is the kind of thing where unit testing really helps to get the difficult cases right simultaneously, so I'm going to write a few (look in <tt>lexicator_test.go</tt> if you want to see them) but just present the simple final code.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;parser<br/>
+<br/>
+<b>import</b>&nbsp;"unicode"<br/>
+<br/>
+<b>type</b>&nbsp;LineLexicator&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(l&nbsp;*LineLexicator)&nbsp;Lexicate(line&nbsp;string)&nbsp;[]string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ol&nbsp;:=&nbsp;&amp;OneLine{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;r&nbsp;:=&nbsp;range&nbsp;line&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;unicode.IsLetter(r)&nbsp;||&nbsp;unicode.IsDigit(r)&nbsp;||&nbsp;r&nbsp;==&nbsp;'_'&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ol.completeAssign()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ol.alpha(r)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;r&nbsp;==&nbsp;'&lt;'&nbsp;||&nbsp;r&nbsp;==&nbsp;'-'&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ol.completeAlpha()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ol.assign(r)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;unicode.IsSpace(r)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ol.completeAlpha()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ol.completeAssign()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("huh?")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ol.completeAlpha()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ol.completeAssign()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ol.ret<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewLineLexicator()&nbsp;*LineLexicator&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;LineLexicator{}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_LEXER:cdp-till/internal/parser/lexicator.go
+</p>We need to manage a bunch of state here, and it's all interconnected, so the easiest thing to do is to bundle it off into an object.  Since the state comes into being and goes away all within the course of a line, I've called it <tt>OneLine</tt> and we'll look at it below.<br/>
+<br/>
+We then iterate through all the characters in the line, taking appropriate actions on the state depending on whether the character is alphanumeric, a valid operator character, a space character or an invalid character.<br/>
+<br/>
+If it's alphanumeric, we observe that any "symbol" in progress must be completed, and then this character can be appended to an alphanumeric token. On the other hand, if it's a valid symbol character, we need to complete any ongoing alphanumeric token and then append this to a symbol token.  If it's a space character, then we need to complete either the ongoing alphanumeric or symbol token. Anything else (e.g. <tt>+</tt> or <tt>=</tt>) will cause an immediate panic.<br/>
+<br/>
+When we've finished processing, we tell the <tt>OneLine</tt> state object to complete either type of token, and then we return the collection of tokens it processed.<br/>
+<br/>
+In <tt>OneLine</tt>, we maintain a current token (of any kind) as a slice of runes.  We keep the current set of completed tokens as a slice of strings.  And we keep track of whether we are "in" (i.e. have already processed at least one rune of) an alphanumeric or symbol token.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;OneLine&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;curr&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]rune<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[]string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;inAlpha,&nbsp;inAssign&nbsp;bool<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(ol&nbsp;*OneLine)&nbsp;alpha(r&nbsp;rune)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ol.inAlpha&nbsp;=&nbsp;true<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ol.curr&nbsp;=&nbsp;append(ol.curr,&nbsp;r)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(ol&nbsp;*OneLine)&nbsp;assign(r&nbsp;rune)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ol.inAssign&nbsp;=&nbsp;true<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ol.curr&nbsp;=&nbsp;append(ol.curr,&nbsp;r)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(ol&nbsp;*OneLine)&nbsp;completeAlpha()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!ol.inAlpha&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tok&nbsp;:=&nbsp;string(ol.curr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ol.curr&nbsp;=&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ol.ret&nbsp;=&nbsp;append(ol.ret,&nbsp;tok)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ol.inAlpha&nbsp;=&nbsp;false<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(ol&nbsp;*OneLine)&nbsp;completeAssign()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!ol.inAssign&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;op&nbsp;:=&nbsp;string(ol.curr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ol.curr&nbsp;=&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;op&nbsp;!=&nbsp;"&lt;-"&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("invalid&nbsp;operator:&nbsp;"&nbsp;+&nbsp;op)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ol.ret&nbsp;=&nbsp;append(ol.ret,&nbsp;op)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ol.inAssign&nbsp;=&nbsp;false<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_LEXER:cdp-till/internal/parser/lexicator.go
+</p>We then have four methods: two to say "we have just seen a rune which belongs to a certain type of token" and two to say "if we are in this type of token finish up".  The two methods in each pair are very similar, mainly just updating the current state.  The <tt>complete</tt> functions also move any token onto the <tt>ret</tt> slice.<br/>
+<br/>
+Note that the <tt>complete</tt> methods are careful not to "complete" a token which has not been started.<br/>
+<br/>
+And then, depending on your view of what "parsing" is, we are done.  We still need to "understand" what the parsed lines mean, which we'll do next, but we haven't had to faff with any of that "lookahead token" stuff or "shift/reduce conflicts".  Keeping it simple really helps.<br/>
+<h2>Interpreting the Tokens in a Scope
+</h2>
+We are certainly <i>not</i> done with the front end.  We need to build up a repository of top level objects with nested commands inside them.  This involves each of the tokenized lines being understood (or interpreted) in a context (or scope).<br/>
+<br/>
+This happens when the <tt>Blocker</tt> passes the list of tokens to an existing <tt>Scope</tt>.  Since that is where the magic begins, let's first look at <tt>GlobalScope</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;parser<br/>
+<br/>
+<b>import</b>&nbsp;"github.com/gmmapowell/ignorance/cdp-till/internal/compiler"<br/>
+<br/>
+<b>type</b>&nbsp;GlobalScope&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo&nbsp;compiler.Repository<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(gs&nbsp;*GlobalScope)&nbsp;PresentTokens(lineNo&nbsp;int,&nbsp;tokens&nbsp;[]string)&nbsp;Scope&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;tokens[0]&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"layout":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;LayoutScope{repo:&nbsp;gs.repo,&nbsp;hdrLine:&nbsp;lineNo,&nbsp;name:&nbsp;tokens[1]}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"init":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;MethodScope{repo:&nbsp;gs.repo,&nbsp;hdrLine:&nbsp;lineNo,&nbsp;name:&nbsp;"init"}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"button":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;MethodScope{repo:&nbsp;gs.repo,&nbsp;hdrLine:&nbsp;lineNo,&nbsp;name:&nbsp;tokens[1]}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;default:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("cannot&nbsp;handle&nbsp;global&nbsp;command"&nbsp;+&nbsp;tokens[0])<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(gs&nbsp;*GlobalScope)&nbsp;Close()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("you&nbsp;should&nbsp;not&nbsp;close&nbsp;the&nbsp;global&nbsp;scope")<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewGlobalScope(repo&nbsp;compiler.Repository)&nbsp;Scope&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;GlobalScope{repo:&nbsp;repo}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_INTERPRETATION:cdp-till/internal/parser/globalscope.go
+</p>All that really matters here is <tt>PresentTokens</tt> (by the way, I have quietly added a <tt>lineNo</tt> argument here because it turns out to be needed).  The first token tells you what you've got, and then you need to construct an appropriate nested scope.  We pass in the <tt>repo</tt> because they will need that to add any items they create, the line number associated with the start line, and the "name" of the thing - provided in the second argument.<br/>
+<br/>
+Note that for simplicity, I have said that <tt>init</tt> is basically the same as <tt>button</tt> - both create a method.  If there turns out to be a difference, it will be possible to split them.<br/>
+<br/>
+The <tt>LayoutScope</tt> handles all those pesky row assignments:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;parser<br/>
+<br/>
+<b>import</b>&nbsp;"github.com/gmmapowell/ignorance/cdp-till/internal/compiler"<br/>
+<br/>
+<b>type</b>&nbsp;LayoutScope&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo&nbsp;&nbsp;&nbsp;&nbsp;compiler.Repository<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hdrLine&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;name&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;rows&nbsp;&nbsp;&nbsp;&nbsp;[]compiler.RowInfo<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(s&nbsp;*LayoutScope)&nbsp;PresentTokens(lineNo&nbsp;int,&nbsp;tokens&nbsp;[]string)&nbsp;Scope&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;tokens[1]&nbsp;==&nbsp;"&lt;-"&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;s.rows&nbsp;=&nbsp;append(s.rows,&nbsp;compiler.RowInfo{LineNo:&nbsp;lineNo,&nbsp;Label:&nbsp;tokens[0],&nbsp;Tiles:&nbsp;tokens[2:]})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;InvalidScope{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("layout&nbsp;cannot&nbsp;handle&nbsp;"&nbsp;+&nbsp;tokens[0])<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(s&nbsp;*LayoutScope)&nbsp;Close()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s.repo.Layout(s.hdrLine,&nbsp;s.name,&nbsp;s.rows)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_INTERPRETATION:cdp-till/internal/parser/layoutscope.go
+</p>If the second token is not <tt>&lt;-</tt>, then we panic.  Otherwise, we append a <tt>RowInfo</tt> object which has the row name (the first token) and all the tile arguments (remaining tokens).  We return an <tt>InvalidScope</tt> because it is nothing may be nested within this.<br/>
+<br/>
+When the scope closes (in <tt>Close</tt>), we tell the repository we want to add a layout starting at the line number we were passed in, with the given name and the rows we have collected.<br/>
+<br/>
+The <tt>MethodScope</tt> handles assignments and all the actions:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;parser<br/>
+<br/>
+<b>import</b>&nbsp;"github.com/gmmapowell/ignorance/cdp-till/internal/compiler"<br/>
+<br/>
+<b>type</b>&nbsp;MethodScope&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo&nbsp;&nbsp;&nbsp;&nbsp;compiler.Repository<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hdrLine&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;name&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;actions&nbsp;[]compiler.Action<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(s&nbsp;*MethodScope)&nbsp;PresentTokens(lineNo&nbsp;int,&nbsp;tokens&nbsp;[]string)&nbsp;Scope&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;tokens[1]&nbsp;==&nbsp;"&lt;-"&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;s.actions&nbsp;=&nbsp;append(s.actions,&nbsp;compiler.AssignAction{LineNo:&nbsp;lineNo,&nbsp;Dest:&nbsp;tokens[0],&nbsp;Append:&nbsp;tokens[2:]})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;InvalidScope{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;tokens[0]&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"clear":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;s.actions&nbsp;=&nbsp;append(s.actions,&nbsp;compiler.ClearAction{LineNo:&nbsp;lineNo,&nbsp;Vars:&nbsp;tokens[1:]})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;InvalidScope{}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"disable":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;s.actions&nbsp;=&nbsp;append(s.actions,&nbsp;compiler.DisableAction{LineNo:&nbsp;lineNo,&nbsp;Tiles:&nbsp;tokens[1:]})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;InvalidScope{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"enable":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;s.actions&nbsp;=&nbsp;append(s.actions,&nbsp;compiler.EnableAction{LineNo:&nbsp;lineNo,&nbsp;Tiles:&nbsp;tokens[1:]})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;InvalidScope{}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"submit":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;s.actions&nbsp;=&nbsp;append(s.actions,&nbsp;compiler.SubmitAction{LineNo:&nbsp;lineNo,&nbsp;Var:&nbsp;tokens[1]})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;InvalidScope{}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"style":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;s.actions&nbsp;=&nbsp;append(s.actions,&nbsp;compiler.StyleAction{LineNo:&nbsp;lineNo,&nbsp;Styles:&nbsp;tokens[1:]})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;InvalidScope{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("method&nbsp;cannot&nbsp;handle&nbsp;"&nbsp;+&nbsp;tokens[0])<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(s&nbsp;*MethodScope)&nbsp;Close()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s.repo.Method(s.hdrLine,&nbsp;s.name,&nbsp;s.actions)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_INTERPRETATION:cdp-till/internal/parser/methodscope.go
+</p>If the second token is the assignment operator, then we create an <tt>AssignAction</tt> with the variable name from the first token and the items to append from the remaining tokens.<br/>
+<br/>
+Otherwise, we create an appropriate action based on the keyword (first token) and an appropriate interpretation of the remaining tokens.<br/>
+<br/>
+When we <tt>Close</tt> this, we pass the whole thing to the repository as a <tt>Method</tt>.<br/>
+<br/>
+These are the <tt>Action</tt> classes:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;compiler<br/>
+<br/>
+<b>type</b>&nbsp;Action&nbsp;<b>interface</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;AssignAction&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;LineNo&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Dest&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Append&nbsp;[]string<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;EnableAction&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;LineNo&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Tiles&nbsp;&nbsp;[]string<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;DisableAction&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;LineNo&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Tiles&nbsp;&nbsp;[]string<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;ClearAction&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;LineNo&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Vars&nbsp;&nbsp;&nbsp;[]string<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;SubmitAction&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;LineNo&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Var&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;StyleAction&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;LineNo&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Styles&nbsp;[]string<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_INTERPRETATION:cdp-till/internal/compiler/actions.go
+</p>And the <tt>RowInfo</tt> class used by <tt>Layout</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;compiler<br/>
+<br/>
+<b>type</b>&nbsp;RowInfo&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;LineNo&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Label&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Tiles&nbsp;&nbsp;[]string<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_INTERPRETATION:cdp-till/internal/compiler/layout.go
+</p>And I have added the relevant methods to the <tt>Repository</tt> interface:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;compiler<br/>
+<br/>
+<b>type</b>&nbsp;Repository&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Layout(lineNo&nbsp;int,&nbsp;name&nbsp;string,&nbsp;rows&nbsp;[]RowInfo)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Method(lineNo&nbsp;int,&nbsp;name&nbsp;string,&nbsp;actions&nbsp;[]Action)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_INTERPRETATION:cdp-till/internal/compiler/repository.go
+</p>And then I've gone ahead and implemented that interface in the same file with a simple <tt>map</tt> and some complicated <tt>struct</tt>s:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Entry&nbsp;<b>interface</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;LayoutEntry&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;lineNo&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;name&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;rows&nbsp;&nbsp;&nbsp;[]RowInfo<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;MethodEntry&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;lineNo&nbsp;&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;name&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;actions&nbsp;[]Action<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;RepositoryStore&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;entries&nbsp;map[string]Entry<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(r&nbsp;*RepositoryStore)&nbsp;Layout(lineNo&nbsp;int,&nbsp;name&nbsp;string,&nbsp;rows&nbsp;[]RowInfo)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;ok&nbsp;:=&nbsp;r.entries[name]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ok&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("duplicate&nbsp;name:&nbsp;"&nbsp;+&nbsp;name)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r.entries[name]&nbsp;=&nbsp;LayoutEntry{lineNo:&nbsp;lineNo,&nbsp;name:&nbsp;name,&nbsp;rows:&nbsp;rows}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(r&nbsp;*RepositoryStore)&nbsp;Method(lineNo&nbsp;int,&nbsp;name&nbsp;string,&nbsp;actions&nbsp;[]Action)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;ok&nbsp;:=&nbsp;r.entries[name]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ok&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("duplicate&nbsp;name:&nbsp;"&nbsp;+&nbsp;name)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;r.entries[name]&nbsp;=&nbsp;MethodEntry{lineNo:&nbsp;lineNo,&nbsp;name:&nbsp;name,&nbsp;actions:&nbsp;actions}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_INTERPRETATION:cdp-till/internal/compiler/repository.go
+</p>And then added a method to create a <tt>RepositoryStore</tt>, but this method is not used yet.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewRepository()&nbsp;Repository&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;RepositoryStore{entries:&nbsp;make(map[string]Entry)}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_INTERPRETATION:cdp-till/internal/compiler/repository.go
+</p><h2>Let's Take Stock
+</h2>
+That completes the front end of the compiler.  We have the ability to read all the files in a directory, parse them, interpret the commands and build up a repository of all the items we've created by name.<br/>
+<br/>
+That leaves three more tasks in the compiler, which I'm hoping will be simpler:<br/>
+<ul>
+  <li>Generate a JSON file, either in memory or on disk and enable the webserver to serve it to the client;
+  <li>Add a handler to serve it to the client;
+  <li>Add a task to our watcher to watch the <tt>samples</tt> directory and generate the appropriate code.
+</ul>
+While that will complete the "compiler" portion of the project, we will still have to write a runtime libary to read the code, execute it and render the tiles.  That's for the next episode, though, so we're closer to the end of this episode than you might think.<br/>
+<h2>Generate the Code
+</h2>
+Now, as luck would have it, Go has very good JSON support, providing that I can put my elements in the right form to have it work correctly.  Sadly, when I first tried this, I was very close but not quite close enough.  The fixes are mainly of the form of changing field names from being internal names (with lower case first letters) to external, and adding explicit fields to identify the types of repository entries and actions.<br/>
+<br/>
+Having done that, we can add a <tt>Json()</tt> method to the repository:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;compiler<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"encoding/json"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"maps"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"slices"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Repository&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Layout(lineNo&nbsp;int,&nbsp;name&nbsp;string,&nbsp;rows&nbsp;[]RowInfo)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Method(lineNo&nbsp;int,&nbsp;name&nbsp;string,&nbsp;actions&nbsp;[]Action)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;Json()&nbsp;[]byte<br/>
+</span>}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_EXPORT_JSON:cdp-till/internal/compiler/repository.go
+</p>And implement it in the obvious way:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(r&nbsp;*RepositoryStore)&nbsp;Json()&nbsp;[]byte&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;json.Marshal(slices.Collect(maps.Values(r.entries)))<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;bs<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_EXPORT_JSON:cdp-till/internal/compiler/repository.go
+</p>The malarkey inside the call to <tt>Marshal()</tt> is just turning the <tt>map</tt> into a <tt>slice</tt>.  For updating, having a map is useful, but "as code", it doesn't make a lot of sense.  Of course, we will probably turn it <i>back</i> into a map when it gets to the other end 🙂<br/>
+<h2>And Wire Everything Up
+</h2>
+Now we have all the pieces, and it's just a race to the finish to wire it all up.  Let's start at the top in <tt>main</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;reloader&nbsp;:=&nbsp;chrome.NewReloader("http://localhost:"+port+"/",&nbsp;"http://localhost:9222")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;watcher.Watch("website",&nbsp;reloader)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo&nbsp;:=&nbsp;compiler.NewRepository()<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;recompile&nbsp;:=&nbsp;generator.NewCompiler(repo,&nbsp;"samples",&nbsp;reloader)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;watcher.Watch("samples",&nbsp;recompile)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;server.StartServer(":"+port,&nbsp;repo)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_COMPILER_WIRING:cdp-till/cmd/till/main.go
+</p>We need a "top level" action for the compiler to parse the code and store it in the repository.  We wire this up to our <tt>watcher</tt> and also connect it to the <tt>reloader</tt>.  If the sample file changes, we will regenerate the code and then reload the web page.  In the fulness of time, that will turn around and reload the code.  As with the reloader, we make sure this is invoked on startup so that there is always code available even if the file is not changed.<br/>
+<br/>
+Let's look at that <tt>NewCompiler</tt> function:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;generator<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/cdp-till/internal/compiler"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/cdp-till/internal/parser"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/cdp-till/internal/watcher"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;Compiler&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;watcher.FileChanged<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;CodeGenerator&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;compiler.Repository<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;srcdir&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;reloader&nbsp;watcher.FileChanged<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(c&nbsp;*CodeGenerator)&nbsp;Changed(file&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;c.repo.Clean()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;parser.Parse(c.repo,&nbsp;c.srcdir)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;c.reloader.Changed(file)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewCompiler(repo&nbsp;compiler.Repository,&nbsp;srcdir&nbsp;string,&nbsp;reloader&nbsp;watcher.FileChanged)&nbsp;Compiler&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;&amp;CodeGenerator{repo:&nbsp;repo,&nbsp;srcdir:&nbsp;srcdir,&nbsp;reloader:&nbsp;reloader}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Changed("")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_COMPILER_WIRING:cdp-till/internal/generator/generator.go
+</p>It creates a <tt>CodeGenerator</tt> which is a wrapper around <tt>Parse</tt> which makes sure the <tt>Repository</tt> is empty, then recompiles all the code and notifies the <tt>reloader</tt>.<br/>
+<br/>
+Finally, we update the HTTP Server:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;StartServer(addr&nbsp;string,&nbsp;repo&nbsp;compiler.Repository)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers&nbsp;:=&nbsp;http.NewServeMux()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;index&nbsp;:=&nbsp;NewFileHandler("website/index.html",&nbsp;"text/html")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers.Handle("/{$}",&nbsp;index)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers.Handle("/index.html",&nbsp;index)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;favicon&nbsp;:=&nbsp;NewFileHandler("website/favicon.ico",&nbsp;"image/x-icon")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers.Handle("/favicon.ico",&nbsp;favicon)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cssHandler&nbsp;:=&nbsp;NewDirHandler("website/css",&nbsp;"text/css")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers.Handle("/css/{resource}",&nbsp;cssHandler)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;jsHandler&nbsp;:=&nbsp;NewDirHandler("website/js",&nbsp;"text/javascript")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers.Handle("/js/{resource}",&nbsp;jsHandler)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;repoHandler&nbsp;:=&nbsp;NewRepoHandler(repo,&nbsp;"application/json")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers.Handle("/till-code",&nbsp;repoHandler)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;server&nbsp;:=&nbsp;&amp;http.Server{Addr:&nbsp;addr,&nbsp;Handler:&nbsp;handlers}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;server.ListenAndServe()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;!errors.Is(err,&nbsp;http.ErrServerClosed)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;starting&nbsp;server:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_COMPILER_WIRING:cdp-till/internal/web/server.go
+</p>We create a <tt>RepoHandler</tt>, providing it with a pointer to the repository (which it shares with the parser), and then attach that to the <tt>Mux</tt> at <tt>/till-code</tt>.<br/>
+<br/>
+The <tt>RepoHandler</tt> looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;RepoHandler&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;compiler.Repository<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mediatype&nbsp;string<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(r&nbsp;*RepoHandler)&nbsp;ServeHTTP(resp&nbsp;http.ResponseWriter,&nbsp;req&nbsp;*http.Request)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs&nbsp;:=&nbsp;r.repo.Json()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resp.Header().Set("Content-Type",&nbsp;r.mediatype)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resp.Header().Set("Content-Length",&nbsp;fmt.Sprintf("%d",&nbsp;len(bs)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resp.Write(bs)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewRepoHandler(repo&nbsp;compiler.Repository,&nbsp;mediatype&nbsp;string)&nbsp;http.Handler&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;RepoHandler{repo:&nbsp;repo,&nbsp;mediatype:&nbsp;mediatype}<br/>
+}<br/>
+</span>
+</blockquote>
+This simply recovers the JSON generated by the <tt>Repository</tt> and packages it up over HTTP.<br/>
+<br/>
+And then we can test that we can retrieve the generated code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ curl http://localhost:1399/till-code<br/>
+[{"EntryType":"layout","LineNo":9,"Name":"main","Rows":[{"LineNo":10,"Label":"row1","Tiles":["Coffee","Tea","Steamer","Water"]},{"LineNo":11,"Label":"row2","Tiles":["Strong","Black"]},{"LineNo":12,"Label":"row3","Tiles":["Dairy","blank","Oat","Almond"]},{"LineNo":13,"Label":"row4","Tiles":["blank","blank","blank","blank"]},{"LineNo":14,"Label":"row5","Tiles":["NEXT","blank","blank","DONE"]}]},{"EntryType":"method","LineNo":33,"Name":"Coffee","Actions":[{"ActionName":"style","LineNo":34,"Styles":["noun"]},{"ActionName":"assign","LineNo":35,"Dest":"noun","Append":["Coffee"]},{"ActionName":"disable","LineNo":36,"Tiles":["all"]},{"ActionName":"enable","LineNo":37,"Tiles":["Strong","Black","milks"]},{"ActionName":"enable","LineNo":38,"Tiles":["NEXT"]}]},{"EntryType":"method","LineNo":40,"Name":"Tea","Actions":[{"ActionName":"assign","LineNo":41,"Dest":"noun","Append":["Tea"]},{"ActionName":"disable","LineNo":42,"Tiles":["all"]},{"ActionName":"enable","LineNo":43,"Tiles":["Black","milks"]},{"ActionName":"enable","LineNo":44,"Tiles":["NEXT"]}]},{"EntryType":"method","LineNo":46,"Name":"Water","Actions":[{"ActionName":"disable","LineNo":47,"Tiles":["all"]},{"ActionName":"enable","LineNo":48,"Tiles":["NEXT"]}]},{"EntryType":"method","LineNo":50,"Name":"Oat","Actions":[{"ActionName":"style","LineNo":51,"Styles":["adjective"]},{"ActionName":"assign","LineNo":52,"Dest":"adjs","Append":["Oat"]},{"ActionName":"disable","LineNo":53,"Tiles":["milks","Water"]}]},{"EntryType":"method","LineNo":63,"Name":"NEXT","Actions":[{"ActionName":"assign","LineNo":64,"Dest":"order","Append":["noun","adjs"]},{"ActionName":"clear","LineNo":65,"Vars":["noun","adjs"]},{"ActionName":"enable","LineNo":66,"Tiles":["all"]},{"ActionName":"disable","LineNo":67,"Tiles":["NEXT"]}]},{"EntryType":"method","LineNo":22,"Name":"init","Actions":[{"ActionName":"enable","LineNo":23,"Tiles":["all"]},{"ActionName":"disable","LineNo":24,"Tiles":["NEXT"]},{"ActionName":"disable","LineNo":25,"Tiles":["DONE"]},{"ActionName":"assign","LineNo":26,"Dest":"milks","Append":["Oat","Dairy","Almond"]},{"ActionName":"assign","LineNo":27,"Dest":"drinks","Append":["Tea","Coffee","Steamer","Water"]}]},{"EntryType":"method","LineNo":55,"Name":"Dairy","Actions":[{"ActionName":"assign","LineNo":56,"Dest":"adjs","Append":["Dairy"]},{"ActionName":"disable","LineNo":57,"Tiles":["milks","Water"]}]},{"EntryType":"method","LineNo":59,"Name":"Almond","Actions":[{"ActionName":"assign","LineNo":60,"Dest":"adjs","Append":["Almond"]},{"ActionName":"disable","LineNo":61,"Tiles":["milks","Water"]}]},{"EntryType":"method","LineNo":69,"Name":"DONE","Actions":[{"ActionName":"submit","LineNo":70,"Var":"order"},{"ActionName":"clear","LineNo":71,"Vars":["order"]},{"ActionName":"enable","LineNo":72,"Tiles":["all"]},{"ActionName":"disable","LineNo":73,"Tiles":["NEXT"]},{"ActionName":"disable","LineNo":74,"Tiles":["DONE"]}]}]<br/>
+</span>
+</blockquote>
+<h2>Conclusion
+</h2>
+When I was planning out this project, the idea of creating a language and compiler from scratch seemed somewhat daunting.  Not in the thought of doing it <i>per se</i>, but doing it as scaffolding for writing a debugger plugin.  But I decided that with enough simplifications and compromises, I could build a complete compiler in a day.  I'm glad to say I've managed that.<br/>
+<br/>
+I didn't help myself by frittering away two hours this morning on completing the previous blog post, and certainly writing this blog post slowed me down, but it's important to recognize that I have made major compromises.<br/>
+<br/>
+First off, this language is very simple.  Secondly, the compiler's only reaction to bad input is to <tt>panic</tt>, and that won't help users a great deal.  On top of that, there aren't any of the usual checks you would see: are things defined if they're referenced?  What about types?  In short, as a compiler, this is much like JavaScript was back in the days when it was LiveScript.<br/>
+<br/>
+But the important thing is that I have something that works and that, I believe, can be used to effectively control a limited experience in the browser.  Next time, we will take this JSON output and treat it as a program and use that to simulate a till.<br/>
+<br/>
+Then we can start building our debugger plugin.<br/>

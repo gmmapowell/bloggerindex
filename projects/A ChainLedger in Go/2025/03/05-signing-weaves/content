@@ -1,0 +1,660 @@
+At first glance, it might seem that signing off on the weaves is simple, and I should have just done it in the last episode.<br/>
+<br/>
+While that's not entirely untrue, most of the complexity is in looking at everyone else's signatures and asserting that we <b>have all</b> signed off on the same thing.  And in order to do that, I'm going to use a third kind of journal.<br/>
+<br/>
+One option would be to continually update the Weave objects with each signature that comes in, but as I've said before, I don't like any solution that involves re-writing history.<br/>
+<br/>
+The <i>journalling</i> technique we have been using - recording everything in a chain - doesn't really apply here, because logically if not physically the signature is associated with the <tt>Weave</tt>.<br/>
+<br/>
+So what we need is something akin to a pair of tables linked by an id, implemented in a journal where we only ever add new entries.  That is, we want to be able to say that for any given <tt>Weave</tt>, we can add one signature for each node in the system.  We will only accept and store:<br/>
+<ul>
+  <li>signatures from a node we recognize which are valid for that node and the specified weave id;
+  <li>signatures where we have calculated the same <tt>Weave.ID</tt> locally;
+  <li>signatures where we do not already have a signature for that node and weave.
+</ul>
+Note that there is a race condition here in that the various nodes will calculate the weaves at different times. When we start actively considering the properties of distributed systems, we will come back and address that. However, we know that, for now, if we wait half a second or so, we will have calculated the weave.  So we will simply do that: wait half a second before processing a remotely signed <tt>Weave</tt>.<br/>
+<h2>Signing and Publishing
+</h2>
+Part of generating every <tt>Weave</tt> is to sign it (i.e. sign the hashed <tt>ID</tt> of the <tt>Weave</tt>) and tell all the other nodes about the fact that we have generated a <tt>Weave</tt> and signed it.<br/>
+<br/>
+It's not hard to sign the <tt>Weave</tt>; once we have done that, we can copy code from the block builder again, and  ask the <tt>Weave</tt> to marshal itself (along with our node name and signature) and send the resulting blob to a list of <tt>BinarySender</tt>s:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(t&nbsp;*IntervalLoomThread)&nbsp;Run()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;delay&nbsp;:=&nbsp;time.Duration(t.interval/3)&nbsp;*&nbsp;time.Millisecond<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;:=&nbsp;t.clock.After(delay)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;prev&nbsp;*records.Weave<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;select&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;&lt;-t.control:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;weaver&nbsp;asked&nbsp;to&nbsp;quit\n",&nbsp;t.loom.Name())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;weaveBefore&nbsp;:=&nbsp;&lt;-timer:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;weaveBefore&nbsp;=&nbsp;weaveBefore.RoundTime(t.interval)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!t.myjournal.HasWeaveAt(weaveBefore)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;weave&nbsp;:=&nbsp;t.loom.WeaveAt(weaveBefore,&nbsp;prev)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;weave&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.myjournal.StoreWeave(weave)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;signature,&nbsp;err&nbsp;:=&nbsp;t.signer.Sign(t.pk,&nbsp;weave.ID)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;failed&nbsp;to&nbsp;sign&nbsp;weave&nbsp;%v\n",&nbsp;t.loom.Name(),&nbsp;weave.ID)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;wove&nbsp;at&nbsp;%v:&nbsp;%s\n",&nbsp;t.loom.Name(),&nbsp;weaveBefore,&nbsp;weave.ID.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;weave.MarshalAndSend(t.senders,&nbsp;t.loom.Name(),&nbsp;signature)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;weave.LogMe(t.loom.Name())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;prev&nbsp;=&nbsp;weave<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;could&nbsp;not&nbsp;weave&nbsp;at&nbsp;%v\n",&nbsp;t.loom.Name(),&nbsp;weaveBefore)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;=&nbsp;t.clock.After(delay)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_SIGN_PUBLISH:internal/loom/loom_thread.go
+</p>The marshalling and sending happens in <tt>Weave</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(w&nbsp;*Weave)&nbsp;MarshalAndSend(senders&nbsp;[]helpers.BinarySender,&nbsp;node&nbsp;string,&nbsp;sig&nbsp;types.Signature)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;blob,&nbsp;err&nbsp;:=&nbsp;w.MarshalBinary(node,&nbsp;sig)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;marshalling&nbsp;weave:&nbsp;%v&nbsp;%v\n",&nbsp;w.ID,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;bs&nbsp;:=&nbsp;range&nbsp;senders&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;bs.Send("/remoteweave",&nbsp;blob)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_SIGN_PUBLISH:internal/records/weave.go
+</p>As with <tt>Block</tt>, the marshalling is delegated to <tt>MarshalBinary</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(w&nbsp;*Weave)&nbsp;MarshalBinary(node&nbsp;string,&nbsp;sig&nbsp;types.Signature)&nbsp;([]byte,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;types.NewBinaryMarshallingBuffer()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Marshal&nbsp;in&nbsp;the&nbsp;things&nbsp;that&nbsp;"belong&nbsp;to"&nbsp;the&nbsp;weave<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;w.ID.MarshalBinaryInto(ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;w.ConsistentAt.MarshalBinaryInto(ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;w.PrevID.MarshalBinaryInto(ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;types.MarshalInt32Into(ret,&nbsp;int32(len(w.LatestBlocks)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;nb&nbsp;:=&nbsp;range&nbsp;w.LatestBlocks&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;nb.MarshalBinaryInto(ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;and&nbsp;now&nbsp;marshal&nbsp;in&nbsp;the&nbsp;name&nbsp;and&nbsp;signature<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;types.MarshalStringInto(ret,&nbsp;node)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sig.MarshalBinaryInto(ret)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret.Bytes(),&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_SIGN_PUBLISH:internal/records/weave.go
+</p>which in turn delegates some of its work to <tt>NodeBlock</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(n&nbsp;*NodeBlock)&nbsp;MarshalBinaryInto(into&nbsp;*types.BinaryMarshallingBuffer)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;types.MarshalStringInto(into,&nbsp;n.NodeName)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;n.LatestBlockID.MarshalBinaryInto(into)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_SIGN_PUBLISH:internal/records/nodeblock.go
+</p>With that in place, we can run it again and, as we have come to expect, we see <tt>404</tt> return codes from the remote nodes:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/03/05 12:08:38 sending blob(408) to http://localhost:5001/remoteweave<br/>
+2025/03/05 12:08:38 sending blob(408) to http://localhost:5002/remoteweave<br/>
+2025/03/05 12:08:38 bad status code sending to http://localhost:5001/remoteweave: 404<br/>
+2025/03/05 12:08:38 bad status code sending to http://localhost:5002/remoteweave: 404<br/>
+</span>
+</blockquote>
+As always, a lot of plumbing (and some refactoring) went on off-camera.<br/>
+<h2>Listening for Other Nodes' Weaves
+</h2>
+So, let's fix that 404.  It's really no different to listening for messages or blocks.  We add a handler to the client API in the node:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(node&nbsp;*ListenerNode)&nbsp;startAPIListener(resolver&nbsp;Resolver,&nbsp;journaller&nbsp;storage.Journaller,&nbsp;senders&nbsp;[]helpers.BinarySender)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi&nbsp;:=&nbsp;http.NewServeMux()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pingMe&nbsp;:=&nbsp;PingHandler{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/ping",&nbsp;pingMe)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;storeRecord&nbsp;:=&nbsp;NewRecordStorage(resolver,&nbsp;journaller,&nbsp;senders)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/store",&nbsp;storeRecord)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;remoteTxHandler&nbsp;:=&nbsp;internode.NewTransactionHandler(node.config)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/remotetx",&nbsp;remoteTxHandler)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;remoteBlockHandler&nbsp;:=&nbsp;internode.NewBlockHandler(node.config)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/remoteblock",&nbsp;remoteBlockHandler)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;remoteWeaveHandler&nbsp;:=&nbsp;internode.NewWeaveHandler(node.config)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/remoteweave",&nbsp;remoteWeaveHandler)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node.server&nbsp;=&nbsp;&amp;http.Server{Addr:&nbsp;node.config.ListenOn(),&nbsp;Handler:&nbsp;cliapi}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;node.server.ListenAndServe()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;!errors.Is(err,&nbsp;http.ErrServerClosed)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;starting&nbsp;server:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_HANDLER:internal/clienthandler/node.go
+</p>And implement the <tt>ServeHTTP</tt> method in <tt>WeaveHandler</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;internode<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"io"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/http"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/config"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/records"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;WeaveHandler&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nodeConfig&nbsp;config.LaunchableNodeConfig<br/>
+}<br/>
+<br/>
+//&nbsp;ServeHTTP&nbsp;implements&nbsp;http.Handler.<br/>
+<b>func</b>&nbsp;(t&nbsp;*WeaveHandler)&nbsp;ServeHTTP(resp&nbsp;http.ResponseWriter,&nbsp;req&nbsp;*http.Request)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf,&nbsp;err&nbsp;:=&nbsp;io.ReadAll(req.Body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;read&nbsp;the&nbsp;buffer&nbsp;from&nbsp;the&nbsp;request")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s:&nbsp;received&nbsp;an&nbsp;internode&nbsp;block&nbsp;length:&nbsp;%d\n",&nbsp;t.nodeConfig.Name(),&nbsp;len(buf))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;weave,&nbsp;signer,&nbsp;err&nbsp;:=&nbsp;records.UnmarshalBinaryWeave(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;unpack&nbsp;the&nbsp;internode&nbsp;weave:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("unmarshalled&nbsp;weave&nbsp;message&nbsp;to:&nbsp;%v\n",&nbsp;weave)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;storer&nbsp;:=&nbsp;t.nodeConfig.RemoteStorer(signer.Signer.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;storer&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;find&nbsp;a&nbsp;handler&nbsp;<b>for</b>&nbsp;remote&nbsp;node&nbsp;%s\n",&nbsp;signer.Signer.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Now&nbsp;we&nbsp;need&nbsp;to&nbsp;compare&nbsp;and&nbsp;record&nbsp;this<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewWeaveHandler(c&nbsp;config.LaunchableNodeConfig)&nbsp;*WeaveHandler&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;WeaveHandler{nodeConfig:&nbsp;c}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_HANDLER:internal/internode/weavehandler.go
+</p>We have to implement the unmarshaller.  Note that because the message being sent across consists of two separate elements - the weave and the "additional information" (the node signature) - we end up with three return values from the unmarshaller.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;UnmarshalBinaryWeave(bytes&nbsp;[]byte)&nbsp;(*Weave,&nbsp;*types.Signatory,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;weave&nbsp;:=&nbsp;Weave{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf&nbsp;:=&nbsp;types.NewBinaryUnmarshallingBuffer(bytes)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;err&nbsp;error<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;weave.ID,&nbsp;err&nbsp;=&nbsp;types.UnmarshalHashFrom(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;weave.ConsistentAt,&nbsp;err&nbsp;=&nbsp;types.UnmarshalTimestampFrom(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;weave.PrevID,&nbsp;err&nbsp;=&nbsp;types.UnmarshalHashFrom(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nblks,&nbsp;err&nbsp;:=&nbsp;types.UnmarshalInt32From(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;weave.LatestBlocks&nbsp;=&nbsp;make([]NodeBlock,&nbsp;nblks)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i&nbsp;:=&nbsp;0;&nbsp;i&nbsp;&lt;&nbsp;int(nblks);&nbsp;i++&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;weave.LatestBlocks[i],&nbsp;err&nbsp;=&nbsp;UnmarshalBinaryNodeBlock(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;signer&nbsp;:=&nbsp;types.Signatory{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cls,&nbsp;err&nbsp;:=&nbsp;types.UnmarshalStringFrom(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;signer.Signer,&nbsp;err&nbsp;=&nbsp;url.Parse(cls)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;signer.Signature,&nbsp;err&nbsp;=&nbsp;types.UnmarshalSignatureFrom(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;buf.ShouldBeDone()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;weave,&nbsp;&amp;signer,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_HANDLER:internal/records/weave.go
+</p>And then we need to handle the individual <tt>NodeBlock</tt> elements:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;UnmarshalBinaryNodeBlock(buf&nbsp;*types.BinaryUnmarshallingBuffer)&nbsp;(NodeBlock,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;NodeBlock{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;err&nbsp;error<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.NodeName,&nbsp;err&nbsp;=&nbsp;types.UnmarshalStringFrom(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.LatestBlockID,&nbsp;err&nbsp;=&nbsp;types.UnmarshalHashFrom(buf)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret,&nbsp;err<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_HANDLER:internal/records/nodeblock.go
+</p>Assuming everything went well, we should now have the <tt>Weave</tt> built by the remote node, along with their name and signature.<br/>
+<h2>Checking the Weaves
+</h2>
+We now need to check that the weave is something we would consider "valid" as per our definition earlier.  But this is where we want to take a moment to pause, reflect, and allow our own loom thread to catch up.  So first, we wait half a second:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+//&nbsp;ServeHTTP&nbsp;implements&nbsp;http.Handler.<br/>
+<b>func</b>&nbsp;(t&nbsp;*WeaveHandler)&nbsp;ServeHTTP(resp&nbsp;http.ResponseWriter,&nbsp;req&nbsp;*http.Request)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf,&nbsp;err&nbsp;:=&nbsp;io.ReadAll(req.Body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;read&nbsp;the&nbsp;buffer&nbsp;from&nbsp;the&nbsp;request")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s:&nbsp;received&nbsp;an&nbsp;internode&nbsp;block&nbsp;length:&nbsp;%d\n",&nbsp;t.nodeConfig.Name(),&nbsp;len(buf))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;weave,&nbsp;signatory,&nbsp;err&nbsp;:=&nbsp;records.UnmarshalBinaryWeave(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;unpack&nbsp;the&nbsp;internode&nbsp;weave:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("unmarshalled&nbsp;weave&nbsp;message&nbsp;to:&nbsp;%v\n",&nbsp;weave)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;storer&nbsp;:=&nbsp;t.nodeConfig.RemoteStorer(signatory.Signer.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;storer&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;find&nbsp;a&nbsp;handler&nbsp;<b>for</b>&nbsp;remote&nbsp;node&nbsp;%s\n",&nbsp;signatory.Signer.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Hack-ish:&nbsp;wait&nbsp;500ms&nbsp;so&nbsp;that&nbsp;our&nbsp;local&nbsp;node&nbsp;has&nbsp;built&nbsp;its&nbsp;own<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;:=&nbsp;t.clock.After(delay)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;-timer<br/>
+</span>
+</blockquote>
+</span>Then we will check the weave is valid and store the signature in the appropriate journal.  This allows us to persistently record all the (valid) signatures we received from remote nodes for each weave:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Tell&nbsp;the&nbsp;storer&nbsp;<b>for</b>&nbsp;that&nbsp;node&nbsp;that&nbsp;we&nbsp;have&nbsp;this&nbsp;signature<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;storer.SignedWeave(weave,&nbsp;signatory.Signature)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(fmt.Sprintf("%s:</b>&nbsp;cannot&nbsp;accept&nbsp;signed&nbsp;weave:&nbsp;%v",&nbsp;t.nodeConfig.Name(),&nbsp;err))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_CHECK_STORE_REMOTE:internal/internode/weavehandler.go
+</p>This delegates most of the work to the <tt>RemoteStorer</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(cas&nbsp;*CheckAndStore)&nbsp;SignedWeave(weave&nbsp;*records.Weave,&nbsp;signature&nbsp;types.Signature)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;weave.VerifySignatureIs(cas.hasher,&nbsp;cas.signer,&nbsp;cas.key,&nbsp;signature)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;cas.journal.RecordWeaveSignature(weave.ConsistentAt,&nbsp;weave.ID,&nbsp;signature);<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_CHECK_STORE_REMOTE:internal/storage/remotestorer.go
+</p>This verifies the signature in the obvious way:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(w&nbsp;*Weave)&nbsp;VerifySignatureIs(hasher&nbsp;helpers.HasherFactory,&nbsp;signer&nbsp;helpers.Signer,&nbsp;pub&nbsp;*rsa.PublicKey,&nbsp;signature&nbsp;types.Signature)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;id&nbsp;:=&nbsp;w.HashMe(hasher)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!id.Is(w.ID)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("remote&nbsp;weave&nbsp;id&nbsp;%s&nbsp;was&nbsp;not&nbsp;the&nbsp;result&nbsp;of&nbsp;computing&nbsp;it&nbsp;locally:&nbsp;%s",&nbsp;w.ID.String(),&nbsp;id.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;signer.Verify(pub,&nbsp;id,&nbsp;signature)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_CHECK_STORE_REMOTE:internal/records/weave.go
+</p>In passing, note that we also need to record our own signature of the <tt>Weave</tt> as we generate it.  That happens in <tt>loom_thread.go</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(t&nbsp;*IntervalLoomThread)&nbsp;Run()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;delay&nbsp;:=&nbsp;time.Duration(t.interval/3)&nbsp;*&nbsp;time.Millisecond<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;:=&nbsp;t.clock.After(delay)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;prev&nbsp;*records.Weave<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;select&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;&lt;-t.control:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;weaver&nbsp;asked&nbsp;to&nbsp;quit\n",&nbsp;t.loom.Name())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;weaveBefore&nbsp;:=&nbsp;&lt;-timer:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;weaveBefore&nbsp;=&nbsp;weaveBefore.RoundTime(t.interval)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!t.myjournal.HasWeaveAt(weaveBefore)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;weave&nbsp;:=&nbsp;t.loom.WeaveAt(weaveBefore,&nbsp;prev)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;weave&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.myjournal.StoreWeave(weave)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;signature,&nbsp;err&nbsp;:=&nbsp;t.signer.Sign(t.pk,&nbsp;weave.ID)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;failed&nbsp;to&nbsp;sign&nbsp;weave&nbsp;%v\n",&nbsp;t.loom.Name(),&nbsp;weave.ID)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;t.myjournal.RecordWeaveSignature(weave.ConsistentAt,&nbsp;weave.ID,&nbsp;signature)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;wove&nbsp;at&nbsp;%v:&nbsp;%s\n",&nbsp;t.loom.Name(),&nbsp;weaveBefore,&nbsp;weave.ID.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;weave.MarshalAndSend(t.senders,&nbsp;t.loom.Name(),&nbsp;signature)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;weave.LogMe(t.loom.Name())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;prev&nbsp;=&nbsp;weave<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s&nbsp;could&nbsp;not&nbsp;weave&nbsp;at&nbsp;%v\n",&nbsp;t.loom.Name(),&nbsp;weaveBefore)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;timer&nbsp;=&nbsp;t.clock.After(delay)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_CHECK_STORE_REMOTE:internal/loom/loom_thread.go
+</p>The journal is responsible for keeping track of the signatures it has seen for each block.  In memory, this is most easily tracked as a <tt>map</tt>.  Note that doing this does not invalidate my rule that we should never update structures, because this is not actually a structure, just a way of tracking all of them.  We do not ever <b>overwrite</b> an entry in this map, as should be clear from the code:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;LaunchJournalThread(name&nbsp;string,&nbsp;onNode&nbsp;string,&nbsp;finj&nbsp;helpers.FaultInjection)&nbsp;chan&lt;-&nbsp;JournalCommand&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;txs&nbsp;[]*records.StoredTransaction<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;blocks&nbsp;[]*records.Block<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;weaves&nbsp;:=&nbsp;make(map[types.Timestamp]*records.Weave)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;sigs&nbsp;:=&nbsp;make(map[types.Timestamp]types.Signature)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make(chan&nbsp;JournalCommand,&nbsp;20)<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalRecordWeaveSignatureCommand:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;sigs[v.When]&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("duplicate&nbsp;signature&nbsp;<b>for</b>&nbsp;weave&nbsp;at&nbsp;%d",&nbsp;v.When)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sigs[v.When]&nbsp;=&nbsp;v.Signature<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_CHECK_STORE_REMOTE:internal/storage/journal_thread.go
+</p>So now we should have all of the signatures for all of the weaves safely stored away.<br/>
+<h2>Collating the Weaves
+</h2>
+Unfortunately, this does not meet the condition I set out above when I said that we would need "a new sort" of journal.  All of this information is spread around the system and not consolidated in a single place.<br/>
+<br/>
+So let's create a new sort of journal, a <tt>WeaveConsolidator</tt> and have this be the place where all the information about weaves comes together:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;storage<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/records"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/types"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;WeaveConsolidator&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;commandChan&nbsp;chan&lt;-&nbsp;WeaveConsolidationCommand<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;WeaveConsolidationCommand&nbsp;interface{}<br/>
+<br/>
+<b>type</b>&nbsp;WeaveCreatedLocally&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;when&nbsp;types.Timestamp<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;id&nbsp;&nbsp;&nbsp;types.Hash<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;WeaveSigned&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;when&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;types.Timestamp<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;id&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;types.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;by&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;signature&nbsp;types.Signature<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;WeaveAndSignatures&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;when&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;types.Timestamp<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;id&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;types.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;signatures&nbsp;map[string]types.Signature<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;consolidate(onNode&nbsp;string,&nbsp;ch&nbsp;&lt;-chan&nbsp;WeaveConsolidationCommand)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;consolidation&nbsp;:=&nbsp;make(map[types.Timestamp]*WeaveAndSignatures)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cmd&nbsp;:=&nbsp;&lt;-ch<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;v&nbsp;:=&nbsp;cmd.(type)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;WeaveCreatedLocally:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s:&nbsp;consolidating&nbsp;weave&nbsp;<b>for</b>&nbsp;%d\n",&nbsp;onNode,&nbsp;v.when)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;consolidation[v.when]&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;consolidation[v.when]&nbsp;=&nbsp;&amp;WeaveAndSignatures{when:&nbsp;v.when,&nbsp;id:&nbsp;v.id,&nbsp;signatures:&nbsp;make(map[string]types.Signature)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("cannot&nbsp;create&nbsp;weave&nbsp;<b>for</b>&nbsp;%d&nbsp;more&nbsp;than&nbsp;once\n",&nbsp;v.when)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;WeaveSigned:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s:&nbsp;consolidating&nbsp;signature&nbsp;by&nbsp;%s&nbsp;<b>for</b>&nbsp;weave&nbsp;<b>for</b>&nbsp;%d\n",&nbsp;onNode,&nbsp;v.by,&nbsp;v.when)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;consolidation[v.when]&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;addSig&nbsp;:=&nbsp;consolidation[v.when]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;addSig.signatures[v.by]&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("cannot&nbsp;add&nbsp;signature&nbsp;to&nbsp;weave&nbsp;<b>for</b>&nbsp;%d&nbsp;by&nbsp;%s&nbsp;more&nbsp;than&nbsp;once\n",&nbsp;v.when,&nbsp;v.by)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;!addSig.id.Is(v.id)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("cannot&nbsp;add&nbsp;signature&nbsp;to&nbsp;weave&nbsp;<b>for</b>&nbsp;%d&nbsp;by&nbsp;%s&nbsp;because&nbsp;hash&nbsp;values&nbsp;do&nbsp;not&nbsp;match\n",&nbsp;v.when,&nbsp;v.by)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;addSig.signatures[v.by]&nbsp;=&nbsp;v.signature<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("cannot&nbsp;sign&nbsp;weave&nbsp;<b>for</b>&nbsp;%d&nbsp;yet,&nbsp;because&nbsp;it&nbsp;has&nbsp;not&nbsp;been&nbsp;created&nbsp;locally\n",&nbsp;v.when)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;default:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("there&nbsp;is&nbsp;no&nbsp;case&nbsp;<b>for</b>&nbsp;command&nbsp;%v",&nbsp;v)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(wc&nbsp;*WeaveConsolidator)&nbsp;LocalWeave(w&nbsp;*records.Weave)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cmd&nbsp;:=&nbsp;WeaveCreatedLocally{when:&nbsp;w.ConsistentAt,&nbsp;id:&nbsp;w.ID}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;wc.commandChan&nbsp;&lt;-&nbsp;cmd<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(wc&nbsp;*WeaveConsolidator)&nbsp;SignedWeave(when&nbsp;types.Timestamp,&nbsp;id&nbsp;types.Hash,&nbsp;by&nbsp;string,&nbsp;sig&nbsp;types.Signature)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cmd&nbsp;:=&nbsp;WeaveSigned{when:&nbsp;when,&nbsp;id:&nbsp;id,&nbsp;by:&nbsp;by,&nbsp;signature:&nbsp;sig}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;wc.commandChan&nbsp;&lt;-&nbsp;cmd<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewWeaveConsolidator(onNode&nbsp;string)&nbsp;*WeaveConsolidator&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ch&nbsp;:=&nbsp;make(chan&nbsp;WeaveConsolidationCommand,&nbsp;20)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;consolidate(onNode,&nbsp;ch)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;WeaveConsolidator{commandChan:&nbsp;ch}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_CONSOLIDATOR:internal/storage/weaveconsolidator.go
+</p>This is basically just copying the API pattern of the journal: there is an API class (<tt>WeaveConsolidator</tt>) which is basically just a wrapper for a channel.  It's methods create the various <tt>struct</tt>s and push them down the channel.  On the other end a goroutine launched by <tt>NewWeaveConsolidator</tt> reads the commands and dispatches them sequentially, thus ensuring that there are no race conditions.<br/>
+<br/>
+Once again, I can hear the objection that "this is continually updating the records in storage" and with some justification.  The truth of the matter is that I thought long and hard about it and decided this was the most reasonable in-memory implementation.  What I am trying to go for here is a relational-style model where there is a table recording all of the weaves that have been created, and then an ancillary table which contains the "weaveId" (not the <tt>ID</tt> of the weave, but just an integer index) along with the signatory information.  I think you would agree that only inserting into one or the other of these tables would be "insert only" and would have much the same semantics as we have here.  The only problem is that, unless I have missed something, that is not at all an easy thing to implement in the data structures I have available to me.  Hence this.  We should return to this when we attempt to build all this on top of DynamoDB; hopefully that will convince any doubters.<br/>
+<br/>
+OK, we're not actually using this yet.  So let's do that.  We want to call it from the local journal when it sees a new <tt>Weave</tt> being created and from all the journals when they record a signature.<br/>
+<br/>
+First off, the consolidator is passed in to all the journal threads.  This is a long chain of plumbing that goes back to creating exactly <i>one</i> consolidator per node in the configuration (either node configuration or harness configuration).   That is a lot of effort, so not shown here.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<span style='background-color: aquamarine'>
+<b>func</b>&nbsp;LaunchJournalThread(name&nbsp;string,&nbsp;onNode&nbsp;string,&nbsp;consolidator&nbsp;*WeaveConsolidator,&nbsp;finj&nbsp;helpers.FaultInjection)&nbsp;chan&lt;-&nbsp;JournalCommand&nbsp;{<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;txs&nbsp;[]*records.StoredTransaction<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;blocks&nbsp;[]*records.Block<br/>
+</span>
+</blockquote>
+We then use this when we are storing the <tt>Weave</tt>, but <i>only</i> if this is the journal for the local node:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalStoreWeaveCommand:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;weaves[v.Weave.ConsistentAt]&nbsp;=&nbsp;v.Weave<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;name&nbsp;==&nbsp;onNode&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;consolidator.LocalWeave(v.Weave)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+And we use it again when we are recording the signature for <i>any</i> journal:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;JournalRecordWeaveSignatureCommand:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;sigs[v.When]&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("duplicate&nbsp;signature&nbsp;<b>for</b>&nbsp;weave&nbsp;at&nbsp;%d",&nbsp;v.When)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sigs[v.When]&nbsp;=&nbsp;v.Signature<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;consolidator.SignedWeave(v.When,&nbsp;v.ID,&nbsp;name,&nbsp;v.Signature)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>WEAVE_CONSOLIDATOR:internal/storage/journal_thread.go
+</p>And, unsurprisingly, we now see the relevant messages coming out from the consolidator:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/03/05 15:11:52 http://localhost:5002: consolidating weave for 1741187512000<br/>
+2025/03/05 15:11:52 http://localhost:5001: consolidating weave for 1741187512000<br/>
+...<br/>
+2025/03/05 15:11:52 http://localhost:5002: consolidating signature by http://localhost:5002 for weave for 1741187512000<br/>
+2025/03/05 15:11:52 sending blob(619) to http://localhost:5001/remoteweave<br/>
+2025/03/05 15:11:52 http://localhost:5001: consolidating signature by http://localhost:5001 for weave for 1741187512000<br/>
+2025/03/05 15:11:52 sending blob(619) to http://localhost:5002/remoteweave<br/>
+...<br/>
+2025/03/05 15:11:52 http://localhost:5001: consolidating signature by http://localhost:5002 for weave for 1741187512000<br/>
+2025/03/05 15:11:52 http://localhost:5002: consolidating signature by http://localhost:5001 for weave for 1741187512000<br/>
+</span>
+</blockquote>
+<h2>Termination Condition
+</h2>
+We finally have the conditions in place to "terminate the node cleanly".  Some time back, I said we would just "let the node run for a couple of seconds" to finish calculating the blocks.  We can now say that, for the harness at least, we can quit the moment the harness has seen the consolidator on each node put its hand up and say "I have generated this weave ID and have collected signatures from all the other nodes".<br/>
+<br/>
+So let's do that:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;n&nbsp;:=&nbsp;range&nbsp;nodes&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;n.ClientsDone()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handsUp&nbsp;:=&nbsp;make([]chan&nbsp;bool,&nbsp;len(nodes))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;k,&nbsp;n&nbsp;:=&nbsp;range&nbsp;config.NodeNames()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;launcher&nbsp;:=&nbsp;config.Launcher(n)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;handsUp[k]&nbsp;=&nbsp;make(chan&nbsp;bool)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;launcher.Consolidator().NotifyMeWhenStable(handsUp[k])<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;timeout&nbsp;:=&nbsp;time.After(5&nbsp;*&nbsp;time.Second)<br/>
+outer:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;k,&nbsp;c&nbsp;:=&nbsp;range&nbsp;handsUp&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;select&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;&lt;-timeout:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("did&nbsp;not&nbsp;consolidate&nbsp;after&nbsp;5s")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break&nbsp;outer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;worked&nbsp;:=&nbsp;&lt;-c:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("consolidator&nbsp;%d&nbsp;notified&nbsp;me:&nbsp;%v",&nbsp;k,&nbsp;worked)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;n&nbsp;:=&nbsp;range&nbsp;nodes&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;n.Terminate()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_SIGNAL_COMPLETE:cmd/harness/main.go
+</p>This creates a slice of channels, one for each of the nodes running under the harness, each of which has a consolidator running.  It passes each of the channels to one of the consolidators to write to and stores the channel to read from.<br/>
+<br/>
+It sets up the backstop of a 5s timer, and then enters a loop waiting for all of the channels to be notified.  If the timer fires first, it logs a message and then breaks out of the loop.<br/>
+<br/>
+There's quite a bit of plumbing (again) to make all this work, but this is the only thing that really matters:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(wc&nbsp;*WeaveConsolidator)&nbsp;consolidate(ch&nbsp;&lt;-chan&nbsp;WeaveConsolidationCommand)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;consolidation&nbsp;:=&nbsp;make(map[types.Timestamp]*WeaveAndSignatures)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cmd&nbsp;:=&nbsp;&lt;-ch<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;v&nbsp;:=&nbsp;cmd.(type)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;WeaveCreatedLocally:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s:&nbsp;consolidating&nbsp;weave&nbsp;<b>for</b>&nbsp;%d\n",&nbsp;wc.onNode,&nbsp;v.when)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;consolidation[v.when]&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;consolidation[v.when]&nbsp;=&nbsp;&amp;WeaveAndSignatures{when:&nbsp;v.when,&nbsp;id:&nbsp;v.id,&nbsp;signatures:&nbsp;make(map[string]types.Signature)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("cannot&nbsp;create&nbsp;weave&nbsp;<b>for</b>&nbsp;%d&nbsp;more&nbsp;than&nbsp;once\n",&nbsp;v.when)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;WeaveSigned:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%s:&nbsp;consolidating&nbsp;signature&nbsp;by&nbsp;%s&nbsp;<b>for</b>&nbsp;weave&nbsp;<b>for</b>&nbsp;%d\n",&nbsp;wc.onNode,&nbsp;v.by,&nbsp;v.when)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;consolidation[v.when]&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;addSig&nbsp;:=&nbsp;consolidation[v.when]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;addSig.signatures[v.by]&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("cannot&nbsp;add&nbsp;signature&nbsp;to&nbsp;weave&nbsp;<b>for</b>&nbsp;%d&nbsp;by&nbsp;%s&nbsp;more&nbsp;than&nbsp;once\n",&nbsp;v.when,&nbsp;v.by)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;!addSig.id.Is(v.id)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("cannot&nbsp;add&nbsp;signature&nbsp;to&nbsp;weave&nbsp;<b>for</b>&nbsp;%d&nbsp;by&nbsp;%s&nbsp;because&nbsp;hash&nbsp;values&nbsp;do&nbsp;not&nbsp;match\n",&nbsp;v.when,&nbsp;v.by)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;addSig.signatures[v.by]&nbsp;=&nbsp;v.signature<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;wc.stableChan&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;len(addSig.signatures)&nbsp;==&nbsp;wc.nodeCount&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;wc.stableChan&nbsp;&lt;-&nbsp;true<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("cannot&nbsp;sign&nbsp;weave&nbsp;<b>for</b>&nbsp;%d&nbsp;yet,&nbsp;because&nbsp;it&nbsp;has&nbsp;not&nbsp;been&nbsp;created&nbsp;locally\n",&nbsp;v.when)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;default:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("there&nbsp;is&nbsp;no&nbsp;case&nbsp;<b>for</b>&nbsp;command&nbsp;%v",&nbsp;v)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>HARNESS_SIGNAL_COMPLETE:internal/storage/weaveconsolidator.go
+</p>The test that the channel is not <tt>nil</tt> covers two cases: one in which the harness is not involved and this is just an uninteresting piece of code, and the other in which there are still active clients and we know that we cannot possibly be quiescent, so a consolidated weave at this point would not be the <i>final</i> consolidated weave.<br/>
+<br/>
+And now the whole thing wraps up in under a second:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/03/05 17:41:18 consolidator 0 notified me: true<br/>
+2025/03/05 17:41:18 consolidator 1 notified me: true<br/>
+...<br/>
+2025/03/05 17:41:18 elapsed time = 899<br/>
+2025/03/05 17:41:18 harness complete<br/>
+</span>
+</blockquote>
+<h2>Conclusion
+</h2>
+Well, that would appear to be "code complete" for ChainLedger.  And, certainly if you only want something that runs in memory and works down the "happy path", this is the software for you.<br/>
+<br/>
+However, the real world is not like that, and all I've really built so far is a testbed which I can use to explore issues with distributed systems.  But that's for another time.<br/>
+<br/>
+As is implementing the "real-life" code that will work on cloud infrastructure.<br/>
+<br/>
+And beyond that, there will always be more that can be done.  When we get there, be sure there will be some "exercises for the reader" (aka I didn't get around to this).<br/>

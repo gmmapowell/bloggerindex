@@ -1,0 +1,121 @@
+<br/>
+Now I want to turn it around the other way and consider what happens when a stock price changes.<br/>
+<br/>
+On this occasion, I have a fixed stock in mind, and want to find all the users who are watching that stock so that I can notify them that the price has changed.<br/>
+<br/>
+Going back to <tt>curl</tt>, we can come up with a suitable query:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+curl https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182/openCypher -d 'query=MATCH (u:User)-[r]-&gt;(s:Stock {symbol:$symbol}) RETURN u.username, s.symbol' -d 'parameters={"symbol": "UPM6"}'<br/>
+{<br/>
+&nbsp;&nbsp;"results": [{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "UPM6"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user015",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "UPM6"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}]<br/>
+}<br/>
+</span>
+</blockquote>
+If you're surprised that <tt>user003</tt> showed up here, don't be.  I obtained this stock from the list we generated in the last episode - which was a list of stocks being watched by <tt>user003</tt>.  It would be very strange if it did not show up.<br/>
+<br/>
+So let's repeat our trick from last time and put that into code, starting with a <tt>main</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"slices"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/neptune/internal/neptune"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(os.Args)&nbsp;&lt;&nbsp;2&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Usage:&nbsp;watchers&nbsp;&lt;stock&gt;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;stock&nbsp;:=&nbsp;os.Args[1]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;watchers,&nbsp;err&nbsp;:=&nbsp;neptune.FindStockWatchers("user-stocks",&nbsp;stock)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(watchers)&nbsp;==&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("no&nbsp;watchers&nbsp;found\n")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;slices.Sort(watchers)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("Stock&nbsp;%s&nbsp;watched&nbsp;by:\n",&nbsp;stock)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;w&nbsp;:=&nbsp;range&nbsp;watchers&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("&nbsp;&nbsp;%s\n",&nbsp;w)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_FIND_WATCHERS:neptune/cmd/watchers/main.go
+</p>This is simpler than before, since we have no need to go to dynamo to find out more information about the stock - since we already started with the stock in hand.<br/>
+<br/>
+The code to query Neptune is basically just a copy-and-paste of the query to go the other way with the appropriate changes for the query above.  I have highlighted the lines that are different.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;neptune<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"context"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/aws"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/service/neptunedata"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;FindStockWatchers(db&nbsp;string,&nbsp;stock&nbsp;string)&nbsp;([]string,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;svc,&nbsp;err&nbsp;:=&nbsp;openNeptune(db)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;query&nbsp;:=&nbsp;`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;MATCH&nbsp;(u:User)-[r]-&gt;(s:Stock&nbsp;{symbol:$symbol})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;RETURN&nbsp;u.username,&nbsp;s.symbol<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;params&nbsp;:=&nbsp;fmt.Sprintf(`{"symbol":&nbsp;"%s"}`,&nbsp;stock)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;linkQuery&nbsp;:=&nbsp;neptunedata.ExecuteOpenCypherQueryInput{OpenCypherQuery:&nbsp;aws.String(query),&nbsp;Parameters:&nbsp;aws.String(params)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;svc.ExecuteOpenCypherQuery(context.TODO(),&nbsp;&amp;linkQuery)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;results,&nbsp;err&nbsp;:=&nbsp;unpack(out.Results)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ret&nbsp;[]string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;m&nbsp;:=&nbsp;range&nbsp;results&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;append(ret,&nbsp;m["u.username"].(string))<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_FIND_WATCHERS:neptune/internal/neptune/findWatchers.go
+</p>Yes, I agree: if they are so similar, we should probably refactor them to extract the commonalities.  On this occasion, I would rather not do that because I'm not exactly sure what the commonalities are and what patterns I would use to put them back together.  In short, I'm not sure how much shorter I could make it, and I think the loss of clarity would not be worth it.<br/>
+<br/>
+And when we're done we end up with:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ AWS_PROFILE=ziniki-admin cmd/watchers/watchers UPM6<br/>
+Stock UPM6 watched by:<br/>
+&nbsp;&nbsp;user003<br/>
+&nbsp;&nbsp;user015<br/>
+</span>
+</blockquote>
+<h2>Conclusion
+</h2>
+Once you've got things started, it's really easy to run Neptune queries.  I'm still struggling with identifying and fixing syntax errors in the openCypher language, mainly because the error messages seem opaque.  But as my understanding of the language grows, I'm getting better at it.<br/>

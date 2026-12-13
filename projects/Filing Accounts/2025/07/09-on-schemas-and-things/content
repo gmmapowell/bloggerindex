@@ -1,0 +1,139 @@
+<br/>
+It's been over a month since I last worked on this project, so if you've been waiting, apologies.  If you're reading it in retrospect, the main thing will be that there is a disconnect in that what happens here is not what I trailed at the end of the last episode.  Instead, I'm going to look at the payload of the message.<br/>
+<br/>
+The UK Government electronic systems go through a single "gateway" and what we have done so far is to assemble an "envelope" which can contain any - and possibly any number - of the supported payloads.  Here, we are mainly interested in the "ct600" payload, although I am also interested in submitting my accounts at the same time (as an "attachment").  Previously, we did succeed in hacking together ixbrl accounts using the GnuCash ecosystem; but if we are going to do that again, I am going to generate something directly from the accounts.<br/>
+<br/>
+But what are the valid fields?  We have seen an "example" (and there are a couple more), but that is only really an example of the envelope.  What are the fields - <i>all</i> the fields for the CT600 form?  It would seem that they are available from the government website as a ZIP file of XSD files.  So, I downloaded the latest ZIP file from <a href='https://www.gov.uk/government/publications/taxonomies-accepted-by-hm-revenue-and-customs/taxonomies-accepted-by-hmrc'>the HMRC website</a> and unpacked it.  Given the relevant schema, we should be able to test any files we generate against it.<br/>
+<h2>Validating Schemas
+</h2>
+How do we do that?  I'm glad you asked.  There are tools that work with popular development tools such as Eclipse and VSCode.  But it turns out the there is also a <i>linux</i> command line tool called  <a href='https://linux.die.net/man/1/xmllint'>xmllint</a>.  My heart always sinks when I read "linux tool" because the next words are usually "on a Mac, use homebrew or macports" which I always struggle with.  But not so on this occasion.  In fact, it's already installed on MacOS.  Excellent.  So now, when I have an XML, I can validate it against the schema using something like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ xmllint --schema schema file<br/>
+</span>
+</blockquote>
+Unfortunately, when I went to take the next step I realized that the schema I had downloaded above was not a match for the sample I had previously downloaded.  Specifically, I didn't have a schema for either the <tt>GovTalkMessage</tt> definition or for the <tt>CompanyTaxReturn</tt> message.  I looked long and hard, but could not find them.  In the end, I emailed the government's software development support team who turned around and pointed me to the  <a href='https://www.gov.uk/government/publications/corporation-tax-technical-specifications-ct600-rim-artefacts'>correct ZIP file</a>.<br/>
+<br/>
+I unpacked that and found the two schemas I needed.  Excellent.<br/>
+<br/>
+Right then, let's get started.<br/>
+<br/>
+If I've understood everything correctly, the example that I have should match the schema.  That will allow us to ensure we have all our technology working.  I'm going to move the two schemas I currently think I care about into a single <tt>xsd</tt> directory, and then run <tt>xmllint</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ cp HMRC-CT-2014-v1-993/envelope-v2-0-HMRC.xsd xsd/envelope.xsd<br/>
+$ cp HMRC-CT-2014-v1-993/CT-2014-v1-993.xsd xsd/ct600.xsd<br/>
+$ xmllint --schema xsd/envelope.xsd --schema xsd/ct600.xsd no-attach.xml<br/>
+</span>
+</blockquote>
+This repeats back to me the whole contents of my input file (exactly the same? subtly changed? I'm not sure) and then outputs two error messages:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+no-attach.xml:2: element GovTalkMessage: Schemas validity error : Element '{http://www.govtalk.gov.uk/CM/envelope}GovTalkMessage': No matching global declaration available for the validation root.<br/>
+no-attach.xml fails to validate<br/>
+</span>
+</blockquote>
+I can't help feeling that this is because it can't handle two <tt>--schema</tt> arguments but didn't want to say so.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ xmllint --schema xsd/envelope.xsd no-attach.xml<br/>
+</span>
+</blockquote>
+Again, this spits out the whole file and then gives the more reassuring:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+​​no-attach.xml validates<br/>
+</span>
+</blockquote>
+I'm not sure what (if anything) I should do with the output file, but there's an option to save it to a file, so let's do that instead:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ xmllint --schema xsd/envelope.xsd --output foo no-attach.xml<br/>
+</span>
+</blockquote>
+Since I'm nosy, let's check what differences there might be between the two:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ diff -b foo no-attach.xml <br/>
+1d0<br/>
+&lt; &lt;?xml version="1.0"?&gt;<br/>
+</span>
+</blockquote>
+That's just a header being added.<br/>
+<br/>
+(without the <tt>-b</tt>, every line shows up so there are obviously some white space issues as well).<br/>
+<br/>
+So the answer seems to be that it pretty prints it.<br/>
+<br/>
+Now, I'm fairly sure that if I'm not using the second schema, it's not going to validate it, and changing the <tt>CompanyTaxReturn</tt> tag to be <tt>CompanyTaxReturnXX</tt> proves that.  (Meanwhile, changing something like <tt>Envelope</tt>, <tt>Header</tt> or <tt>Body</tt> causes validation to fail).  What can we do?<br/>
+<br/>
+<a href='https://stackoverflow.com/a/30340341'>This answer on StackOverflow</a> seems to suggest that I can create my own schema file that "imports" both.  So let's try that.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;?xml version="1.0" encoding="UTF-8"?&gt;<br/>
+&lt;schema elementFormDefault="qualified" xmlns="http://www.w3.org/2001/XMLSchema"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;import namespace="http://www.govtalk.gov.uk/CM/envelope" schemaLocation="envelope.xsd"/&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;import namespace="http://www.govtalk.gov.uk/taxation/CT/5" schemaLocation="ct600.xsd"/&gt;<br/>
+&lt;/schema&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_RIM_SCHEMAS:accounts/ct600/xsd/importer.xsd
+</p>And then:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ xmllint --schema xsd/importer.xsd --output foo no-attach.xml <br/>
+no-attach.xml:59: element CompanyTaxReturnXX: Schemas validity error : Element '{http://www.govtalk.gov.uk/taxation/CT/5}CompanyTaxReturnXX': This element is not expected. Expected is ( {http://www.govtalk.gov.uk/taxation/CT/5}CompanyTaxReturn ).<br/>
+no-attach.xml fails to validate<br/>
+</span>
+</blockquote>
+(Obviously, the reason for this error is that I deliberately changed the tag in the sample file.  Changing it back solves the problem; similar changes prove that the envelope schema is still being checked.)<br/>
+<h2>Including this automatically
+</h2>
+I was thinking about running this on the command line, and as I went to do that, I said "I'm not going to copy and paste all that text into a file and validate it; I'll save it".  And then I realized I didn't want to run the command either.  So I put it all in the program.  And then added a test that it gave the correct response (although I'm sure <tt>xmllint</tt> will actually fail and thus I'll see an error before that).<br/>
+<br/>
+So I ended up with this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;Generate(conf&nbsp;*config.Config)&nbsp;(io.Reader,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg&nbsp;:=&nbsp;govtalk.MakeGovTalk()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg.Identity(conf.Sender,&nbsp;conf.Password)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg.Utr(conf.Utr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;msg.Product(conf.Vendor,&nbsp;conf.Product,&nbsp;conf.Version)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;xml.MarshalIndent(msg.AsXML(),&nbsp;"",&nbsp;"&nbsp;&nbsp;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;checkAgainstSchema(bs)<br/>
+</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;bytes.NewReader(bs),&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;checkAgainstSchema(bs&nbsp;[]byte)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;file,&nbsp;err&nbsp;:=&nbsp;os.Create("submit.xml")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;file.Write(bs)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;file.Close()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cmd&nbsp;:=&nbsp;exec.Command("xmllint",&nbsp;"--schema",&nbsp;"ct600/xsd/importer.xsd",&nbsp;"--output",&nbsp;"out.xml",&nbsp;"submit.xml")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;output,&nbsp;err&nbsp;:=&nbsp;cmd.CombinedOutput()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;result&nbsp;:=&nbsp;string(output)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Println("----&nbsp;xmllint&nbsp;output")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Print(result)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Println("----")<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;result&nbsp;!=&nbsp;"submit.xml&nbsp;validates\n"&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("xml&nbsp;did&nbsp;not&nbsp;validate&nbsp;against&nbsp;schema;&nbsp;not&nbsp;submitting")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_VALIDATE_SCHEMA:accounts/internal/ct600/submission/generate.go
+</p><h2>Conclusion
+</h2>
+When I thought about this last week, it seemed like an easy win, and an easy way back into this project that had lain abandoned for the past month or more.  Sadly, it was harder work than I had expected to track down the relevant XML files, but thanks to the SDST, I'm back in the game!<br/>

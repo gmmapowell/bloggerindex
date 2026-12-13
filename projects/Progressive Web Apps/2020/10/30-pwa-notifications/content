@@ -1,0 +1,320 @@
+Notifications are both more interesting and more complex than adding to the home screen.<br/>
+<br/>
+"Push notifications" are, in fact, more a <i>browser</i> technology than they are a web app technology.  This makes them even more browser specific than adding to the home screen.  I generally develop with Chrome, and for my personal projects that's all I consider, so that's as far as I'm going to go in this article: Chrome uses a cloud module called "Firebase Cloud Messaging".  However, it's my understanding that on the desktop, Firefox support for push notifications uses a similar cloud service called "autopush".  It is my understanding that Edge and Safari on the desktop do not support push notifications at all.  Mobile browsers are a different story again.<br/>
+<br/>
+On the plus side, I believe that wherever they are available, these technologies are all compatible at the API level - at least as far as I describe it here.  Your mileage may vary …<br/>
+<h1>The basic paradigm
+</h1>
+The basic paradigm for push notifications is that there is "special, magic infrastructure" that can deliver messages from a server to a client through the cloud and the browser.  For Chrome, this is called "Firebase Cloud Messaging".  As far as I can tell, it is only part of "Firebase" in a branding sense: you don't have to create an account and a project to use the cloud messaging service.<br/>
+<br/>
+I have attempted to draw out what I think the basic architecture is here:<br/>
+<br/>
+<img border='0' src='https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhr3h-agBh3xncFQvxpayMi6eFpwyPGhu94mmMBsltOeiVpLvwStEiD3JG9EfnRsswm4uj4XTqCxkdfXGj8yzymTLey3H1fYwmxDeGrk1KnGj5Jmxro2lQ16X9G7cG4L44AhGnen6-76js/s0/fcm.png' /><br/>
+<br/>
+The browser loads the application from the server and enters into the "usual" two way interaction with it, possibly including Ajax or Websocket interactions.  During this interaction, a "magic" key (called a VAPID key) is generated on the server and passed to the client.  It uses this key to register its interest in push notifications with the browser.  The browser in turn, magically and under the covers, notifies the cloud messaging service of this registration.  The client receives a unique and somewhat persistent handle which it can pass to the server as it sees fit - the server needs this in order to be able to send messages to the client.<br/>
+<br/>
+When the web server wants to send a push notification to the client, it contacts the cloud messaging service, passing it the appropriate request signed with the private portion of the VAPID key.  The messaging server then looks up the corresponding registration(s) and delivers the messages to the corresponding browser(s).  These, in turn, deliver the message to the service worker thread(s) of the appropriate web application(s), waking them up if necessary and displaying some notification to the user.<br/>
+<h1>Security and Permissions
+</h1>
+Everything to do with "the modern web" seems wrapped up in security and permissions.  Sadly, with the number of bad actors out there, this is just a fact of life.  Three separate processes go on in this context: firstly, as indicated above, there is a public/private keypair generated to ensure that the server sending the message corresponds to the clients wishing to receive messages; secondly, before any messages can be sent, the client must obtain permission from the user of the browser for push notifications to happen; and thirdly, when messages are transmitted with content (or "payload") the content must be encrypted from end to end which is handled by generating a shared key with the subscription.<br/>
+<br/>
+The guidelines suggest that users should be encouraged to opt in to push notifications by taking a concrete action to enable them.  Based on the number of websites I visit where the first thing you see is the message saying that the site would like to send push notifications, this does not seem to be widely adhered to.  We will, of course.<br/>
+<h1>Sending Messages
+</h1>
+Sending messages theoretically requires a server, but because we are trying to just do this using a static website, we are going to take advantage of a command line tool to send notifications.  There are tools of this kind for most languages it would seem, but I have chosen to install a Node.js version.<br/>
+<br/>
+This can be installed by running<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+npm&nbsp;
+install&nbsp;
+-g&nbsp;
+web-push<br/>
+</span>
+</blockquote>
+This installs the command globally which, if you have <tt>npm</tt> correctly configured means you should now be able to run the web-push command from your command-line.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+$&nbsp;
+web-push<br/>
+Usage:&nbsp;
+…<br/>
+</span>
+</blockquote>
+But before we can send any messages, we need to create a keypair.  This is the basic security mechanism to ensure that all messages are sent by an approved party.  In principle, the server generates the keypair and retains the private key, shipping the public key to the application somehow.<br/>
+<br/>
+The private key in this context is a <i>signing</i> key: that is, it is used to provide a signature for the message that it sends and the public key can then be used to check that the signature is valid.  Invalid messages are rejected.<br/>
+<br/>
+This is done using the <tt>web-push</tt> command with the <tt>generate-vapid-keys</tt> subcommand:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+$&nbsp;
+web-push&nbsp;
+generate-vapid-keys<br/>
+Public&nbsp;
+Key:<br/>
+BNX8bG8mNTIJmXai9k35J5<i>CKB2Wyc8kZoJS9Y31qkfUSfiQr7q22vDe5CHCxUclvpl1gEVAewV</i>oINOvFlFFl4<br/>
+Private&nbsp;
+Key:<br/>
+7XXms7NXIM-FuCr<i>x</i>VzoQqlLYz3kuYpdftzL5Dz_LI<br/>
+</span>
+</blockquote>
+We can now send a message using the <tt>send-notification</tt> subcommand:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+web-push&nbsp;
+send-notification&nbsp;
+--vapid-pubkey="BNX…"&nbsp;
+--vapid-pvtkey="7XXX...LI"&nbsp;
+--vapid-subject="mailto:ignorant@blogspot.com"&nbsp;
+--payload='hello,&nbsp;
+world'<br/>
+Usage:&nbsp;
+<br/>
+&nbsp;
+&nbsp;
+web-push&nbsp;
+send-notification&nbsp;
+--endpoint=&lt;url&gt;&nbsp;
+[--key=&lt;browser&nbsp;
+key&gt;]&nbsp;
+[--auth=&lt;auth&nbsp;
+secret&gt;]&nbsp;
+[--payload=&lt;message&gt;]&nbsp;
+[--ttl=&lt;seconds&gt;]&nbsp;
+[--encoding=&lt;encoding&nbsp;
+type&gt;]&nbsp;
+[--vapid-subject=&lt;vapid&nbsp;
+subject&gt;]&nbsp;
+[--vapid-pubkey=&lt;public&nbsp;
+key&nbsp;
+url&nbsp;
+base64&gt;]&nbsp;
+[--vapid-pvtkey=&lt;private&nbsp;
+key&nbsp;
+url&nbsp;
+base64&gt;]&nbsp;
+[--gcm-api-key=&lt;api&nbsp;
+key&gt;]<br/>
+</span>
+</blockquote>
+The problem is that we haven't specified an <tt>--endpoint</tt> - where to send the message.  In order to send a payload, <tt>--key</tt> and <tt>--auth</tt> are also required.  Fortunately, we can obtain all three at once by the simple expedient of subscribing in our web app.<br/>
+<h1>Subscribing to Push Messages
+</h1>
+In order to get the <tt>endpoint</tt> - and the end-to-end encryption keys in order to send a payload - we need to <i>subscribe</i> on the client.  As I said in the introduction, the "polite" way of doing this is to add a button to your web page to enable the user to "ask" for notifications.<br/>
+<br/>
+Since this depends on having a registered service worker, by default this button should be invisible and only be displayed when the service worker has been registered.  In the registration callback, it can then be displayed until such time as it is clicked (or otherwise dismissed).  Of course, as with everything else, this doesn't have to be a button <i>per se</i> but can be any kind of user affordance which indicates a deliberate intent to subscribe.<br/>
+<br/>
+The button then needs an event listener which actually does the subscription like so:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+var&nbsp;
+options&nbsp;
+=&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+userVisibleOnly:&nbsp;
+true,<br/>
+&nbsp;
+&nbsp;
+applicationServerKey:&nbsp;
+applicationServerKey<br/>
+};<br/>
+registration.pushManager.subscribe(options)<br/>
+.then(function(sub)&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+console.log("subscribed&nbsp;
+to",&nbsp;
+sub.endpoint);<br/>
+&nbsp;
+&nbsp;
+var&nbsp;
+simple&nbsp;
+=&nbsp;
+JSON.parse(JSON.stringify(sub));<br/>
+&nbsp;
+&nbsp;
+console.log("auth",&nbsp;
+simple.keys.auth);<br/>
+&nbsp;
+&nbsp;
+console.log("key",&nbsp;
+simple.keys.p256dh);<br/>
+});<br/>
+</span>
+</blockquote>
+When you click the button, it turns around and asks the registration object obtained from registering the service worker to subscribe using a set of options.  The <tt>applicationServerKey</tt> is the public VAPID key used by the server.  This is defined at the top of <tt>start.js</tt>; if you want to run this example, you will need to replace that value with the one you generated above.  The <tt>userVisibleOnly</tt> flag is one that says that when we send a message we will alert the user that we have done so.  Our current code in fact does not do this; instead, the browser will (sometimes?) display an automatic notification on our behalf to say that messages have been received.<br/>
+<br/>
+The result of calling subscribe is a <i>subscription</i> object, returned through a promise, which contains a new <tt>endpoint</tt> describing this application in this browser on this machine.  Note that this subscription is somewhat persistent: if you run this code multiple times, you will get the same value over and over.  Obviously on a different browser or a different device, you will get a different code.<br/>
+<br/>
+The endpoint also automatically contains everything you need to know to send messages - as a URI, it has within it the server that is capable of sending messages to <b>this</b> browser.<br/>
+<br/>
+The <tt>auth</tt> and <tt>key</tt> values are the values we need to use to encrypt the payload for end-to-end transmission.<br/>
+<h2>Receiving Messages
+</h2>
+Turning to the service worker, we need to handle messages when they arrive.  This is done by listening for the <tt>message</tt> event.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+self.addEventListener('push',&nbsp;
+function(ev)&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+console.log("received&nbsp;
+push&nbsp;
+event",&nbsp;
+ev.data.text());<br/>
+});<br/>
+</span>
+</blockquote>
+This is where most of your code will need to be placed, but for now this is enough to show something working end to end.  Add the extra parameters to <tt>web-push send-notification</tt> and you should see messages come out in the console.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+web-push&nbsp;
+send-notification&nbsp;
+--vapid-pubkey="BNX…"&nbsp;
+--vapid-pvtkey="7XXX...LI"&nbsp;
+--vapid-subject="mailto:ignorant@blogspot.com"&nbsp;
+--payload='hello,&nbsp;
+world'&nbsp;
+--endpoint="..."&nbsp;
+--auth="..."&nbsp;
+--key="..."<br/>
+</span>
+</blockquote>
+<h2>Displaying Notifications
+</h2>
+As noted above, we are expected to display a user notification when these messages arrive.  More than that, it is obviously useful to attract the user's attention, especially since the notification can be displayed when the application (and even the browser, they say) is not running.<br/>
+<br/>
+It is easy to create a notification in the callback:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+self.addEventListener('push',&nbsp;
+function(ev)&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+console.log("received&nbsp;
+push&nbsp;
+event",&nbsp;
+ev.data.text());<br/>
+&nbsp;
+&nbsp;
+self.registration.showNotification('New&nbsp;
+Message',&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+body:&nbsp;
+ev.data.text()<br/>
+&nbsp;
+&nbsp;
+});<br/>
+});<br/>
+</span>
+</blockquote>
+Now, what if we want to have the user able to do something when this happens?<br/>
+<h2>Handling Notifications
+</h2>
+There is a <tt>notificationclick</tt> event that the service worker can handle.  In this case, it is possible to take actions based on the notification arriving.  This handler simply closes the notification and shows a message:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+self.addEventListener("notificationclick",&nbsp;
+function(ev)&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+const&nbsp;
+notify&nbsp;
+=&nbsp;
+ev.notification;<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+notify.close();<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+var&nbsp;
+longOp&nbsp;
+=&nbsp;
+new&nbsp;
+Promise(function(resolve,&nbsp;
+reject)&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+console.log('notification&nbsp;
+was&nbsp;
+clicked');<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+resolve();<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+});<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+ev.waitUntil(longOp);<br/>
+});<br/>
+</span>
+</blockquote>
+although, for full disclosure, I deliberately showed the message inside a promise to show how that can be wired up to the notification handling mechanism.<br/>
+<br/>
+It's possible to do much more than this and, in particular, it's possible to make sure that our whole app is woken up.  There are examples of how to do this  <a href='https://developers.google.com/web/fundamentals/push-notifications/common-notification-patterns#open_a_window'>on the Google Developers' blog</a>.<br/>
+<h1>A Pattern for Using Notifications
+</h1>
+For me at least, there is something of a mental model dissonance in using this push technology.  I grew up on socket-based client-server architectures and then moved to event-driven computing with an event bus at TIBCO.  From this perspective, the web always seems backward from this point of view; the closest web technology is the WebSocket.<br/>
+<br/>
+I think the <b>right</b> way to think about push notifications is to only use them when the server <i>already feels ignored</i> and has no other way of communicating with the app.  When the user is actively working on the client, the server should just interact with the app directly and the user should see that.<br/>
+<br/>
+The problem, of course, is knowing when the user is interacting with the client.<br/>
+<br/>
+There may be a better way of knowing, but I think the simplest thing to do is just to use WebSockets for communication "when the app is active" and then allow that to time out (this generally seems to happen after about ten minutes) or deliberately close it after a few minutes of inactivity. Then when the user next interacts with the app restart the websocket connection; if the server wants to bring something new to the user's attention when the websocket connection is down, it sends a "push notification" which is displayed and can get the user interacting with the client again (or not, if they so choose).<br/>
+<h1>A Note on Terminology
+</h1>
+I have found in this area that a lot of the terminology seems to be used loosely and inaccurately, but I'm not really sure what "accurate" would look like.  Consequently, I've followed the herd and been loose and inaccurate.  But here are my thoughts on how the terms seem to be used.<br/>
+<br/>
+"Push" is a very vague, general term that seems to mean something along the lines of "initiated by the server".  The idea seems to be akin to "unsolicited".  For me, of course, the key concept is the idea that <i>events</i> happen "in the real world" and you want to be able to react to them.  If the server sees the event, it is only reasonable that it lets the client know - and the client lets the user know.<br/>
+<br/>
+"Messages" is a word I use a lot that means what it says.  A message has been passed from somewhere to somewhere else.  It's encoded in some way (separately from encryption) that has been agreed by both parties making it a sensible communication.  Many people seem to use the phrase "message" or "push message" in the current context to mean the process of sending a message from the web server to the app via the cloud (the very name "Firebase Cloud Messaging" is such a usage).<br/>
+<br/>
+"Notifications", I think, technically refer to just the final step of the journey: showing something to the user.  This is common parlance in the Android world.  "Push Notifications" seems to blur the meaning somewhat.  Yes, it should end in a notification - as we saw, the API wants you to commit to user visibility - but it encompasses the full lifecycle of the message's travel.<br/>
+<br/>
+"Subscription" describes the way in which the app connects to the cloud messaging service for a particular web app.  This word is used in many different ways in other fields (especially within the publish/subscribe paradigm) but here it has a very specific meaning of a single web app on a single device in a particular browser.<br/>
+<h1>Push from an Actual Web Server
+</h1>
+We have used the command line to generate our messages which is obviously not realistic.  From within a real web server it is possible to do exactly the same thing - the command line tool that we used simply spun up a <tt>node.js</tt> instance and used the server-side library.<br/>
+<br/>
+As far as I can see, the github "user" <tt>web-push-libs</tt> supports libraries for Node, Java, PHP, Python, C and C#.  If you need something else, it is possible to work more directly with the REST API and talk directly to the endpoint.<br/>
+<br/>
+Likewise, we have copied and pasted various items from the console to glue all of this together.  A real application would need to use a technology such as AJAX or WebSockets to connect everything together.<br/>
+<br/>
+All of that is left as an exercise to the reader.<br/>
+<h1>Firebase
+</h1>
+Given that this uses "Firebase Cloud Messaging" on Chrome, it may seem like a good idea to use Firebase.  This may in fact <i>be</i> a good idea.  But it seems to me that it adds a lot of complexity and moving parts - and I am unclear on the benefits.<br/>
+<h1>Conclusion
+</h1>
+Notifications are definitely harder than most of the other web technologies I've used.  There are more moving parts than usual and connected together in different ways.  But it is certainly possible to get something working in an hour or two if you know what you're doing.<br/>
+<br/>
+I think I do now, and hopefully you do too!<br/>

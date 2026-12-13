@@ -1,0 +1,85 @@
+<br/>
+So, as far as I can see, almost completely separate from ATRs and APDUs is another standard for NFC called NDEF, and this is what  <a href='https://developer.android.com/develop/connectivity/nfc'>Android</a> seems to think of when  <a href='https://developer.android.com/develop/connectivity/nfc/nfc'>you mention NFC</a>.  Having said that, now I am more familiar with the alphabet soup of NFC operations, I can see that in the section on  <a href='https://developer.android.com/develop/connectivity/nfc/hce'>Host Card Emulation</a> it talks about ISO 7816 and "APDUs".<br/>
+<br/>
+My instinct has been - and remains - that what I really want to do is to use NDEFs, and that means that I still need to figure out how to get my card reader to issue NDEF requests.  Interestingly, Appendix A of the  <a href='https://www.acs.com.hk/download-manual/13475/REF-ACR1552U-Series-1.05.pdf'>ACR 1552U reference guide</a> which is on the very last page gives a sample "NDEF Message".  Apart from being largely context-free, not to mention confusing by seeming to have two NDEF messages wrapped inside each other, it suggests that my reader does know <b>something</b> about NDEF.<br/>
+<br/>
+Searching through the document for NDEF turns up Section 6.1.13.10 (I kid you not) which has the following to say for itself:<br/>
+<br/>
+<i><break><b>6.1.13.10.</b></break> Example Command Set of Emulating NFC Forum Type 2 Tag Mode<br/>
+<br/>
+The command set is to trigger ACS website https://www.acs.com.hk by using ACR1552U to emulate as the NFC forum type 2 tag mode. The steps are showed below:<br/>
+<br/>
+1. Enter the card emulation mode with below command:<br/>
+<br/>
+<bullet>Send Enter Card Emulation Mode<br/>
+<br/>
+E0 00 00 40 03 02 00 00<br/>
+<br/>
+</bullet>2. Write the NDEF data with below command:<br/>
+<br/>
+<bullet>Send Write Card Emulation Data (NFC Forum Type 2 Tag)<br/>
+<br/>
+E0 00 00 60 1C 01 02 00 18 E1 10 F4 00 03 0F D1 01 0B 55 02 61 63 73 2E 63 6F 6D 2E 68 6B FE 00 00<br/>
+<br/>
+</bullet>Notes:<br/>
+<br/>
+For more detailed information and specifications related to the NDEF (NFC Data Exchange Format), I would recommend referring to the NDEF specification. It provides comprehensive guidelines and details about the structure and usage of NDEF records, which are commonly used in NFC data exchange. The NDEF specification will provide a deeper understanding of how to interpret and utilize the NDEF command and data in the context of the ACR1552U device.<br/>
+<br/>
+</i><break>Now,</break> I don't know about you, but I am bored with copying and pasting all these command strings and not being able to run programs in VSCode.  I have noticed that the "usage" for <tt>apdu</tt> has an argument <tt>-script</tt> which takes a script file.  I'm not quite sure how this works, but looking at the code, it would seem that if the script is provided it reads it line by line as if the commands were typed on the console:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if script == "" {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return runInteractive(card)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return runScript(card, script)<br/>
+</span>
+</blockquote>
+where <tt>runScript</tt> does the following:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;scanner := bufio.NewScanner(file)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;for scanner.Scan() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Println("")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;err := processCommand(card, scanner.Text(), true)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if err != nil {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error: %s\n", err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+So, I created a new directory <tt>scripts</tt> and then put the following in the file <tt>scripts/launchWeb.apdu</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+E0 00 00 40 03 02 00 00<br/>
+E0 00 00 60 1C 01 02 00 18 E1 10 F4 00 03 0F D1 01 0B 55 02 61 63 73 2E 63 6F 6D 2E 68 6B FE 00 00<br/>
+</span>
+</blockquote>
+And then I can update my <tt>launch.json</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&gt;&gt; E0 00 00 40 03 020000<br/>
+&lt;&lt; 6E00<br/>
+<br/>
+<br/>
+&gt;&gt; E0 00 00 60 1C 01020018E110F400030FD1010B55026163732E636F6D2E686BFE0000<br/>
+&lt;&lt; 6E00<br/>
+</span>
+</blockquote>
+Oh, well. <tt>6E00</tt> means "class not supported".  Not that I'm sure what that actually means in this context.  It seems bizarre that it would complain when I believe the first command is just to ask the reader to go into emulation mode and that is what the documentation for my reader says should be supported.<br/>
+<br/>
+On the other hand, it's possible that this is coming indirectly from the phone.  Let's try it with another card and see what happens:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&gt;&gt; E0 00 00 40 03 020000<br/>
+&lt;&lt; 6A81<br/>
+<br/>
+<br/>
+&gt;&gt; E0 00 00 60 1C 01020018E110F400030FD1010B55026163732E636F6D2E686BFE0000<br/>
+&lt;&lt; 6A81<br/>
+</span>
+</blockquote>
+So, indeed, with my phone I have "class not supported" but with the room key I get "function not supported".  So it must be making a round trip.  So the next thing would be to understand what is meant by "class not supported".  But I'm not really sure I'm getting anywhere here.<br/>
+<h2>Conclusion
+</h2>
+Although it would seem that the reader "supports" NDEF in some sense, it feels like a blind alley.  Instead of continually to flail around with the reader, I think the time has come to flail around with the phone.<br/>

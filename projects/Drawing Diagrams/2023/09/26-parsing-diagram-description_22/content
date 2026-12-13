@@ -1,0 +1,221 @@
+<br/>
+The core of what we are trying to do here is to describe a diagram (or set of diagrams) in a declarative, textual way.  As much as possible, we want that description to be abstract and close to the semantics of what is going on.  But there must obviously be some means by which that is mapped onto a diagram consisting of boxes and lines.<br/>
+<br/>
+That being the case, I'm going to start from a very generic notion from graph theory that we have a graph consisting of nodes and edges.  Each of these items may have metadata of various forms attached to them, which will inform how we lay them out and render them.  Some of these may be semantic and need further interpretation; others may be more direct.<br/>
+<br/>
+It would be great if the layout were fully automatic and exactly right every time; however, such an algorithm has not yet been invented, so there are going to have to be commands in the description which enable us to describe the manner in which nodes and edges should be connected.<br/>
+<br/>
+And this is the right point to add the disclaimer that I am not any kind of expert in the fields of graph theory or layout, and that I'm going to come up with a layout algorithm that sort of works.  I'll be happy to work with anybody who can do better - I'm just interested in a "tool" that can produce decent-ish pictures from a completely textual description.<br/>
+<h2>The description language
+</h2>
+The basis of the description language is a set of lines with nesting.  Each "top level" line either introduces a new node or a new edge; adds metadata to an existing node or edge; or adds a constraint between multiple existing items.  Because the language is declarative, the order of the declarations is irrelevant.  If needed, additional information is included in nested lines.<br/>
+<br/>
+Let's start with a very simple example:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+node&nbsp;producer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;label&nbsp;"Producer"<br/>
+node&nbsp;consumer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;label&nbsp;"Consumer"<br/>
+edge<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;from&nbsp;producer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;to&nbsp;consumer<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cap&nbsp;arrow<br/>
+</span>
+</blockquote>
+So this introduces two nodes, a "producer" and a "consumer" (and gives them labels) and then defines an arrow leading from the producer to the consumer.<br/>
+<h2>Analyzing the description
+</h2>
+The way in which I'm approaching this problem is much the same as at the top level: I'm going to build a TDA pipeline in which the parser is mainly responsible for breaking the input up into lines, and then calling a tokenizer on each of them, and having that pass any "interesting" (non-blank, non-comment) lines on to the next step.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+import { tokenize } from "./tokenize.js";<br/>
+import Blocker from "./blocker.js";<br/>
+<br/>
+function parser(top, errors) {<br/>
+&nbsp;&nbsp;return function(text) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var lines = text.split(/\n/);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var blocker = new Blocker(top);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var i=0;i&lt;lines.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tokenize(lines[i], blocker, errors);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+export default parser;<br/>
+</span>
+</blockquote>
+The next step is to try and "group" these by indentation level.  Any lines with no indentation go directly to the "top level parser", which creates a model object (attaching it to the top level model) and returns a parser which will handle any nested items.  Lines with greater indentation are assessed according to a "stack": it is passed to the deepest parser with an indentation strictly less than the current line.<br/>
+<br/>
+The parser which is called is responsible for understanding the meaning of the tokenized line in its context and updating the model it possesses, and then returning a new parser which is capable of handling any nested content.  If it does not wish to support nested content, returning null or undefined will cause the blocker to automatically raise an error.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+class Blocker {<br/>
+&nbsp;&nbsp;constructor(top, errors) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.top = top;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.errors = errors;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.stack = [];<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;line(tok) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var current = this.top; // the default<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// find which parser to use, closing and shifting others more deeply indented<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;while (this.stack.length &gt; 0) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var first = this.stack[0];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (tok.indent &gt; first.indent) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;current = first.handler;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (first.handler &amp;&amp; first.handler.complete) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;first.handler.complete();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.stack.shift();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// call the current parser<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!current) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// if there is no handler specified at this level, it's because no further nesting is allowed<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.errors.raise("no content allowed here");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;} else {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var nested = current.line(tok);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// record this parser for everything under this nesting level<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.stack.unshift({indent: tok.indent, handler: nested});<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;complete() { // on end of input<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.top.complete();<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+While we have been doing this, we have quietly introduced modules into the code, and started writing simple tests of the tokenizer and blocker.  We have also introduced some rudimentary error handling.<br/>
+<h2>The Top Level Parser
+</h2>
+We're now ready to try building a top level parser.  Three lines of input should be presented to it: the two <tt>node</tt> lines and the <tt>edge</tt> line.  It should be able to identify these, reject anything else, build a model entry for the item and add it to the model, and then return a parser to handle any configuration items that they may have (a <tt>NodeConfigurationParser</tt> and an <tt>EdgeConfigurationParser</tt> respectively).  How hard can this be?<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+import NodeConfigParser from "./nodeconfig.js";<br/>
+import EdgeConfigParser from "./edgeconfig.js";<br/>
+import Node from "./model/node.js";<br/>
+import Edge from "./model/edge.js";<br/>
+<br/>
+class TopLevelParser {<br/>
+&nbsp;&nbsp;constructor(model, errors) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.model = model;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.errors = errors;<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;line(l) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var cmd = l.tokens[0];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;switch (cmd) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case "node": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;switch(l.tokens.length) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case 1: {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.errors.raise("node command requires a name");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case 2: {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var node = new Node(l.tokens[1]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.model.add(node);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return new NodeConfigParser(node);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;default: {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.errors.raise("node: too many arguments");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case "edge": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;switch(l.tokens.length) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case 1: {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var edge = new Edge();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.model.add(edge);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return new EdgeConfigParser(edge);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;default: {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.errors.raise("edge: not allowed arguments");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;default: {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.errors.raise("no command: " + cmd);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+Each of the nested parsers go much the same way: the <tt>node</tt> parser supports the <tt>label</tt> property and the <tt>edge</tt> parser supports the <tt>from</tt> and <tt>to</tt> properties.  The latter, in turn, allows further configuration using the <tt>EdgeEndParser</tt>.  We now have the ability to parse the input script outlined above.<br/>
+<h2>Handling Errors
+</h2>
+I've quietly added some (primitive) error handling into the code above, but it still just prints on the console.  This doesn't seem the best idea, so I'm going to add an error tab and put the errors in there.  We still haven't implemented any CSS, so we don't have tabs as such, but the idea will be that normally this error tab will be hidden, but that when there are errors all the diagram tabs will be hidden, the error tab will be visible and selected.<br/>
+<br/>
+This follows much the same pattern as the happy path in the code.  We add a block in the tabs for the errors to appear:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div class="error-tab"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div class="tab-title"&gt;Errors&lt;/div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;div class="error-messages"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/div&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/div&gt;<br/>
+</span>
+</blockquote>
+In the pipeline, we check if we have seen any errors.  If so, we recover the <tt>error-tab</tt> and pass it to the <tt>show</tt> method on the <tt>ErrorReporter</tt> object, otherwise we continue with the normal flow, making sure to clear any previous errors.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+function pipeline(ev) {<br/>
+&nbsp;&nbsp;var errors = new ErrorReporter();<br/>
+&nbsp;&nbsp;var model = new DiagramModel(errors);<br/>
+&nbsp;&nbsp;readText("text-input", parser(new TopLevelParser(model, errors), errors));<br/>
+&nbsp;&nbsp;if (errors.hasErrors()) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;applyToDiv("error-messages", tab =&gt; errors.show(tab));<br/>
+&nbsp;&nbsp;} else {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;applyToDiv("error-messages", tab =&gt; tab.innerHTML = '');<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var portfolio = new Portfolio();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;model.partitionInto(portfolio);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;applyToDiv("tabs-row", ensureTabs(portfolio));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;portfolio.each((graph, tab) =&gt; graph.layout(d =&gt; d.drawInto(tab)));<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+And here is the <tt>ErrorReporter</tt> class, now pulled out into its own file:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+class ErrorReporter {<br/>
+&nbsp;&nbsp;constructor() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.errors = [];<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;hasErrors() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return this.errors.length &gt; 0;<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;raise(s) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;console.log("error: " + s);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.errors.push(s);<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;show(elt) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;elt.innerHTML = '';<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var i=0;i&lt;this.errors.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var msgdiv = document.createElement("div");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;msgdiv.className = "error-message";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var msgtext = document.createTextNode(this.errors[i]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;msgdiv.appendChild(msgtext);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;elt.appendChild(msgdiv);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+export default ErrorReporter;<br/>
+</span>
+</blockquote>

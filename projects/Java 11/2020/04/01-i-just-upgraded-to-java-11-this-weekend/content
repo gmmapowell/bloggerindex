@@ -1,0 +1,96 @@
+I upgraded to Java 11 this weekend.&nbsp; I'm neither proud not bitter about this <i>per se</i>, but I am bitter about the way in which I was forced into it and the incomplete way in which I ended up doing it.<br />
+<br />
+To be clear, upgrading past Java 8 has been on my list for a while.&nbsp; However, any number of constraints (Android, AWS Lambda) have been holding me back.&nbsp; Late last year, Lambda started supporting Java 11 and migrating to that officially went onto my "to do" list.<br />
+<br />
+But I ended up upgrading this weekend in a somewhat awkward halfway-house way because of a number of incompatible bugs in different versions of Java.<br />
+<h2>
+The Background</h2>
+<div>
+I have an application which has a Java server and both a Java and JavaScript client.&nbsp; The Java client is supposed to operate on both desktops and Android phones, but leaving aside the fact that Android does not support Java 11 yet, the Android aspect of this is not relevant to this article.</div>
+<div>
+<br /></div>
+<div>
+Obviously, being me, I need to test both of these "end-to-end".&nbsp; And I don't want to do that with any kind of wrapper and framework that takes forever to set up and ends up being very flaky.</div>
+<div>
+<br /></div>
+<div>
+So the best bet seemed to run a Web Client inside a Java runtime (the only alternative I seriously considered was to use ChromeDriver to run the tests against a Chrome instance).&nbsp; In the end, I selected the UI4J library as being the simplest thing to use.</div>
+<div>
+<br /></div>
+<div>
+The UI4J library is really just a wrapper around a JavaFX WebView, which is built in to Java 8, but has been packaged as OpenJFX after the Java 9 breakup.&nbsp; In retrospect, I'm not sure how much it buys me given that it's an extra moving part in this scenario, but upgrading was painful enough without deciding to rearchitect at the same time.</div>
+<div>
+<br /></div>
+<div>
+My client and server connect using websockets.&nbsp; JavaFX supports websockets, although as with everything else in its JavaScript implementation, it can be very difficult to diagnose problems with them.&nbsp; But I had code that was working and successfully connecting if I ran it in a browser; it just wasn't connecting in my test case.</div>
+<h2>
+The Problems</h2>
+<div>
+The first problem I had to solve was the websocket not connecting.&nbsp; Googling for this on the internet revealed that WebSocket support quietly broke between Java8 u202 and u211.&nbsp; I was running u211.&nbsp; OK, so I haven't upgraded for a while.&nbsp; I felt I'd tried at some point and had issues, but that was then.&nbsp; I downloaded u241 and tried that.</div>
+<div>
+<br /></div>
+<div>
+It turned out to be worse.&nbsp; I'm not quite sure why, but I ran into run-time link errors with UI4J.&nbsp; Apparently, somebody thought it would be a good idea to change part of the JavaFX API between u211 and u241 - or else UI4J was using an undocumented interface in JavaFX that changed, and they didn't release a revised version that "fixed" that.</div>
+<div>
+<br /></div>
+<div>
+No other Java 8 versions are available for download.&nbsp; Bite the bullet and upgrade!</div>
+<div>
+<br /></div>
+<div>
+I downloaded a Java 11 JDK package on my Mac and tried to restart eclipse.&nbsp; It wouldn't.&nbsp; &nbsp;<i>What?</i>&nbsp; I set JAVA_HOME back to Java 8 and tried again.&nbsp; It still died due to <a href="https://bugs.openjdk.java.net/browse/JDK-8238225" rel="nofollow">this issue</a>.&nbsp; I don't know why this is so all-pervading that having this dylib anywhere causes such heartache but it does.&nbsp; Fortunately, deleting the entire package solved the problem and I was able to go back to Java 8 and re-run Eclipse.</div>
+<div>
+<br /></div>
+<div>
+OK, what now?</div>
+<div>
+<br /></div>
+<div>
+I downloaded a ".tar.gz" version of the same thing and didn't put it in a central place but just unpacked it inside "Downloads/".&nbsp; Needless to say, MacOS wasn't impressed by this trick and I spent a lot of time dealing with security warnings.&nbsp; But having done that, I was able to start Eclipse with Java 8 and configure it internally to have a Java 11 runtime (from Downloads(!)) and only end up with about 250 errors.</div>
+<div>
+<br /></div>
+<div>
+The problem, of course, being that JavaFX was no longer included in the Java runtime, so I had to go and find all of the appropriate libraries (JavaFX itself is broken up into modules) - and also upgrade to UI4J version 4.0.</div>
+<div>
+<br /></div>
+<div>
+Along the way, it turned out I needed to upgrade a few other packages (BouncyCastle, for instance, needed to go from 1.60 to 1.64) to be compatible with the module requirements.&nbsp; And I had some SSL and KeyTool code that need upgrading because I'd written it to use internal Sun APIs.</div>
+<div>
+<br /></div>
+<div>
+But by the end of the weekend, I'd worked my way through all those problems and my WebSocket successfully connected and I was able to go back to doing TDD with a working test harness.</div>
+<h2>
+The Solution</h2>
+<div>
+So there I am.&nbsp; For the time being (at least until they release the next version) I am still "running" Java 8, but Eclipse is the only thing that uses that.&nbsp; Inside Eclipse, I am configured for language compatibility with Java 8 (to stop myself drifting from an Android-compatible build) while building my projects with a Java 11 JDK and OpenJFX 11 and UI4J 4.0.&nbsp; Jenkins had no real problems upgrading and is running under (and using) the Linux version of the Java 11 JDK,&nbsp; And my AWS Lambdas are now using the "java11" runtime.<br />
+<h2 id="update">
+Update</h2>
+</div>
+<div>
+I spoke too soon.&nbsp; It turns out that there are bugs in the (it would seem new) implementation of TLS 1.3 in Java 11.&nbsp; I haven't found the specific bug I encountered described online, but suffice it to say that it took a long time to track down, mainly because I assumed it was a bug in my code.</div>
+<div>
+<br /></div>
+<div>
+I have a stress test and, as part of my standard automated build, I run a "sanity" version of the stress test - client and server in one executable, five client threads and ten client sessions.&nbsp; It runs for about 10-20s and goes through some standard operations.</div>
+<div>
+<br /></div>
+<div>
+After the upgrade, it would hang.&nbsp; After diagnosing a number of timeout issues, it became clear that it was hanging because the server would respond to one request, the client would receive the response but fail to make the next connection.&nbsp; However, the server responding threads would never terminate while something was chewing up 1000% of CPU (the joys of having 16 cores!).</div>
+<div>
+<br /></div>
+<div>
+It turns out that the problem was that the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">SSLEngine</span> implementation for TLS 1.3 has some kind of issue with multiple threads and goes into some kind of infinite loop and never quite closes a connection - or possibly can't open a new one.&nbsp; As more threads try and access the SSLEngine, they seem to get sucked in too.</div>
+<div>
+<br /></div>
+<div>
+While I wasn't able to isolate this enough to produce a test case to file a bug, I was able to track it down on my machine by pausing all the threads.&nbsp; As I released individual threads that were "in" SSLEngineImpl, each of them took up a whole processor and my CPU usage jumped to 100%, 200%, 300% ...</div>
+<div>
+<br /></div>
+<div>
+The fix is quite easy - and described by any number of articles discussing similar problems - turn off TLS 1.3.&nbsp; Exactly how you do this depends on what communications infrastructure you are using; I am using Grizzly servers and Apache HTTP clients and this worked for me:</div>
+<blockquote class="tr_bq">
+<span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">-Djdk.tls.client.protocols=TLSv1.2</span></blockquote>
+Note that because I am running both sides of the connection in a single application, I am able to be very clear that I <i>want</i>&nbsp;to use 1.2.&nbsp; To specify "NOT 1.3" you need to allow all the other options.<br />
+<style type="text/css">
+p.p1 {margin: 0.0px 0.0px 0.0px 0.0px; font: 12.0px Helvetica}
+</style>

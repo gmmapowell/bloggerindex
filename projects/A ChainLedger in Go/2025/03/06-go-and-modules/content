@@ -1,0 +1,324 @@
+<br/>
+A lot of the software I design uses a "pluggable" architecture: that is, I build a core application and then allow it to be extended by loading in "modules" that provide additional functionality.<br/>
+<br/>
+This works very well in Java - you simply drop a new ".jar" into your classpath and the classes are there.  The mechansims for  <a href='https://docs.oracle.com/javase/tutorial/sound/SPI-intro.html'>finding the service implementations</a> could be improved dramatically, but it is possible to make them work if you put the effort in.<br/>
+<br/>
+Can the same thing be done in Go?<br/>
+<br/>
+One of the advantages (IMHO) of Go is that it is possible to build a binary executable that you can distribute without the need for any runtime or supporting code.  This advantage "pushes against" the idea of pluggable applications, in which you assume that you will need a whole directory (or more) of parts in order to get it working.<br/>
+<br/>
+But, in what appears to be a recent change, there is now a  <a href='https://docs.activestate.com/activego/1.8/cmd/go/#hdr-Description_of_build_modes'>buildmode option</a> to build a project into a plugin, and then a  <a href='https://pkg.go.dev/plugin'>plugin package</a> to import that plugin into a container application.<br/>
+<br/>
+I naturally ask myself: OK, how does that actually work?  And this is the place where I answer such questions.  Hopefully I can manage that in just one post<br/>
+<h2>The Setup
+</h2>
+As always, I feel the need to have a "sample application" in mind.  I certainly don't want to do anything complicated enough to actually <i>warrant</i> doing this, but on the other hand, it is necessary for it to actually act like it is doing something.<br/>
+<br/>
+A common pattern I use is to have something which has a text command mode and the plugin will offer new commands.  Each of these commands obviously needs to offer information about itself when the user asks for help.  So let's just do that.  We will write a base program that expects to see <tt>--help</tt> as its principal argument.  If it is not there, it will print a usage message. The other arguments must all be repeated <tt>-m</tt> file for the various modules to be loaded.  The application will load all the listed modules and then discover all the commands they offer and then ask each of them to issue some help text.  I feel if I can get <i>that</i> working, I can do just about anything with modules, although there may be some issues with sharing types and values that I will want to double check that I have covered.<br/>
+<h2>Let's Get Started
+</h2>
+So I'm going to be doing this in my normal ignorance blog at <tt>git@github.com:gmmapowell/ignorance-may-be-strength.git</tt>, and I'm going to put everything under <tt>go-plugins</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+% mkdir app<br/>
+% cd app<br/>
+% go mod init gmmapowell.com/app<br/>
+go: creating new go.mod: module gmmapowell.com/app<br/>
+% cd ../<br/>
+% mkdir database<br/>
+% cd database/<br/>
+% go mod init gmmapowell.com/database<br/>
+go: creating new go.mod: module gmmapowell.com/database<br/>
+% cd ..<br/>
+% mkdir frontend<br/>
+% cd frontend/<br/>
+% go mod init gmmapowell.com/frontend<br/>
+go: creating new go.mod: module gmmapowell.com/frontend<br/>
+</span>
+</blockquote>
+The idea here is that we have an application that is capable of doing some set of tasks (such as running servers, or deploying code) and that it can have various modules to help it with, for example, database engines and front end servers.  Or something.  The details here do not matter.  We have created three directories; <tt>app</tt> is for the core application and <tt>database</tt> and <tt>frontend</tt> will hold the plugins.<br/>
+<br/>
+So here's the outline code for the main app which is just processing the arguments and issuing a usage message if it's not happy.  If it is happy, it lists out the modules.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasHelp&nbsp;:=&nbsp;false<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;noMod&nbsp;:=&nbsp;false<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;modules&nbsp;:=&nbsp;make([]string,&nbsp;0)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;i&nbsp;:=&nbsp;1<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i&nbsp;&lt;&nbsp;len(os.Args)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;os.Args[i]&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"--help":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;hasHelp&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Println("can&nbsp;only&nbsp;specify&nbsp;--help&nbsp;once")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hasHelp&nbsp;=&nbsp;true<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"--module":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fallthrough<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"-m":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;i++<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;i&nbsp;&lt;&nbsp;len(os.Args)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;modules&nbsp;=&nbsp;append(modules,&nbsp;os.Args[i])<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;noMod&nbsp;=&nbsp;true<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;i++<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!hasHelp&nbsp;||&nbsp;noMod&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Println("Usage:&nbsp;app&nbsp;--help&nbsp;[-m&nbsp;module]")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;m&nbsp;:=&nbsp;range&nbsp;modules&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;module&nbsp;%s\n",&nbsp;m)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GOMOD_APP_ARGS:go-plugins/app/cmd/main.go
+</p>While I really don't have an idea what I'm up to here, my instinct tells me I am going to want to define some sort of "top level" object that the plugin can hand me.  So I'm going to define this under <tt>pkg</tt>, because that's where I believe things should go if I want to export them, which I certainly do in this case.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;api<br/>
+<br/>
+<b>type</b>&nbsp;PluginTopLevel&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Methods()&nbsp;[]PluginMethod<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;PluginMethod&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Help()&nbsp;string<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GOMOD_TOPLEVEL:go-plugins/app/pkg/api/toplevel.go
+</p>The plan here is that "somehow" the <tt>app</tt> will be able to ask the module to hand it something that implements <tt>PluginTopLevel</tt>.  It can then ask that for all the methods, and then ask each method for its help text.  From there, everything should be easy.<br/>
+<h2>Defining a plugin
+</h2>
+Now we need to switch to a plugin.  I'm going to start with <tt>database</tt>, but since they're both going to be basically the same, it doesn't really matter.  The purpose of having two is just to make sure that everything doesn't fall apart the moment you try and load more than one module; I'm presuming that the logic of dealing with each of them is the same.<br/>
+<br/>
+So the documentation for the <tt>go build</tt> command relative to the <tt>--buildmode=plugin</tt> says:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;-buildmode=plugin<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Build the listed main packages, plus all packages that they<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;import, into a Go plugin. Packages not named main are ignored.<br/>
+</span>
+</blockquote>
+So I'm assuming that I need to build the thing that I want in a package called "main".  Now, normally, I would put those in a subdirectory of <tt>cmd</tt>, but this isn't really <tt>cmd</tt>, so I'm going to put it in <tt>plugin</tt>.<br/>
+<br/>
+This is my first cut at this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;"gmmapowell.com/app/pkg/api"<br/>
+<br/>
+<b>type</b>&nbsp;Database&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ExportMe()&nbsp;api.PluginTopLevel&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;Database{}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(db&nbsp;*Database)&nbsp;Methods()&nbsp;[]api.PluginMethod&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GOMOD_DB_PLUGIN:go-plugins/database/plugin/export_me.go
+</p>Of course, that doesn't work.  It seems that it can't find the module <tt>gmmapowell.com/app/pkg/api</tt>, even though it's right there.  It seems that it <b>would</b> find it if it could be located (in some form) at the URL I've given, but, of course, that is a fraudulent URL.  But even if it were a legitimate URL - such as at github, where I am posting this, I want to develop concurrently, not have to keep on pushing partial versions.  What gives?<br/>
+<br/>
+It turns out that there is a "<a href='https://go.dev/doc/modules/gomod-ref#replace'>replace</a>" directive in the <tt>go.mod</tt> file that says something like "when you want this module, don't go and find it, just look here". Using this enables me to say "look right next door":<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+module&nbsp;gmmapowell.com/database<br/>
+<br/>
+<b>go</b>&nbsp;1.23.4<br/>
+<br/>
+require&nbsp;gmmapowell.com/app&nbsp;v0.0.0<br/>
+<br/>
+<span style='background-color: aquamarine'>
+replace&nbsp;gmmapowell.com/app&nbsp;=&gt;&nbsp;../app<br/>
+</span>
+</blockquote>
+</span><p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GOMOD_DB_PLUGIN:go-plugins/database/go.mod
+</p>I'm not quite sure how to get any of this working inside VSCode, but from the command line I can build both of these:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ (cd app/cmd/app ; go build)<br/>
+$ (cd database/plugin/ ; go build --buildmode=plugin)<br/>
+</span>
+</blockquote>
+And I end up with an <tt>app</tt> in one directory and a <tt>plugin.so</tt> in the other.  So far, so good.<br/>
+<br/>
+(Note that I also moved <tt>main.go</tt> down a level under <tt>app</tt> in this commit; it was under <tt>cmd</tt>, but that built an executable <tt>cmd</tt>, which isn't what I wanted, so I added the extra directory.)<br/>
+<br/>
+The commit also contains a couple of <tt>.gitignore</tt> files to make sure we don't check in the binaries we produced.<br/>
+<h2>Using the plugin
+</h2>
+Given that we have collected the arguments from the command line that list modules, we should be able to open them as per the documentation for the  <a href='https://pkg.go.dev/plugin'>plugin package</a>.  So let's do that:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;m&nbsp;:=&nbsp;range&nbsp;modules&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;module&nbsp;%s\n",&nbsp;m)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;p,&nbsp;err&nbsp;:=&nbsp;plugin.Open(m&nbsp;+&nbsp;"/plugin.so")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;init,&nbsp;err&nbsp;:=&nbsp;p.Lookup("expose_me")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;expose_me&nbsp;function&nbsp;%v",&nbsp;init)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GOMOD_OPEN_PLUGIN:go-plugins/app/cmd/app/main.go
+</p>(There is a typo here in that the symbol I am looking for is <tt>expose_me</tt> where it should be <tt>ExportMe</tt>; I failed to check in the change after I'd made it; it is correct in later commits. The output below uses the correct version.)<br/>
+<br/>
+And we can build it again and run it:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ (cd app/cmd/app ; go build ; ./app --help -m ../../../database/plugin)<br/>
+2025/03/06 17:34:15 have module ../../../database/plugin<br/>
+2025/03/06 17:34:15 have ExportMe function 0x7596f2943500<br/>
+</span>
+</blockquote>
+OK, so far so good.  I'm now going to go back and duplicate <tt>database</tt> as <tt>frontend</tt>.<br/>
+<br/>
+I can build and test everything again:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ (cd frontend/plugin/ ; go build --buildmode=plugin)<br/>
+$ (cd app/cmd/app ; go build ; ./app --help -m ../../../database/plugin -m ../../../frontend/plugin)<br/>
+2025/03/06 17:38:04 have module ../../../database/plugin<br/>
+2025/03/06 17:38:04 have ExportMe function 0x736693743500<br/>
+2025/03/06 17:38:04 have module ../../../frontend/plugin<br/>
+2025/03/06 17:38:04 have ExportMe function 0x736692d43500<br/>
+</span>
+</blockquote>
+(In doing this, I discovered that I hadn't handled the case where I just provided the plugin name without <tt>-m</tt>, so I added a case to trap that.)<br/>
+<h2>And Wrap This Up ..
+</h2>
+OK, so it should be fairly simple to wrap all this up.  We have the <tt>ExportMe</tt> method, and we should be able to call that.  It turns out that we need a somewhat hideous cast to make that happen, but we only need to do that once.  That should return us an instance of the <tt>PluginTopLevel</tt> interface.  We should then be able to call <tt>Methods()</tt> to obtain all the methods, and then call <tt>Help()</tt> on all of them.  I am going to assume that there is a sensible format for these strings; consequently, I can put them all in a single slice, sort it and then show the full help in some sort of order.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;toplevels&nbsp;:=&nbsp;make([]api.PluginTopLevel,&nbsp;0)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;m&nbsp;:=&nbsp;range&nbsp;modules&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;p,&nbsp;err&nbsp;:=&nbsp;plugin.Open(m&nbsp;+&nbsp;"/plugin.so")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;init,&nbsp;err&nbsp;:=&nbsp;p.Lookup("ExportMe")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(err)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tl&nbsp;:=&nbsp;init.(func()&nbsp;api.PluginTopLevel)()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;toplevels&nbsp;=&nbsp;append(toplevels,&nbsp;tl)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;texts&nbsp;:=&nbsp;make([]string,&nbsp;0)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;tl&nbsp;:=&nbsp;range&nbsp;toplevels&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;meth&nbsp;:=&nbsp;range&nbsp;tl.Methods()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;h&nbsp;:=&nbsp;meth.Help()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;texts&nbsp;=&nbsp;append(texts,&nbsp;h)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;slices.Sort(texts)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;t&nbsp;:=&nbsp;range&nbsp;texts&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Println(t)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GOMOD_FINISHED_UP:go-plugins/app/cmd/app/main.go
+</p>This does, of course, depend on me adding some methods to the plugins:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;"gmmapowell.com/app/pkg/api"<br/>
+<br/>
+<b>type</b>&nbsp;Database&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ExportMe()&nbsp;api.PluginTopLevel&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;Database{}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(db&nbsp;*Database)&nbsp;Methods()&nbsp;[]api.PluginMethod&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;[]api.PluginMethod{&amp;InsertMethod{},&nbsp;&amp;QueryMethod{}}<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;InsertMethod&nbsp;struct{}<br/>
+<br/>
+<b>func</b>&nbsp;(m&nbsp;*InsertMethod)&nbsp;Help()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"&nbsp;&nbsp;insert&nbsp;-&nbsp;insert&nbsp;data&nbsp;into&nbsp;database"<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;QueryMethod&nbsp;struct{}<br/>
+<br/>
+<b>func</b>&nbsp;(m&nbsp;*QueryMethod)&nbsp;Help()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"&nbsp;&nbsp;query&nbsp;-&nbsp;interrogate&nbsp;the&nbsp;database"<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GOMOD_FINISHED_UP:go-plugins/database/plugin/export_me.go
+</p><blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;"gmmapowell.com/app/pkg/api"<br/>
+<br/>
+<b>type</b>&nbsp;FrontEnd&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;ExportMe()&nbsp;api.PluginTopLevel&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;FrontEnd{}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(db&nbsp;*FrontEnd)&nbsp;Methods()&nbsp;[]api.PluginMethod&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;[]api.PluginMethod{&amp;BrowseMethod{},&nbsp;&amp;QuitMethod{}}<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;BrowseMethod&nbsp;struct{}<br/>
+<br/>
+<b>func</b>&nbsp;(m&nbsp;*BrowseMethod)&nbsp;Help()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"&nbsp;&nbsp;browse&nbsp;-&nbsp;open&nbsp;brower"<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;QuitMethod&nbsp;struct{}<br/>
+<br/>
+<b>func</b>&nbsp;(m&nbsp;*QuitMethod)&nbsp;Help()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"&nbsp;&nbsp;quit&nbsp;-&nbsp;quit&nbsp;brower"<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GOMOD_FINISHED_UP:go-plugins/frontend/plugin/export_me.go
+</p>OK, and now when we run it (having removed all the other tracing statements):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ (cd database/plugin/ ; go build --buildmode=plugin)<br/>
+$ (cd frontend/plugin/ ; go build --buildmode=plugin)<br/>
+$ (cd app/cmd/app ; go build ; ./app --help -m ../../../database/plugin -m ../../../frontend/plugin)<br/>
+&nbsp;&nbsp;browse - open brower<br/>
+&nbsp;&nbsp;insert - insert data into database<br/>
+&nbsp;&nbsp;query - interrogate the database<br/>
+&nbsp;&nbsp;quit - quit brower<br/>
+</span>
+</blockquote>
+Sweet.<br/>
+<h2>Conclusion
+</h2>
+It is certainly possible to have a "pluggable" architecture in Go, and, as long as you are prepared to put in some of the effort yourself, everything seems to work fine.  The package documentation (ibid.) does list a whole bunch of things that can go wrong, all of which  are obviously outside the scope of this trivial example.  If I run into any of them, I may come back here and resurrect this to track them down.<br/>

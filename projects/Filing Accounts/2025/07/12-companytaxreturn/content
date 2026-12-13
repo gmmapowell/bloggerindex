@@ -1,0 +1,350 @@
+<br/>
+So the main element that we want to submit in our <tt>Body</tt> is a <tt>CompanyTaxReturn</tt> element.  However, the schema requires that this is wrapped up in an <tt>IRenvelope</tt>, to specify things like the <tt>UTR</tt>.  I have the government's sample, and the next thing I'm going to do is to try and build up code to generate something that is as similar to that as I can.  Here's the <tt>Body</tt> of the sample:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;Body&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;IRenvelope xmlns="http://www.govtalk.gov.uk/taxation/CT/5"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;IRheader&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Keys&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Key Type="UTR"&gt;8596148860&lt;/Key&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/Keys&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;PeriodEnd&gt;2022-03-31&lt;/PeriodEnd&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;DefaultCurrency&gt;GBP&lt;/DefaultCurrency&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Manifest&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Contains&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Reference&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Namespace&gt;http://www.govtalk.gov.uk/taxation/CT/5&lt;/Namespace&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;SchemaVersion&gt;2022-v1.99&lt;/SchemaVersion&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;TopElementName&gt;CompanyTaxReturn&lt;/TopElementName&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/Reference&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/Contains&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/Manifest&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;IRmark Type="generic"&gt;Enter IRmark here&lt;/IRmark&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Sender&gt;Company&lt;/Sender&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/IRheader&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;CompanyTaxReturn ReturnType="new"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;CompanyInformation&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;CompanyName&gt;Enter Company Name&lt;/CompanyName&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;RegistrationNumber&gt;12345678&lt;/RegistrationNumber&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;!--  Will need to match the CH number in the accounts  --&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Reference&gt;8596148860&lt;/Reference&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;!--  Reference will need to match the UTR used in the keys and the reference in the computations --&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;CompanyType&gt;6&lt;/CompanyType&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;PeriodCovered&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;From&gt;2021-04-01&lt;/From&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;To&gt;2022-03-31&lt;/To&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;!--  Period covered To date will need to match the End period date in accounts --&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/PeriodCovered&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/CompanyInformation&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;ReturnInfoSummary&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Accounts&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;NoAccountsReason&gt;Not within charge to CT&lt;/NoAccountsReason&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/Accounts&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Computations&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;NoComputationsReason&gt;Not within charge to CT&lt;/NoComputationsReason&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/Computations&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/ReturnInfoSummary&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Turnover&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Total&gt;100000.00&lt;/Total&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/Turnover&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;CompanyTaxCalculation&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Income&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Trading&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Profits&gt;100000.00&lt;/Profits&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;LossesBroughtForward&gt;0.00&lt;/LossesBroughtForward&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;NetProfits&gt;100000.00&lt;/NetProfits&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/Trading&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/Income&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;ProfitsBeforeOtherDeductions&gt;100000.00&lt;/ProfitsBeforeOtherDeductions&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;ChargesAndReliefs&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;ProfitsBeforeDonationsAndGroupRelief&gt;100000.00&lt;/ProfitsBeforeDonationsAndGroupRelief&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/ChargesAndReliefs&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;ChargeableProfits&gt;100000.00&lt;/ChargeableProfits&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;CorporationTaxChargeable&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;FinancialYearOne&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Year&gt;2021&lt;/Year&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Details&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Profit&gt;100000.00&lt;/Profit&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;TaxRate&gt;19.00&lt;/TaxRate&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Tax&gt;19000.00&lt;/Tax&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/Details&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/FinancialYearOne&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/CorporationTaxChargeable&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;CorporationTax&gt;19000.00&lt;/CorporationTax&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;NetCorporationTaxChargeable&gt;19000.00&lt;/NetCorporationTaxChargeable&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;TaxReliefsAndDeductions&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;TotalReliefsAndDeductions&gt;0.00&lt;/TotalReliefsAndDeductions&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/TaxReliefsAndDeductions&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/CompanyTaxCalculation&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;CalculationOfTaxOutstandingOrOverpaid&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;NetCorporationTaxLiability&gt;19000.00&lt;/NetCorporationTaxLiability&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;TaxChargeable&gt;19000.00&lt;/TaxChargeable&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;TaxPayable&gt;19000.00&lt;/TaxPayable&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/CalculationOfTaxOutstandingOrOverpaid&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Declaration&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;AcceptDeclaration&gt;yes&lt;/AcceptDeclaration&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Name&gt;Test&lt;/Name&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;Status&gt;Test&lt;/Status&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/Declaration&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/CompanyTaxReturn&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/IRenvelope&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;/Body&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_POLL_AFTER_SUBMIT:accounts/ct600/no-attach.xml
+</p>Once again, there's quite a lot to do there, so I'm just going to wander off for a bit and do all this.  It's mainly just more mucking about with XML.<br/>
+<br/>
+OK, a couple of hours later...<br/>
+<br/>
+The first step in the process is that there are more options in the <tt>submitOptions</tt> in <tt>submit.go</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;Submit(conf&nbsp;*config.Config)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;utr&nbsp;:=&nbsp;conf.Utr<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;utr&nbsp;==&nbsp;""&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;utr&nbsp;=&nbsp;conf.Business.TaxNum<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ctr&nbsp;:=&nbsp;&amp;govtalk.IRenvelope{Business:&nbsp;conf.Business,&nbsp;ReturnType:&nbsp;"new",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Sender:&nbsp;"Company",&nbsp;//&nbsp;the&nbsp;<b>type</b>&nbsp;of&nbsp;business&nbsp;we&nbsp;are,&nbsp;I&nbsp;believe.&nbsp;&nbsp;The&nbsp;schema&nbsp;limits&nbsp;it&nbsp;to&nbsp;a&nbsp;handful&nbsp;of&nbsp;options<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;UTR:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;utr,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PeriodStart:&nbsp;"2021-04-01",&nbsp;PeriodEnd:&nbsp;"2022-03-31",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Turnover:&nbsp;100000.0,&nbsp;TradingProfits:&nbsp;0,&nbsp;LossesBroughtForward:&nbsp;0,&nbsp;TradingNetProfits:&nbsp;0,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CorporationTax:&nbsp;0,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;submitOptions&nbsp;:=&nbsp;&amp;govtalk.EnvelopeOptions{Qualifier:&nbsp;"request",&nbsp;Function:&nbsp;"submit",&nbsp;IncludeSender:&nbsp;true,&nbsp;IncludeKeys:&nbsp;true,&nbsp;IncludeBody:&nbsp;true,&nbsp;IRenvelope:&nbsp;ctr}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;send,&nbsp;err&nbsp;:=&nbsp;Generate(conf,&nbsp;submitOptions)<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_WITH_BODY:accounts/internal/ct600/submission/submit.go
+</p>You will immediately notice that a lot of these numbers look dubious.  That's because I'm not at the point of trying to actually get <i>correct</i> accounts in.  I just want some numbers in.  So I'm largely just copying entries from the sample above.  Ultimately, obviously, they will need to be calculated from the spreadsheets we already have.  We'll get to that.<br/>
+<br/>
+The immediate knock-on effects are seen in <tt>makeBody</tt> in <tt>GovTalkMessage</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(gtm&nbsp;*GovTalkMessage)&nbsp;makeBody()&nbsp;*SimpleElement&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;body&nbsp;:=&nbsp;ElementWithNesting("Body")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;body.Elements&nbsp;=&nbsp;append(body.Elements,&nbsp;gtm.opts.IRenvelope.AsXML())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;body<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_WITH_BODY:accounts/internal/ct600/govtalk/govtalk.go
+</p>which calls the <tt>AsXML</tt> method on the <tt>IRenvelope</tt> we created and passed in.  There's a lot of that, so here are the "highlights":<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;IRenvelope&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Business&nbsp;&nbsp;&nbsp;config.Business<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;UTR&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ReturnType&nbsp;string<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;PeriodStart&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;PeriodEnd&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Sender&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Turnover&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;float64<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;TradingProfits&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;float64<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;LossesBroughtForward&nbsp;float64<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;TradingNetProfits&nbsp;&nbsp;&nbsp;&nbsp;float64<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;CorporationTax&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;float64<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(ire&nbsp;*IRenvelope)&nbsp;AsXML()&nbsp;any&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;keys&nbsp;:=&nbsp;ElementWithNesting("Keys",&nbsp;Key("UTR",&nbsp;ire.UTR))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pe&nbsp;:=&nbsp;ElementWithText("PeriodEnd",&nbsp;ire.PeriodEnd)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;dc&nbsp;:=&nbsp;ElementWithText("DefaultCurrency",&nbsp;"GBP")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;manifest&nbsp;:=&nbsp;ElementWithNesting("Manifest",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting("Contains",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting("Reference",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("Namespace",&nbsp;"http://www.govtalk.gov.uk/taxation/CT/5"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("SchemaVersion",&nbsp;"2022-v1.99"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithText("TopElementName",&nbsp;"CompanyTaxReturn"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;irh&nbsp;:=&nbsp;ElementWithNesting("IRheader",&nbsp;keys,&nbsp;pe,&nbsp;dc,&nbsp;manifest)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;irh.Elements&nbsp;=&nbsp;append(irh.Elements,&nbsp;ElementWithText("Sender",&nbsp;ire.Sender))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ci&nbsp;:=&nbsp;ElementWithNesting("CompanyInformation",&nbsp;companyInfo(ire.Business,&nbsp;ire.UTR,&nbsp;ire.PeriodStart,&nbsp;ire.PeriodEnd))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;summary&nbsp;:=&nbsp;ElementWithNesting("ReturnInfoSummary",&nbsp;accounts(),&nbsp;computations())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;turnover&nbsp;:=&nbsp;ElementWithNesting("Turnover",&nbsp;ElementWithText("Total",&nbsp;fmt.Sprintf("%.2f",&nbsp;ire.Turnover)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;calc&nbsp;:=&nbsp;ElementWithNesting("CompanyTaxCalculation",&nbsp;ire.taxCalc())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;too&nbsp;:=&nbsp;ElementWithNesting("CalculationOfTaxOutstandingOrOverpaid",&nbsp;ire.cotoo())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;decl&nbsp;:=&nbsp;ElementWithNesting("Declaration",&nbsp;decl())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ctr&nbsp;:=&nbsp;MakeCompanyTaxReturn(ire.ReturnType,&nbsp;ci,&nbsp;summary,&nbsp;turnover,&nbsp;calc,&nbsp;too,&nbsp;decl)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;MakeIRenvelopeMessage(irh,&nbsp;ctr)<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_WITH_BODY:accounts/internal/ct600/govtalk/irenvelope.go
+</p>And, with a lot of application and effort, we get very close to something that works.<br/>
+<h2>The IRmark Saga
+</h2>
+It was all going swimmingly until I had to deal with the <tt>IRmark</tt> field shown in the sample with the helpful comment:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;IRmark Type="generic"&gt;Enter IRmark here&lt;/IRmark&gt;<br/>
+</span>
+</blockquote>
+Now, it would seem that  <a href='https://www.gov.uk/government/publications/hmrc-irmark-generic-irmark-specification'>the IRmark is some kind of non-repudiation mechanism</a>, but at this point I don't quite understand it, or why <i>I</i> need to calculate this hash, since they say they are going to calculate the same value.  It seems they could calculate the hash and sign it and it would be just as effective.<br/>
+<br/>
+Anyway, in order to calculate this we have to "canonicalise the XML without the IRmark, then do a SHA-1, then convert to Base64, then insert it into the document".  I'm not going to do all that right now, so I'm going to harcode an IRmark and do the (not insignificant) work in inserting it into the right spot:<br/>
+<br/>
+In the <tt>AsXML</tt> method of <tt>GovTalkMessage</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;body&nbsp;*SimpleElement<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;gtm.opts.IncludeBody&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;body&nbsp;=&nbsp;gtm.makeBody()<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;attachIRmark(body,&nbsp;calculateIRmark(body))<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_WITH_BODY:accounts/internal/ct600/govtalk/govtalk.go
+</p>And then we can add the two methods referenced here:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;attachIRmark(body&nbsp;*SimpleElement,&nbsp;irmark&nbsp;string)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("%p",&nbsp;body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ire&nbsp;:=&nbsp;body.Elements[0].(*IRenvelopeXML)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;irh&nbsp;:=&nbsp;ire.Elements[0].(*SimpleElement)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;irh.Elements&nbsp;=&nbsp;slices.Insert(irh.Elements,&nbsp;len(irh.Elements)-1,&nbsp;any(MakeIRmark(irmark)))<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;calculateIRmark(body&nbsp;*SimpleElement)&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"need&nbsp;to&nbsp;calculate&nbsp;a&nbsp;SHA-1&nbsp;tag"<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_WITH_BODY:accounts/internal/ct600/govtalk/govtalk.go
+</p>We can now run through and submit our current tax return and, unsurprisingly, find that the government did not come up with the same <tt>IRmark</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+---- xmllint output<br/>
+submit.xml validates<br/>
+----<br/>
+2 error(s) reported:<br/>
+&nbsp;&nbsp;Code  Raised By            Location   Type       Message                                           <br/>
+&nbsp;&nbsp;3001  Department                      business   The submission of this document has failed due to departmental specific business logic in the Body tag.<br/>
+&nbsp;&nbsp;2021  ChRIS                IRmark     business   The supplied IRmark is incorrect.                <br/>
+</span>
+</blockquote>
+<h2>Generating the IRmark
+</h2>
+So, let's go back and do the job properly.<br/>
+<br/>
+Starting off with canonicalisation ("c14n" apparently, but I'm not going to count), there is a Go implementation called  <a href='https://github.com/ucarion/c14n'>ucarion/c14n</a>, so let's start by installing that:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ go get github.com/ucarion/c14n<br/>
+go: downloading github.com/ucarion/c14n v0.1.0<br/>
+go: added github.com/ucarion/c14n v0.1.0<br/>
+</span>
+</blockquote>
+It contains on the web page "general usage instructions", so I'm just going to copy and paste that.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;calculateIRmark(body&nbsp;*SimpleElement)&nbsp;(string,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;xml.MarshalIndent(body,&nbsp;"",&nbsp;"&nbsp;&nbsp;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;decoder&nbsp;:=&nbsp;xml.NewDecoder(bytes.NewReader(bs))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;c14n.Canonicalize(decoder)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Println(string(out),&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"hello,&nbsp;world",&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CANONICALISE:accounts/internal/ct600/govtalk/govtalk.go
+</p>Carrying on from there, the next step is to deduce the SHA-1 hash of the "body" of the message.  It's not clear what is meant by that, but after looking around the internet, I settled on encoding the whole message.<br/>
+<br/>
+And then we need to encode that in "base64".  One of the problems of using Go is that it has more options than most other languages, including a whole bunch of base64 encodings.  After a while I decided that <tt>StdEncoding</tt> was the most likely to get me where I wanted to go.<br/>
+<br/>
+Getting all this to work involved a little bit of reordering of the calling method as well, in order to have the whole message before we attach the IRmark.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;body&nbsp;*SimpleElement<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;gtm.opts.IncludeBody&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;body&nbsp;=&nbsp;gtm.makeBody()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;gt&nbsp;:=&nbsp;MakeGovTalkMessage(env,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ElementWithNesting("Header",&nbsp;msgDetails,&nbsp;sndrDetails),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;gtDetails,<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;body)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;body&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;irmark,&nbsp;err&nbsp;:=&nbsp;calculateIRmark(gt)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;attachIRmark(body,&nbsp;irmark)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;gt,&nbsp;nil<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CT600_CALCULATE_IRMARK:accounts/internal/ct600/govtalk/govtalk.go
+</p>And then we have the additional steps.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;calculateIRmark(body&nbsp;any)&nbsp;(string,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Generate&nbsp;a&nbsp;text&nbsp;representation<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;bs,&nbsp;err&nbsp;:=&nbsp;xml.MarshalIndent(body,&nbsp;"",&nbsp;"&nbsp;&nbsp;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;now&nbsp;canonicalise&nbsp;that<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;decoder&nbsp;:=&nbsp;xml.NewDecoder(bytes.NewReader(bs))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;c14n.Canonicalize(decoder)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;Generate&nbsp;a&nbsp;SHA-1&nbsp;encoding<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;hasher&nbsp;:=&nbsp;sha1.New()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;err&nbsp;=&nbsp;hasher.Write(out)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"",&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sha&nbsp;:=&nbsp;hasher.Sum(nil)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;And&nbsp;then&nbsp;turn&nbsp;that&nbsp;into&nbsp;Base64<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;w&nbsp;:=&nbsp;new(bytes.Buffer)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;enc&nbsp;:=&nbsp;base64.NewEncoder(base64.StdEncoding,&nbsp;w)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;enc.Write(sha)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;enc.Close()<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;The&nbsp;string&nbsp;of&nbsp;this&nbsp;is&nbsp;the&nbsp;IRmark<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;b64sha&nbsp;:=&nbsp;w.String()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("IRmark:&nbsp;%d&nbsp;%s\n",&nbsp;len(b64sha),&nbsp;b64sha)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;b64sha,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+Well, I think I've done everything correctly, but sadly, it did not work:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+---- xmllint output<br/>
+submit.xml validates<br/>
+----<br/>
+2 error(s) reported:<br/>
+&nbsp;&nbsp;Code  Raised By            Location   Type       Message                                           <br/>
+&nbsp;&nbsp;3001  Department                      business   The submission of this document has failed due to departmental specific business logic in the Body tag.<br/>
+&nbsp;&nbsp;2021  ChRIS                IRmark     business   The supplied IRmark is incorrect.<br/>
+</span>
+</blockquote>
+Now, I know that what this means: they have calculated an IRmark and come up with a different value.  As usual with security measures, I'm frustrated because they only tell me that my value is "wrong" and don't offer an alternative value that is "correct".  That leaves me fumbling in the dark.  I understand that security is like this (you don't want to give people help guessing passwords, for example), but I really don't see what the risk would be here.<br/>
+<br/>
+Anyway, as I do when I'm stuck, I go on a Google Hunt.  I found  <a href='https://www.example-code.com/java/hmrc_irmark.asp'>this project</a> for which I have no idea of the provenance, but they are clearly advertising something that does what I want to do.  The implication would be that it works.  I copied it, downloaded the library and got it all working in Eclipse.  I copied the XML it creates to my Go instance and ran <tt>calculateIRmark</tt> on it: same value.  I took the XML I was generating (without the IRmark node) and ran it through their code: same value.<br/>
+<br/>
+OK, so I've proved I'm "bug-compatible" with another project on the internet.<br/>
+<br/>
+So once again, I gave up and emailed the SDSTeam everything I had.  Hopefully they will get back to me soon.<br/>
+<h2>Conclusion
+</h2>
+I've made some progress working my way through building up a <tt>CompanyTaxReturn</tt> document.  I think if it weren't for the <tt>IRmark</tt> issue, I would now have a successful submission and I could turn to the "final" step of doing the correct tax calculations for my business and including them.<br/>
+<br/>
+Sadly, that will have to wait until I can get the IRmark issue sorted.<br/>

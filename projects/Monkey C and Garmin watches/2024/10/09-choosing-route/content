@@ -1,0 +1,188 @@
+At some level, that feels like most of the app done.  But one of the things that I really want to be able to do is to support multiple routes, and that requires the ability to handle input and multiple views.<br/>
+<br/>
+The  <a href='https://developer.garmin.com/connect-iq/connect-iq-basics/app-types/#widgets'>overview of widgets</a> in the documentation makes it quite clear that there is a distinction between the "initial view" and subsequent views pushed on top of that.  In particular, it is not possible to swipe or scroll the initial view.<br/>
+<br/>
+Consequently, my thought (and the way a lot of apps seem to be designed) is to have an initial view with some information on it along with a button to open up a swipable view that allows you to rotate (horizontally) through all the routes and scroll (vertically) if a route has too much information to fit on one page.<br/>
+<br/>
+I think this is going to involve a lot of steps, but I think I'm going to start with trying to  <a href='https://developer.garmin.com/connect-iq/core-topics/input-handling/'>handle some input</a> and just print things to the console.<br/>
+<h2>Adding an input handler
+</h2>
+Monkey C provides for an input handler to be applied to the initial view by having it be the second member of the array returned by <tt>getInitialView</tt>.  So we can easily define a class to be our input handler and then create an instance of it in <tt>getInitialView</tt> and pass that back.<br/>
+<br/>
+I am going to define a  <a href='https://developer.garmin.com/connect-iq/api-docs/Toybox/WatchUi/BehaviorDelegate.html#onSelect-instance_function'>BehaviorDelegate</a> because that seems the most promising option from the types of  <a href='https://developer.garmin.com/connect-iq/core-topics/input-handling/'>input handlers</a> and specifically I think I want to choose the <tt>onSelect</tt> method as the one which responds to a tap on the screen which is what will prompt me to open a new view.<br/>
+<br/>
+This is pretty much the simplest thing I can build:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function getInitialView() as [Views] or [Views, InputDelegates] {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return [ new metrolink_watchView(routes[0]), new metrolink_openRoutes() ];<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+adds the input handler to the initial view. And then<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+using Toybox.WatchUi;<br/>
+<br/>
+class metrolink_openRoutes extends WatchUi.BehaviorDelegate {<br/>
+&nbsp;&nbsp;function initialize() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;BehaviorDelegate.initialize();<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;function onSelect() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;System.println("on select...");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return true;<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+defines the behavior delegate, with <tt>onSelect</tt> defined to print a message.<br/>
+<br/>
+In testing this on the simulator, I found that clicking on the watch face prompted my message to come out, while dragging seemed to simulate a swipe (dragging to the right did nothing; every other direction caused my widget to quit).<br/>
+<br/>
+I would try this on the watch itself, but I don't think I would see any feedback at the moment.<br/>
+<br/>
+This is checked in as <tt>METROLINK_MC_INPUT_HANDLER</tt>.<br/>
+<h2>Pushing a new view
+</h2>
+Now that we have a "hook" to attach it to, let's see if we can create a new view which can handle drag events.  At the moment, it seems to me that we want these views to all be very similar: so similar, in fact, that I think I am going to start off by just reusing exactly the same view code.  I think what is going to happen is that ultimately I am going to end up extracting something (probably a base class but possibly a configurable class) which contains the common code and then have multiple other classes to configure that.  Bear with me while this quite possibly gets ugly: remember, I'm learning too.<br/>
+<br/>
+The key to this is the  <a href='https://developer.garmin.com/connect-iq/api-docs/Toybox/WatchUi.html#pushView-instance_function'>WatchUi.pushView()</a> function, which is basically the same as <tt>getInitialView</tt>, except it is something you call, rather than being called.  So we want to call this and pass it the same view, but a different handler - one that will be able to handle dragging.<br/>
+<br/>
+After some research and experimentation, it doesn't seem that the <tt>BehaviorDelegate</tt> can handle the kind of interaction I want, so I have ended up choosing the more primitive  <a href='https://developer.garmin.com/connect-iq/api-docs/Toybox/WatchUi/InputDelegate.html'>InputDelegate</a> and then I'm going to implement the  <a href='https://developer.garmin.com/connect-iq/api-docs/Toybox/WatchUi/InputDelegate.html#onSwipe-instance_function'>onSwipe</a> method in order to look at all four directions I could swipe.  On my watch at least, I will then be able to go back to the main menu by pushing the physical button.  No, this is not portable.  But then I don't have access to a sufficiently wide range of devices to figure out what the best approach is.<br/>
+<br/>
+So, <tt>onSelect</tt> pushes the view so:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function onSelect() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;System.println("on select...");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;WatchUi.pushView(new metrolink_watchView(routes[0]), new metrolink_navigate(routes), WatchUi.SLIDE_IMMEDIATE);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return true;<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+And the new <tt>InputDelegate</tt> looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+using Toybox.WatchUi;<br/>
+import Toybox.Lang;<br/>
+<br/>
+class metrolink_navigate extends WatchUi.InputDelegate {<br/>
+&nbsp;&nbsp;var routes;<br/>
+<br/>
+&nbsp;&nbsp;function initialize(routes as Array&lt;Route&gt;) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.routes = routes;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;InputDelegate.initialize();<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;function onSwipe(ev) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;System.println(ev.getDirection());	<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return true;<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+Checked in as <tt>METROLINK_MC_PUSH_VIEW</tt>.<br/>
+<h2>Swiping through the routes
+</h2>
+So the big goal is to swipe through the routes.  It feels odd to me to have an <tt>InputDelegate</tt> in one hand and a <tt>View</tt> in the other, rather than having them be connected.  I'm not sure why, since this seems completely in line with the MVC pattern; possibly just because this is the first time I am using this language and toolkit.  Anyway, I am going to couple them together at this point by creating them outside the call to <tt>pushView()</tt> and then telling the <tt>InputDelegate</tt> about the <tt>View</tt>.  I'm then thinking that when events arrive at the <tt>InputDelegate</tt>, it will call corresponding methods in the <tt>View</tt>.<br/>
+<br/>
+I'm not at all sure this is what the designers intended, and it's entirely possible that I will end up deciding that there is a better way to do this, for example to have a "model" object held in common that the <tt>InputDelegate</tt> updates and then calls <tt>WatchUi.requestUpdate()</tt> and then the <tt>onUpdate</tt> method interrogates the model.  Indeed, it seems that that would especially be the case if I found myself storing the data (the model) in local storage.  So much so that I'm almost talking myself into doing it!<br/>
+<br/>
+For now, I'm just going to wire up the actions and check (in the simulator) that I can see the events being processed within the <tt>View</tt>.  I'll leave it until the next section to actually try changing what's displayed.<br/>
+<br/>
+So, in <tt>onSelect</tt> in the initial view, we push the wired up navigation view.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function onSelect() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;System.println("on select...");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var view = new metrolink_watchView(routes[0]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var handler = new metrolink_navigate(routes, view);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;WatchUi.pushView(view, handler, WatchUi.SLIDE_IMMEDIATE);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return true;<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+In the swipe handler, we call back into the view:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+class metrolink_navigate extends WatchUi.InputDelegate {<br/>
+&nbsp;&nbsp;var routes;<br/>
+&nbsp;&nbsp;var view;<br/>
+<br/>
+&nbsp;&nbsp;function initialize(routes as Array&lt;Route&gt;, view as metrolink_watchView) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.routes = routes;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.view = view;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;InputDelegate.initialize();<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;function onSwipe(ev) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;System.println(ev.getDirection());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;switch (ev.getDirection()) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case SWIPE_RIGHT: {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;view.previousRoute();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case SWIPE_LEFT: {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;view.nextRoute();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return true;<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+And in the view, we just print tracing statements:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function previousRoute() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;System.println("previous");<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;function nextRoute() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;System.println("next");<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+It's an interesting thing - if not a religious debate - as to which direction a "swipe" is or "scroll" is.  I feel that - at least with <i>scroll</i>ing - the clue is in the name.  "Scroll Up" means that the scroll moves up relative to the viewport, so what you see in the window is text which is lower <i>down</i> the scroll.  It's less clear to me what exactly "swipe right" means, but I think I would expect it to be the motion of swiping from left to right; but of course, that shows the content to the <i>left</i>, so it is equally plausible to describe that as "swipe left", which is how Garmin describe it.  So when I "swipe right", I want the previous page, not the next page as I would expect.<br/>
+<br/>
+This is checked in as <tt>METROLINK_MC_HANDLE_SWIPE</tt>.<br/>
+<h2>Choosing the correct route
+</h2>
+So, a quick confession: I thought that in <tt>metrolink_navigate</tt>, we were going to need the <tt>routes</tt> so that it could choose between them.  But in actual fact, I think I've finished coding that and we don't, so I'm going to remove it.  Meanwhile, the <tt>metrolink_watchView</tt> <i>does</i> require all the routes so that it can choose between them.<br/>
+<br/>
+Apart from all that, we need a counter, <tt>currRoute</tt> that tells us which route we are looking at right now.  This starts at <tt>0</tt>, and can count up and down but must always stay in the bounds of <tt>0..routes.size()</tt> (I've often though it would be good to have a <tt>BoundedCounter</tt> class to do this, and today was nearly the day, but no).  Finally, we need a <tt>reset</tt> method which stops and clears the timer (so that the <tt>onUpdate</tt> method will call to the server for the new route), sets <tt>showWait</tt> to <tt>true</tt> (so that the user gets immediate feedback that a new route is being selected) and requests a view update (since this is where all the magic happens).<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function previousRoute() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;System.println("previous");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.currRoute --;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (self.currRoute &lt; 0) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;self.currRoute = self.routes.size()-1;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;reset();<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;function nextRoute() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;System.println("next");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;self.currRoute ++;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (self.currRoute &gt;= self.routes.size()) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;self.currRoute = 0;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;reset();<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;function reset() as Void {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;timer.stop();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;timer = null;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;showWait = true;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;WatchUi.requestUpdate();<br/>
+&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+Checked in and tagged as <tt>METROLINK_MC_CHOOSE_ROUTE</tt>.<br/>

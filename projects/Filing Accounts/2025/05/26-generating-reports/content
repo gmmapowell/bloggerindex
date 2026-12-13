@@ -1,0 +1,383 @@
+Back when I was younger, there was a computer game called "Company Director" or something like that, and I was fascinated by reports such as Profit and Loss and Balance Sheet.  More so, in fact, than actually running my company and selling refrigerators (I have to admit most of the details escape me now).<br/>
+<br/>
+As I have grown up, these things have become more natural, but I still have a sense of wonder about all sorts of results in number theory, and the balancing of a balance sheet still seems somehow magical for the same reason that 12x12 = 9x16 seems magical.<br/>
+<br/>
+So, as much as I will tell you that I am doing this so that I can see what I think the results "should be" before I start trying to use someone else's tool, as much as anything, I want to do this for my own amusement.<br/>
+<h2>Setting the Stage
+</h2>
+The data as we have stored it in the <tt>Gnucash</tt> structure is perfect for rendering XML, but not ideal for any other purpose.  To repurpose it, we need to choose between interpreting it as it stands and saving it in an alternative format.<br/>
+<br/>
+In doing this, it seems to me easy enough to find the transactions in the <tt>AccountBook</tt>, and we already have a pointer to that in <tt>Gnucash</tt>, so I will do that, but the actual transaction "splits" are so messed up that there is almost no hope, so I will add specific entries to the transaction to hold those:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Transaction&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;XMLName&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;xml.Name&nbsp;`xml:"gnc:transaction"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Version&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;string&nbsp;&nbsp;&nbsp;`xml:"version,attr"`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;accountGuids&nbsp;map[string]string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;srcAcct&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*TransactionItem<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;destAcct&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*TransactionItem<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;credit&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*AccountCredit<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;debit&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*AccountDebit<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;Elements<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_REPORT_1:accounts/internal/gnucash/writer/gnucash.go
+</p><blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;AccountAction&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;When&nbsp;&nbsp;&nbsp;DateInfo<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Acct&nbsp;&nbsp;&nbsp;string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Amount&nbsp;Money<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;AccountCredit&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;AccountAction<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;AccountDebit&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;AccountAction<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_REPORT_1:accounts/internal/gnucash/writer/gnucash.go
+</p>(Each transaction consists of ONE credit and ONE debit, which are a "matching pair".)<br/>
+<br/>
+And, during the processing of the transaction data, I will just store the relevant information here:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(g&nbsp;*Gnucash)&nbsp;Transact(date&nbsp;DateInfo,&nbsp;description&nbsp;string,&nbsp;src&nbsp;string,&nbsp;dest&nbsp;string,&nbsp;amount&nbsp;Money)&nbsp;*Transaction&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx&nbsp;:=&nbsp;&amp;Transaction{Version:&nbsp;"2.0.0",&nbsp;accountGuids:&nbsp;g.accountGuids}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;guid&nbsp;:=&nbsp;newGuid()<br/>
+</span>
+</blockquote>
+...<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;g.book.Elements&nbsp;=&nbsp;append(g.book.Elements,&nbsp;tx)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;<b>for</b>&nbsp;regurgitation<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.credit&nbsp;=&nbsp;&amp;AccountCredit{AccountAction:&nbsp;AccountAction{When:&nbsp;date,&nbsp;Acct:&nbsp;dest,&nbsp;Amount:&nbsp;amount}}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.debit&nbsp;=&nbsp;&amp;AccountDebit{AccountAction:&nbsp;AccountAction{When:&nbsp;date,&nbsp;Acct:&nbsp;src,&nbsp;Amount:&nbsp;amount}}<br/>
+</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;tx<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_REPORT_1:accounts/internal/gnucash/writer/gnucash.go
+</p>And then it is possible to ask for all these credits and debits back:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(g&nbsp;*Gnucash)&nbsp;Regurgitate(rcvr&nbsp;TxReceiver)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;x&nbsp;:=&nbsp;range&nbsp;g.book.Elements&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;ok&nbsp;:=&nbsp;x.(*Transaction)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;ok&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rcvr.Credit(*tx.credit)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rcvr.Debit(*tx.debit)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_REPORT_1:accounts/internal/gnucash/writer/gnucash.go
+</p>The loop iterates over all the book elements (counts, accounts, transactions, etc), and finds the ones that are transactions.  For each transaction, it then alerts the receiver about the credit and debit portions of the transaction.<br/>
+<br/>
+A receiver can be any struct implementing <tt>TxReceiver</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;TxReceiver&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Credit(c&nbsp;AccountCredit)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Debit(c&nbsp;AccountDebit)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_REPORT_1:accounts/internal/gnucash/writer/deliver.go
+</p><h2>Capturing the Data
+</h2>
+Having made sure we have a usable source of account data, we can now create a data collector for our reports.  Basically, for asset and liability accounts, we want to look at all transactions from the beginning of time until the end of the reporting period; for income and expense accounts, we want to look at transactions within the reporting period.<br/>
+<br/>
+At the top level, we create the data collector, telling it what the reporting period is, and ask the writer to regurgitate all the transactions and deliver them to the data collector.  We can do this for each of the years we are interested in.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;AccountsPipeline(conf&nbsp;*config.Configuration)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;w&nbsp;:=&nbsp;writer.MakeWriter(conf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;accts&nbsp;:=&nbsp;accounts.MakeAccounts(conf,&nbsp;w)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sheets.ReadSpreadsheet(conf,&nbsp;accts)<br/>
+<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;yr&nbsp;:=&nbsp;2019;&nbsp;yr&nbsp;&lt;=&nbsp;2019;&nbsp;yr++&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;:=&nbsp;reporter.NewReporter(yr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;accts.Regurgitate(r)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_REPORT_1:accounts/internal/gnucash/pipeline/accounts.go
+</p>I want to be clear that all of this is for only my own benefit.  I mean, while it's quite likely that a company has the calendar year as its fiscal year, how likely is it that you want to report from 2019 onwards?  Let's be clear: this is a blog about doing interesting and different things and experimenting; I am not talking about production code.  If I were, we would be knee-deep in unit tests right now.<br/>
+<br/>
+And we can implement a first cut of the reporter as follows:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;reporter<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/gnucash/writer"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;reporter&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Year&nbsp;int<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(r&nbsp;*reporter)&nbsp;Credit(c&nbsp;writer.AccountCredit)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("%s:&nbsp;Credit&nbsp;%s&nbsp;with&nbsp;%s\n",&nbsp;c.When.JustDate(),&nbsp;c.Acct,&nbsp;c.Amount.String())<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(r&nbsp;*reporter)&nbsp;Debit(c&nbsp;writer.AccountDebit)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("%s:&nbsp;Debit&nbsp;%s&nbsp;by&nbsp;%s\n",&nbsp;c.When.JustDate(),&nbsp;c.Acct,&nbsp;c.Amount.String())<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewReporter(yr&nbsp;int)&nbsp;writer.TxReceiver&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;reporter{Year:&nbsp;yr}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_REPORT_1:accounts/internal/gnucash/reporter/reporter.go
+</p>So far, so good.  I can run this and all the transactions come out with a credit and a debit for each one.<br/>
+<br/>
+Now we need to start summarizing things.  The problem here is that all the different accounts behave differently.  For Income and Expense accounts, we only want to collect data for a single year; for the others we want to collect data from the beginning of time.  And for Bank and Expense accounts we want to treat credits as positive; for Income, Equity and Liability accounts we want to count debits as positive.  This is really hard to explain and understand, but when you apply the rules, everything comes out looking right (again, just like number theory).<br/>
+<br/>
+So we need to know about what accounts exist and what their types are.  In other words, we need the configuration.  We can pass the configuration to <tt>NewReporter</tt> and get that to configure the <tt>reporter</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewReporter(conf&nbsp;*config.Configuration,&nbsp;yr&nbsp;int)&nbsp;writer.TxReceiver&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;reporter{Year:&nbsp;yr,&nbsp;Accounts:&nbsp;make(map[string]account)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.Configure(conf.Accounts)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_REPORT_2:accounts/internal/gnucash/reporter/reporter.go
+</p>And then provide the <tt>Configure</tt> function along with the data slots to store the configuration:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;reporter&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Accounts&nbsp;map[string]account<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Year&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;int<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(r&nbsp;*reporter)&nbsp;Configure(accts&nbsp;[]config.Account)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;acc&nbsp;:=&nbsp;range&nbsp;accts&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Configuring&nbsp;%s&nbsp;of&nbsp;%s\n",&nbsp;acc.Name,&nbsp;acc.Type)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.Accounts[acc.Name]&nbsp;=&nbsp;makeAccount(r.Year,&nbsp;acc.Type)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.Configure(acc.Accounts)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_REPORT_2:accounts/internal/gnucash/reporter/reporter.go
+</p><tt>account</tt> is an interface, backed by the poorly named <tt>actor</tt> struct (I will rename this if I can think of a good name, but this is just basically <tt>AccountImpl</tt>), which is in a new file.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;reporter<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/accounts/internal/gnucash/writer"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;account&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Credit(date&nbsp;writer.DateInfo,&nbsp;amount&nbsp;writer.Money)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Debit(date&nbsp;writer.DateInfo,&nbsp;amount&nbsp;writer.Money)<br/>
+}<br/>
+<br/>
+<b>type</b>&nbsp;actor&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;debitEffect,&nbsp;creditEffect&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;justYear&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;bool<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;year&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;int<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;balance&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;writer.Money<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(a&nbsp;*actor)&nbsp;Credit(date&nbsp;writer.DateInfo,&nbsp;amount&nbsp;writer.Money)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;a.justYear&nbsp;&amp;&amp;&nbsp;date.Year&nbsp;!=&nbsp;a.year&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;a.balance.Incorporate(a.creditEffect,&nbsp;amount)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("Collect&nbsp;credit&nbsp;%s&nbsp;=&gt;&nbsp;%s\n",&nbsp;amount,&nbsp;a.balance)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(a&nbsp;*actor)&nbsp;Debit(date&nbsp;writer.DateInfo,&nbsp;amount&nbsp;writer.Money)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;a.justYear&nbsp;&amp;&amp;&nbsp;date.Year&nbsp;!=&nbsp;a.year&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;a.balance.Incorporate(a.debitEffect,&nbsp;amount)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("Collect&nbsp;debit&nbsp;%s&nbsp;=&gt;&nbsp;%s\n",&nbsp;amount,&nbsp;a.balance)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;makeAccount(yr&nbsp;int,&nbsp;ty&nbsp;string)&nbsp;account&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;switch&nbsp;ty&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"ASSET":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fallthrough<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"BANK":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;actor{debitEffect:&nbsp;-1,&nbsp;creditEffect:&nbsp;1,&nbsp;justYear:&nbsp;false,&nbsp;year:&nbsp;yr}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"EXPENSE":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;actor{debitEffect:&nbsp;-1,&nbsp;creditEffect:&nbsp;1,&nbsp;justYear:&nbsp;true,&nbsp;year:&nbsp;yr}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"INCOME":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;actor{debitEffect:&nbsp;1,&nbsp;creditEffect:&nbsp;-1,&nbsp;justYear:&nbsp;true,&nbsp;year:&nbsp;yr}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"EQUITY":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;actor{debitEffect:&nbsp;1,&nbsp;creditEffect:&nbsp;-1,&nbsp;justYear:&nbsp;false,&nbsp;year:&nbsp;yr}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;case&nbsp;"LIABILITY":<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;actor{debitEffect:&nbsp;1,&nbsp;creditEffect:&nbsp;-1,&nbsp;justYear:&nbsp;false,&nbsp;year:&nbsp;yr}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;default:<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>("no&nbsp;such&nbsp;account&nbsp;type:&nbsp;"&nbsp;+&nbsp;ty)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+What I'm doing here is defining exactly one "type" of account, to avoid code duplication, but then configuring it with properties to indicate how credits and debits should affect it, along with the "final" year it should collect and whether it should <b>just</b> collect that year.  I think I would rather have all these things be polymorphic functions, but this is only an experiment (and, in any case, I'm not sure I know how to polymorphic functions well in Go).<br/>
+<br/>
+The code for <tt>Credit</tt> and <tt>Debit</tt> is very similar and should probably be combined, but is so simple that it didn't seem worth it.  Each of them checks if the transaction was for "this year" if the account has been configured this way (note: there is a bug here which I spotted and fixed later in that even the other accounts should only accept transactions <b>prior</b> to this year ending).  It then asks the balance to incorporate the money with the appropriate "effect".<br/>
+<br/>
+That is provided in the <tt>Money</tt> class:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(m&nbsp;*Money)&nbsp;Incorporate(effect&nbsp;int,&nbsp;other&nbsp;Money)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m.Units&nbsp;+=&nbsp;effect&nbsp;*&nbsp;other.Units<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m.Subunits&nbsp;+=&nbsp;effect&nbsp;*&nbsp;other.Subunits<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;m.Normalize()<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(m&nbsp;*Money)&nbsp;Normalize()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;m.Subunits&nbsp;&lt;&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;m.Subunits&nbsp;+=&nbsp;100<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;m.Units&nbsp;-=&nbsp;1<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;m.Subunits&nbsp;&gt;=&nbsp;100&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;m.Subunits&nbsp;-=&nbsp;100<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;m.Units&nbsp;+=&nbsp;1<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(m&nbsp;Money)&nbsp;GCCredit()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Sprintf("%d/100",&nbsp;100*m.Units+m.Subunits)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(m&nbsp;Money)&nbsp;GCDebit()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;"-"&nbsp;+&nbsp;m.GCCredit()<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(m&nbsp;Money)&nbsp;String()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Sprintf("£%d.%02d",&nbsp;m.Units,&nbsp;m.Subunits)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_REPORT_2:accounts/internal/gnucash/writer/money.go
+</p>This is mainly boring complexity - the sort of thing that should be wrapped in half-a-dozen unit tests, but ...<br/>
+<h2>Generating Reports
+</h2>
+Then it's just a question of asking the data collector to spit out the reports when all the data for a given reporting period has been collected.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;AccountsPipeline(conf&nbsp;*config.Configuration)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;w&nbsp;:=&nbsp;writer.MakeWriter(conf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;accts&nbsp;:=&nbsp;accounts.MakeAccounts(conf,&nbsp;w)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sheets.ReadSpreadsheet(conf,&nbsp;accts)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;yr&nbsp;:=&nbsp;2018;&nbsp;yr&nbsp;&lt;=&nbsp;2025;&nbsp;yr++&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r&nbsp;:=&nbsp;reporter.NewReporter(conf,&nbsp;yr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;accts.Regurgitate(r)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.ProfitLoss(yr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.BalanceSheet(yr)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_REPORT_3:accounts/internal/gnucash/pipeline/accounts.go
+</p>These reports are generated inside the <tt>reporter</tt> (obviously):<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(r&nbsp;*reporter)&nbsp;ProfitLoss(yr&nbsp;int)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("Profit&nbsp;and&nbsp;Loss&nbsp;<b>for</b>&nbsp;%d\n",&nbsp;yr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;total&nbsp;writer.Money<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;name,&nbsp;acc&nbsp;:=&nbsp;range&nbsp;r.Accounts&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;acc.IsPL()&nbsp;&amp;&amp;&nbsp;acc.HasBalance()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("&nbsp;&nbsp;%s:&nbsp;%s\n",&nbsp;name,&nbsp;acc.Balance())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;total.Incorporate(acc.PLEffect(),&nbsp;acc.Balance())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("Net&nbsp;Profit/Loss:&nbsp;%s\n",&nbsp;total)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(r&nbsp;*reporter)&nbsp;BalanceSheet(yr&nbsp;int)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("Balance&nbsp;Sheet&nbsp;at&nbsp;%d-12-31\n",&nbsp;yr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;name,&nbsp;acc&nbsp;:=&nbsp;range&nbsp;r.Accounts&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!acc.IsPL()&nbsp;&amp;&amp;&nbsp;acc.HasBalance()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("&nbsp;&nbsp;%s:&nbsp;%s\n",&nbsp;name,&nbsp;acc.Balance())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_REPORT_3:accounts/internal/gnucash/reporter/reporter.go
+</p>And depend, in turn, on additional methods to recover the fields of the <tt>account</tt>s.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(a&nbsp;*actor)&nbsp;HasBalance()&nbsp;bool&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;a.balance.IsNonZero()<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(a&nbsp;*actor)&nbsp;IsPL()&nbsp;bool&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;a.justYear<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(a&nbsp;*actor)&nbsp;Balance()&nbsp;writer.Money&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;a.balance<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(a&nbsp;*actor)&nbsp;PLEffect()&nbsp;int&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;-a.creditEffect<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_REPORT_3:accounts/internal/gnucash/reporter/accounts.go
+</p>While I'm here, I fixed the bug with not checking for transactions past the end of the reporting period:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(a&nbsp;*actor)&nbsp;Credit(date&nbsp;writer.DateInfo,&nbsp;amount&nbsp;writer.Money)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;a.justYear&nbsp;&amp;&amp;&nbsp;date.Year&nbsp;!=&nbsp;a.year&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;date.Year&nbsp;&gt;&nbsp;a.year&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;a.balance.Incorporate(a.creditEffect,&nbsp;amount)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;fmt.Printf("Collect&nbsp;credit&nbsp;%s&nbsp;=&gt;&nbsp;%s\n",&nbsp;amount,&nbsp;a.balance)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(a&nbsp;*actor)&nbsp;Debit(date&nbsp;writer.DateInfo,&nbsp;amount&nbsp;writer.Money)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;a.justYear&nbsp;&amp;&amp;&nbsp;date.Year&nbsp;!=&nbsp;a.year&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;date.Year&nbsp;&gt;&nbsp;a.year&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;a.balance.Incorporate(a.debitEffect,&nbsp;amount)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;//&nbsp;fmt.Printf("Collect&nbsp;debit&nbsp;%s&nbsp;=&gt;&nbsp;%s\n",&nbsp;amount,&nbsp;a.balance)<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>GNUCASH_REPORT_3:accounts/internal/gnucash/reporter/accounts.go
+</p><h2>Conclusion
+</h2>
+OK, so I have gone on a little detour and figured out that I can calculate all the Profit &amp; Loss and Balance Sheet data for myself without interacting with GnuCash.  But I still need to actually submit accounts, and it's my belief that for that, I need iXBRL and the <tt>ixbrl-reporter</tt>.<br/>

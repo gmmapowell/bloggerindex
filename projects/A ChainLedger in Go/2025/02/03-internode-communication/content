@@ -1,0 +1,321 @@
+Now that the nodes know about each other, they can communicate with each other.  This consists of sending messages and receiving them.  For now, all we want to do is broadcast every thought we have to all the other nodes and have them be accepted.<br/>
+<h2>Sending Transactions
+</h2>
+It's always hard to know whether to write the sender or receiver first, but given that it is clearer that the code is "present", if not necessarily correct, I'm going to do the sending first with the expectation that I will see some kind of error because the URL does not exist.<br/>
+<br/>
+The idea is going to be that every time we create an item and store it in the journal, we will then also turn around and ask the configuration what all the other nodes are and then send the message (in binary form) to a URL constructed of the node URL and a path, say <tt>/remotetx</tt>.<br/>
+<br/>
+So, let's review the code in <tt>clienthandler</tt> I'm planning to change:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+//&nbsp;ServeHTTP&nbsp;implements&nbsp;http.Handler.<br/>
+<b>func</b>&nbsp;(r&nbsp;RecordStorage)&nbsp;ServeHTTP(resp&nbsp;http.ResponseWriter,&nbsp;req&nbsp;*http.Request)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("asked&nbsp;to&nbsp;store&nbsp;record&nbsp;with&nbsp;length&nbsp;%d\n",&nbsp;req.ContentLength)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;body,&nbsp;err&nbsp;:=&nbsp;io.ReadAll(req.Body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;resp.WriteHeader(http.StatusBadRequest)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;json&nbsp;input&nbsp;%s\n",&nbsp;string(body))<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tx&nbsp;=&nbsp;api.Transaction{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;json.Unmarshal(body,&nbsp;&amp;tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;unmarshalling:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;resp.WriteHeader(http.StatusBadRequest)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Have&nbsp;transaction&nbsp;%v\n",&nbsp;&amp;tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx,&nbsp;err&nbsp;:=&nbsp;r.resolver.ResolveTx(&amp;tx);&nbsp;stx&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.journal.RecordTx(stx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;resolving&nbsp;tx:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;resp.WriteHeader(http.StatusInternalServerError)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;acknowledged&nbsp;this&nbsp;transaction,&nbsp;but&nbsp;not&nbsp;yet&nbsp;ready")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:internal/clienthandler/recordstorage.go
+</p>This is a method on the class <tt>RecordStorage</tt> which has the following members:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;RecordStorage&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver&nbsp;Resolver<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;journal&nbsp;&nbsp;storage.Journaller<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>REDO_CONFIG:internal/clienthandler/recordstorage.go
+</p>What I want to do then is to have an array of endpoints to connect to and send the binary version of the stored transaction to each one.  What does that look like?  Well, what I have "in my hand", as it were, from the last chapter is a slice of <tt>NodeConfig</tt>s for the <tt>OtherNodes</tt>.  But what I want here is something that can send a binary blob.  Given that I would like to be able to test this code, I think what I'm going to do is declare a <tt>BinarySender</tt> interface and require that we are given a slice of those. (Note: I actually have no intention of actually writing any unit tests for this specific code because I am too lazy, but I will happily accept any pull requests; I am merely making sure that it <i>would</i> be testable.)<br/>
+<br/>
+The interface looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;internode<br/>
+<br/>
+<b>type</b>&nbsp;BinarySender&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Send(path&nbsp;string,&nbsp;blob&nbsp;[]byte)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_TRANSACTIONS:internal/internode/binarysender.go
+</p>We can do the work here to make sure we have these passed in and available to us:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;RecordStorage&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resolver&nbsp;Resolver<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;journal&nbsp;&nbsp;storage.Journaller<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;senders&nbsp;&nbsp;[]internode.BinarySender<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewRecordStorage(r&nbsp;Resolver,&nbsp;j&nbsp;storage.Journaller,&nbsp;senders&nbsp;[]internode.BinarySender)&nbsp;RecordStorage&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;RecordStorage{resolver:&nbsp;r,&nbsp;journal:&nbsp;j,&nbsp;senders:&nbsp;senders}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_TRANSACTIONS:internal/clienthandler/recordstorage.go
+</p>And then we can marshal the transaction to binary and send it over the wire:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+//&nbsp;ServeHTTP&nbsp;implements&nbsp;http.Handler.<br/>
+<b>func</b>&nbsp;(r&nbsp;RecordStorage)&nbsp;ServeHTTP(resp&nbsp;http.ResponseWriter,&nbsp;req&nbsp;*http.Request)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("asked&nbsp;to&nbsp;store&nbsp;record&nbsp;with&nbsp;length&nbsp;%d\n",&nbsp;req.ContentLength)<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;body,&nbsp;err&nbsp;:=&nbsp;io.ReadAll(req.Body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;resp.WriteHeader(http.StatusBadRequest)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;json&nbsp;input&nbsp;%s\n",&nbsp;string(body))<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tx&nbsp;=&nbsp;api.Transaction{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;json.Unmarshal(body,&nbsp;&amp;tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;unmarshalling:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;resp.WriteHeader(http.StatusBadRequest)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Have&nbsp;transaction&nbsp;%v\n",&nbsp;&amp;tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;stx,&nbsp;err&nbsp;:=&nbsp;r.resolver.ResolveTx(&amp;tx);&nbsp;stx&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;r.journal.RecordTx(stx)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;blob,&nbsp;err&nbsp;:=&nbsp;stx.MarshalBinary()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;marshalling&nbsp;tx:&nbsp;%v&nbsp;%v\n",&nbsp;tx.ID(),&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;bs&nbsp;:=&nbsp;range&nbsp;r.senders&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>go</b>&nbsp;bs.Send("/remotetx",&nbsp;blob)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Error&nbsp;resolving&nbsp;tx:&nbsp;%v\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;resp.WriteHeader(http.StatusInternalServerError)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;acknowledged&nbsp;this&nbsp;transaction,&nbsp;but&nbsp;not&nbsp;yet&nbsp;ready")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_TRANSACTIONS:internal/clienthandler/recordstorage.go
+</p>Note that when we invoke the sender, we do so in a new goroutine.  This ensures that all of our messages are sent in parallel, which is really important because almost all network communication is a question of sitting around for a long time waiting for responses.  Especially when you are doing HTTPS requests halfway around the world (which is absolutely our intention here).<br/>
+<br/>
+That leaves us with a few loose ends.  Firstly, we aren't passing in any <tt>BinarySender</tt>s to the <tt>NewRecordStorage</tt> constructor.  I'm going to go off and quietly sort that out since it's mainly a bookkeeping exercise turning <tt>NodeConfig</tt>s into <tt>HttpBinarySender</tt> objects.  Secondly, there isn't in fact an <tt>HttpBinarySender</tt> object, so we need to create one.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;internode<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"bytes"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/http"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/url"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;HttpBinarySender&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cli&nbsp;*http.Client<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;url&nbsp;*url.URL<br/>
+}<br/>
+<br/>
+//&nbsp;Send&nbsp;implements&nbsp;BinarySender.<br/>
+<b>func</b>&nbsp;(h&nbsp;*HttpBinarySender)&nbsp;Send(path&nbsp;string,&nbsp;blob&nbsp;[]byte)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tourl&nbsp;:=&nbsp;h.url.JoinPath(path).String()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("sending&nbsp;blob(%d)&nbsp;to&nbsp;%s\n",&nbsp;len(blob),&nbsp;tourl)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resp,&nbsp;err&nbsp;:=&nbsp;h.cli.Post(tourl,&nbsp;"application/octet-stream",&nbsp;bytes.NewReader(blob))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("error&nbsp;sending&nbsp;to&nbsp;%s:&nbsp;%v\n",&nbsp;tourl,&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;<b>if</b>&nbsp;resp.StatusCode/100&nbsp;!=&nbsp;2&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("bad&nbsp;status&nbsp;code&nbsp;sending&nbsp;to&nbsp;%s:&nbsp;%d\n",&nbsp;tourl,&nbsp;resp.StatusCode)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewHttpBinarySender(url&nbsp;*url.URL)&nbsp;BinarySender&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;HttpBinarySender{cli:&nbsp;&amp;http.Client{},&nbsp;url:&nbsp;url}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_TRANSACTIONS:internal/internode/httpbinarysender.go
+</p>We create one of these for each of the remote nodes.  When we create it, we create a new <tt>http.Client</tt> instance.  I'm assuming that these can be used from multiple threads at the same time, but I'm not entirely sure.  We also store the "base url" which comes from the "name" of the remote node.<br/>
+<br/>
+When <tt>Send</tt> is called, we append the relative path which has been passed in to the base url, and then call <tt>Post</tt> on the client, specifying the binary MIME type <tt>application/octet-stream</tt> and the binary blob.  Finally we check for errors and invalid status returns.<br/>
+<br/>
+And finally, we don't currently have a method to marshal the stored transaction to binary format, so we want to add that.  It's all a bit clumsy, but the main method looks like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(s&nbsp;*StoredTransaction)&nbsp;MarshalBinary()&nbsp;([]byte,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;types.NewBinaryMarshallingBuffer()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s.TxID.MarshalBinaryInto(ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s.WhenReceived.MarshalBinaryInto(ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;types.MarshalStringInto(ret,&nbsp;s.ContentLink.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s.ContentHash.MarshalBinaryInto(ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;types.MarshalInt32Into(ret,&nbsp;int32(len(s.Signatories)))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;sg&nbsp;:=&nbsp;range&nbsp;s.Signatories&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sg.MarshalBinaryInto(ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;s.NodeSig.MarshalBinaryInto(ret)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret.Bytes(),&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_TRANSACTIONS:internal/records/storedtransaction.go
+</p>All of the subsidiary methods are implemented in various files in the <tt>types</tt> package.  You can look at them if you want, but they all have fairly obvious implementations.  At the end of the day, marshalling everything comes down to either an integer or a length followed by a byte slice.<br/>
+<br/>
+When we run the harness tests, we see these messages come out:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/01/11 21:13:04 sending blob(998) to http://localhost:5002/remotetx<br/>
+2025/01/11 21:13:04 bad status code sending to http://localhost:5002/remotetx: 404<br/>
+</span>
+</blockquote>
+This confirms that we have built a blob (a total of 998 bytes long) and that it was sent but not received.  The 404 code of course means that there wasn't anyone at home listening for a <tt>/remotetx</tt> request.<br/>
+<br/>
+Maybe we should fix that.<br/>
+<h2>Receiving transactions
+</h2>
+On the other end, we want to implement a handler for the <tt>/remotetx</tt> request and within that handler unmarshal the binary buffer.  In the fulness of time we want to check that the message was valid and store it, as well as starting to build up a block identical to the one on the originating server.  But that's for later.  For now, can we just get far enough that the 404s go away and we have a <tt>StoredTransaction</tt> object in our hands?<br/>
+<br/>
+First, let's just make the message go away:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(node&nbsp;*ListenerNode)&nbsp;startAPIListener(resolver&nbsp;Resolver,&nbsp;journaller&nbsp;storage.Journaller)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi&nbsp;:=&nbsp;http.NewServeMux()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pingMe&nbsp;:=&nbsp;PingHandler{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/ping",&nbsp;pingMe)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;senders&nbsp;:=&nbsp;make([]internode.BinarySender,&nbsp;len(node.config.OtherNodes()))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i,&nbsp;n&nbsp;:=&nbsp;range&nbsp;node.config.OtherNodes()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;senders[i]&nbsp;=&nbsp;internode.NewHttpBinarySender(n.Name())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;storeRecord&nbsp;:=&nbsp;NewRecordStorage(resolver,&nbsp;journaller,&nbsp;senders)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/store",&nbsp;storeRecord)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;remoteTxHandler&nbsp;:=&nbsp;internode.NewTransactionHandler()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/remotetx",&nbsp;remoteTxHandler)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node.server&nbsp;=&nbsp;&amp;http.Server{Addr:&nbsp;node.config.ListenOn(),&nbsp;Handler:&nbsp;cliapi}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;node.server.ListenAndServe()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;!errors.Is(err,&nbsp;http.ErrServerClosed)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;starting&nbsp;server:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_NO_404:internal/clienthandler/node.go
+</p>which of course requires an implementation of <tt>internode.NewTransactionHandler</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;internode<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"io"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/http"<br/>
+)<br/>
+<br/>
+<b>type</b>&nbsp;TransactionHandler&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+//&nbsp;ServeHTTP&nbsp;implements&nbsp;http.Handler.<br/>
+<b>func</b>&nbsp;(t&nbsp;*TransactionHandler)&nbsp;ServeHTTP(resp&nbsp;http.ResponseWriter,&nbsp;req&nbsp;*http.Request)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf,&nbsp;_&nbsp;:=&nbsp;io.ReadAll(req.Body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;received&nbsp;an&nbsp;internode&nbsp;request&nbsp;length:&nbsp;%d\n",&nbsp;len(buf))<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewTransactionHandler()&nbsp;*TransactionHandler&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;TransactionHandler{}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_NO_404:internal/internode/transactionhandler.go
+</p>And then when we run the harness again, we receive positive affirmation from the recipient rather than errors from the sender:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/01/11 21:31:41 http://localhost:5001 recording tx with id [4 218 55 214 175 54 220 250 78 117 196 247 29 62 161 49 195 14 174 5 130 83 68 180 28 142 193 230 200 152 149 6 200 103 247 206 210 105 168 58 109 68 240 129 167 170 44 72 245 166 178 5 137 126 30 96 51 3 107 47 13 169 33 22], have 12 at 0xc000500080<br/>
+2025/01/11 21:31:41 sending blob(998) to http://localhost:5002/remotetx<br/>
+2025/01/11 21:31:41 have received an internode request length 998<br/>
+</span>
+</blockquote>
+Excellent.  Now let's unmarshal the buffer.  This is basically the mirror image of what we did for marshalling, so as before, I'll just show you the overview.  This is what happens in the HTTP handler:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(t&nbsp;*TransactionHandler)&nbsp;ServeHTTP(resp&nbsp;http.ResponseWriter,&nbsp;req&nbsp;*http.Request)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf,&nbsp;err&nbsp;:=&nbsp;io.ReadAll(req.Body)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;read&nbsp;the&nbsp;buffer&nbsp;from&nbsp;the&nbsp;request")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("have&nbsp;received&nbsp;an&nbsp;internode&nbsp;request&nbsp;length:&nbsp;%d\n",&nbsp;len(buf))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx,&nbsp;err&nbsp;:=&nbsp;records.UnmarshalBinaryStoredTransaction(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("could&nbsp;not&nbsp;unpack&nbsp;the&nbsp;internode&nbsp;message")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("unmarshalled&nbsp;message&nbsp;to:&nbsp;%v\n",&nbsp;stx)<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_UNMARSHALLING:internal/internode/transactionhandler.go
+</p>And we need to add this code to unmarshal the stored transaction:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;UnmarshalBinaryStoredTransaction(bytes&nbsp;[]byte)&nbsp;(*StoredTransaction,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;buf&nbsp;:=&nbsp;types.NewBinaryUnmarshallingBuffer(bytes)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx&nbsp;:=&nbsp;StoredTransaction{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx.TxID,&nbsp;_&nbsp;=&nbsp;types.UnmarshalHashFrom(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx.WhenReceived,&nbsp;_&nbsp;=&nbsp;types.UnmarshalTimestampFrom(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cls,&nbsp;_&nbsp;:=&nbsp;types.UnmarshalStringFrom(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx.ContentLink,&nbsp;_&nbsp;=&nbsp;url.Parse(cls)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx.ContentHash,&nbsp;_&nbsp;=&nbsp;types.UnmarshalHashFrom(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nsigs,&nbsp;_&nbsp;:=&nbsp;types.UnmarshalInt32From(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stx.Signatories&nbsp;=&nbsp;make([]*types.Signatory,&nbsp;nsigs)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;i&nbsp;:=&nbsp;0;&nbsp;i&nbsp;&lt;&nbsp;int(nsigs);&nbsp;i++&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;stx.Signatories[i],&nbsp;_&nbsp;=&nbsp;types.UnmarshalSignatoryFrom(buf)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_&nbsp;=&nbsp;buf.ShouldBeDone()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;stx,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>INTERNODE_UNMARSHALLING:internal/records/storedtransaction.go
+</p>(Note that to make this easier to understand, I have omitted all the error handling for now; I am going to go back and add that now.)<br/>
+<br/>
+And then, running the harness again, we get a lot of interleaved messages, but these might be a pair:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+2025/02/03 14:59:11 sending blob(1002) to http://localhost:5002/remotetx<br/>
+2025/02/03 14:59:11 have received an internode request length: 1002<br/>
+2025/02/03 14:59:11 unmarshalled message to: &amp;{[222 208 107 140 79 14 157 97 132 106 128 254 150 37 195 208 157 67 234 94 15 14 57 28 42 106 84 33 94 158 113 99 114 59 115 191 11 163 49 7 12 78 173 152 174 234 179 80 103 172 83 80 58 123 30 24 29 177 103 29 74 187 45 168] 1738594751553 http://tx.info/t23ehi_zz07 [142 222 72 165 226 123 251 31 164 239 135 236 222 53 131 204 225 168 66 127 56 173 120 145 187 223 122 203 98 144 15 113 206 250 116 90 25 169 146 58 255 210 166 155 120 29 147 1 37 150 218 82 253 40 51 148 104 17 37 20 240 169 255 83] [0xc000016480 0xc0000164a0] []}<br/>
+</span>
+</blockquote>
+<h2>Conclusion
+</h2>
+Great!  We've managed to send across all the transactions from all the nodes to all the other nodes and, on arrival, unpack that transaction so that we're ready to use it.<br/>
+<br/>
+Next time, we'll check the signatures and then we'll store it on the "other nodes" along with their own transactions.<br/>

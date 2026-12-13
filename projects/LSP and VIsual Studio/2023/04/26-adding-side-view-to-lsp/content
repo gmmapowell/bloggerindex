@@ -1,0 +1,263 @@
+<br/>
+<br/>
+It seems like a while since I last worked on my LSP server (*checks git history*: it's a very long while, OK).<br/>
+<br/>
+But right now I find myself wanting to add a new view with some meta data to my LSP server in "the real world".  And so I come back here to figure out how to support that.<br/>
+<br/>
+I was originally thinking I could add a window at the bottom (akin to Problems, or Output) but it doesn't seem possible to add something there.  I considered adding a  <a href='https://code.visualstudio.com/api/extension-guides/virtual-documents'>virtual document</a> but then I realized that was a lot of hard work for not much gain and what I think I probably want is a  <a href='https://code.visualstudio.com/api/references/contribution-points#contributes.views'>view</a>.<br/>
+<br/>
+So here goes …<br/>
+<br/>
+The basic setup is that we want to add a view which is capable of presenting some hierarchical information as a tree.  The thought would be that the server has some way of deducing "global" information about a project which it can then feed back to you (a class explorer, for example).<br/>
+<br/>
+Looking back at what I did before, I can see that for each project in the workspace, I collected together a list of tokens (called <tt>Name</tt>s) which have a file (in the form of a <tt>URI</tt>), and a location.  For the purposes of testing what I want to, I am going to use this a source of information and build a tree which has a list of <tt>Name</tt>s, and then for each <tt>Name</tt>, it will return a list of <tt>URI</tt>s, and within each <tt>URI</tt> a list of locations.  If I understand what I did previously, each name will only have one URI and location, but that is not all that interesting: it's the fact that it's presented as a list which I care about.<br/>
+<br/>
+But before we get to that, we need to start on the front end, and add a new contribution to our existing <tt>package.json</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;"views": {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"explorer": [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"id": "ignorantTokens",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"name": "Ignorant Tokens"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+And run the extension using F5.  Well, yes, that was easy.  The "Ignorant Tokens" view appears at the bottom of the left hand column.  Click on it and it expands to show … nothing.<br/>
+<br/>
+So now we need to put some content there.  For now, we're not going to do the hard work of getting the content from the server, we're just going to hack something in, say a list of items with lists in them.  We'll use multiple items here to make sure our code works, even if that isn't something the Java backend is going to offer.<br/>
+<br/>
+Start small, Gareth, start small.  So let's just start with a list of the currently active folders in the workspace.<br/>
+<br/>
+The key to providing the content is to call the <tt>window.registerTreeDataProvider</tt> method and to provide it with an object which can provide all the data that you need.  That, in itself, is not that hard.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;const tokensProvider = new TokensProvider();<br/>
+&nbsp;&nbsp;window.registerTreeDataProvider('ignorantTokens', tokensProvider);<br/>
+</span>
+</blockquote>
+Now we can move on to actually implementing the provider, along with the data model representing the tree.  The provider has to be an instance of the interface <tt>vscode.TreeDataProvider</tt>, and this has basically two methods: one to get the children of an item and one to get the "tree item data" itself.  The Microsoft example I'm working from assumed it was, in fact, possible for the item to be an instance of the <tt>TreeItem</tt> class, and I have followed suit.  This is my implementation of <tt>ProjectTokens</tt>, which basically just says that it's not hard to represent a workspace folder as a tree item by providing the super constructor with the folder name and saying that it should initially be in the "collapsed" state (click to show children).<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+import { TreeItem, TreeItemCollapsibleState, WorkspaceFolder } from "vscode";<br/>
+<br/>
+export class ProjectTokens extends TreeItem {<br/>
+&nbsp;&nbsp;constructor(wf : WorkspaceFolder) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;super(wf.name, TreeItemCollapsibleState.Collapsed);<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+The provider has a constructor which looks at all the folders in the workspace and creates an item for them.  It's not actually clear to me whether it is better to put this code in the constructor, or to put it in the code which returns the top-level list of items.  I have put it in the constructor here to provide for a clearer separation of responsibilities, but it is not clear to me how well this will adapt to changes.<br/>
+<br/>
+On the subject of which, I think this is the case which is supposed to be handled by the <tt>Event</tt> <tt>onDidChangeTreeData</tt>, but I have to confess that I am ignorant about this and I could not (at this juncture) be bothered to go and check it out, nor am I sure who would do the checking to generate this event (a later juncture occurred while tidying up at the end; see below for how this works and is used).<br/>
+<br/>
+The first method that VSCode calls when trying to generate the tree view is, oddly, <tt>getChildren</tt>.  But it does so passing in <tt>undefined</tt> or <tt>null</tt> or something which gives you the clue that it doesn't know whose children it wants: and the children of nobody must be the top level items, which we have to hand and can return.<br/>
+<br/>
+Then for each of these items that you pass back, it turns around and asks you to hand it a <tt>TreeItem</tt>.  As noted above, we chose to implement our <tt>ProjectTokens</tt> as <tt>TreeItem</tt>s, so we can just return the very thing we are given.  In other situations, you could return a member of the object, or presumably create one on the fly.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+import { Event, ProviderResult, TreeDataProvider, TreeItem } from "vscode";<br/>
+import { ProjectTokens } from "./tokenlocation";<br/>
+import * as vscode from 'vscode';<br/>
+<br/>
+export class TokensProvider implements TreeDataProvider&lt;ProjectTokens&gt; {<br/>
+&nbsp;&nbsp;locations: ProjectTokens[];<br/>
+&nbsp;&nbsp;constructor() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.locations = [];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (vscode.workspace.workspaceFolders == null)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var wf=0;wf&lt;vscode.workspace.workspaceFolders.length;wf++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.locations.push(new ProjectTokens(vscode.workspace.workspaceFolders[wf]));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;onDidChangeTreeData?: Event&lt;ProjectTokens | null | undefined&gt; | undefined;<br/>
+&nbsp;&nbsp;getChildren(element?: ProjectTokens | undefined): ProviderResult&lt;ProjectTokens[]&gt; {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!element) { // it wants the top list<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (!this.locations) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return Promise.resolve([]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;} else {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return Promise.resolve(this.locations);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;getTreeItem(element: ProjectTokens): TreeItem {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return element;<br/>
+&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;getParent?(element: ProjectTokens): ProviderResult&lt;ProjectTokens&gt; {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;throw new Error("Method not implemented.");<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+To support multiple levels of nesting, we now need to provide two more data classes (implementing <tt>TreeItem</tt>): <tt>Token</tt> and <tt>TokenLocation</tt>.  The idea here is that <tt>Token</tt> gives you the name of the token that has been defined and <tt>TokenLocation</tt> gives you the location where it can be found.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+import { TreeItem, TreeItemCollapsibleState, WorkspaceFolder } from "vscode";<br/>
+<br/>
+export class ProjectTokens extends TreeItem {<br/>
+&nbsp;&nbsp;tokens: Token[];<br/>
+&nbsp;&nbsp;constructor(wf : WorkspaceFolder, tokens : Token[]) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;super(wf.name, TreeItemCollapsibleState.Collapsed);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.tokens = tokens;<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;children() : Promise&lt;Token[]&gt; {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return Promise.resolve(this.tokens);<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+export class Token extends TreeItem {<br/>
+&nbsp;&nbsp;locations: TokenLocation[];<br/>
+&nbsp;&nbsp;constructor(name: string, locations: TokenLocation[]) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;super(name, TreeItemCollapsibleState.Collapsed);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.locations = locations;<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;children() : Promise&lt;TokenLocation[]&gt; {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return Promise.resolve(this.locations);<br/>
+&nbsp;&nbsp;}<br/>
+};<br/>
+<br/>
+export class TokenLocation extends TreeItem {<br/>
+&nbsp;&nbsp;constructor(where: string) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;super(where, TreeItemCollapsibleState.None);<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;children() : Promise&lt;Token[]&gt; {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return Promise.resolve([]);<br/>
+&nbsp;&nbsp;}<br/>
+};<br/>
+</span>
+</blockquote>
+In the provider, we need to make three sets of changes.  First, we need to change the signatures of the provider and all the methods to enable all three <tt>TreeItem</tt> types to be returned.  The second, and most important, change is that in the <tt>getChildren</tt> method, when an element is provided, we must ask that element for its children.  And finally, because we are hacking things together, we must update the constructor to provide the appropriate tokens.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+import { Event, ProviderResult, TreeDataProvider, TreeItem } from "vscode";<br/>
+import { ProjectTokens, Token, TokenLocation } from "./tokenlocation";<br/>
+import * as vscode from 'vscode';<br/>
+<br/>
+export class TokensProvider implements TreeDataProvider&lt;ProjectTokens | Token | TokenLocation&gt; {<br/>
+&nbsp;&nbsp;locations: ProjectTokens[];<br/>
+&nbsp;&nbsp;constructor() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this.locations = [];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (vscode.workspace.workspaceFolders == null)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;const tmp = [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;new Token("List", [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;new TokenLocation("46.2"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;new TokenLocation("53.1")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;new Token("Map", [<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;new TokenLocation("15.7"),<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;new TokenLocation("28.9")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;])<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var wf=0;wf&lt;vscode.workspace.workspaceFolders.length;wf++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.locations.push(new ProjectTokens(vscode.workspace.workspaceFolders[wf], tmp));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;onDidChangeTreeData?: Event&lt;ProjectTokens | Token | TokenLocation | null | undefined&gt; | undefined;<br/>
+&nbsp;&nbsp;getChildren(element?: ProjectTokens | Token | TokenLocation | undefined): ProviderResult&lt;ProjectTokens[] | Token[] | TokenLocation[]&gt; {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!element) { // it wants the top list<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (!this.locations) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return Promise.resolve([]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;} else {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return Promise.resolve(this.locations);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;} else {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return element.children();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;getTreeItem(element: ProjectTokens | Token | TokenLocation): TreeItem {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return element;<br/>
+&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;getParent?(element: ProjectTokens | Token | TokenLocation): ProviderResult&lt;ProjectTokens | Token | TokenLocation&gt; {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;throw new Error("Method not implemented.");<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<h2>The back end
+</h2>
+Now it's time to turn our attention to the back end and how we can generate this data on the server side and pass it across.  You may recall (or, if you're more like me, may not - I had to go and look at the code) that the communication between client and server is handled by a language client (called <tt>client</tt> in <tt>extension.ts</tt>).<br/>
+<br/>
+Now, the key to doing this is to be able to send a command across from the client to the server when we would otherwise generate the data ourselves - i.e. in the constructor of the data provider.  But what message should we send?  The documentation doesn't seem wildly clear on this, but it would seem that we can repurpose  <a href='https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#workspace_executeCommand'>executeCommand</a> for this purpose.  The documentation states that "usually" this will return an <tt>applyEdit</tt> message, but it seems entirely possible that we could return something else - maybe "hello, world"?  Let's give it a try, shall we?<br/>
+<br/>
+First things first: we need to pass the <tt>client</tt> to the token provider, and that in turn means that we need to move the declaration down to the bottom.  There are a couple of other caveats here: because we are going to call a method in <tt>client</tt>, we need to wait to make sure that it has initialized, so we attach this code to its <tt>onReady</tt> method.  And because this call is asynchronous, we will want to call <tt>await</tt>, so it cannot be located in the constructor, so we need to move it out into a separate method.  Note that because of this, the constructor could be outside the <tt>onReady</tt> callback if you needed to store it somewhere; I don't, and it looks neater to me all grouped together.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;client.onReady().then(() =&gt; {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;const tokensProvider = new TokensProvider();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tokensProvider.loadTokens(client);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;window.registerTreeDataProvider('ignorantTokens', tokensProvider);<br/>
+&nbsp;&nbsp;});<br/>
+</span>
+</blockquote>
+Inside the <tt>tokensprovider</tt>, we need to call <tt>sendRequest</tt> specifying that we want an <tt>ExecuteCommandRequest</tt> and providing a unique string as the command identifier and then any arguments we might want (in this case the URI of the workspace folder).  When we get the response back, we need to process it but this is left as an exercise for the reader.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;async loadTokens(client: LanguageClient) : Promise&lt;undefined&gt; {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (vscode.workspace.workspaceFolders == null)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var wf=0;wf&lt;vscode.workspace.workspaceFolders.length;wf++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;let uri = vscode.workspace.workspaceFolders[wf].uri.toString();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;const result = await client.sendRequest(ExecuteCommandRequest.type, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;command: 'java.lsp.requestTokens',<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;arguments: [ uri ]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;})<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;// this.locations.push(new ProjectTokens(vscode.workspace.workspaceFolders[wf], result));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+</span>
+</blockquote>
+On the back end, we need to make two changes.  First, we need to say that we now support <tt>executeCommand</tt> and to list the unique command identifiers we support.  Then, in the <tt>WorkspaceService</tt>, we need to provide a trivial implementation of the command execution - in this case, returning "hello, world".<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ServerCapabilities capabilities = new ServerCapabilities();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ExecuteCommandOptions requestTokens = new ExecuteCommandOptions(Arrays.asList("java.lsp.requestTokens"));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;capabilities.setExecuteCommandProvider(requestTokens);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return new WorkspaceService() {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;@Override<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public CompletableFuture&lt;Object&gt; executeCommand(ExecuteCommandParams params) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;System.err.println("execute command called for " + params.getArguments().get(0));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return CompletableFuture.completedFuture("hello, world");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+I thought that was all I needed to do, but it turns out that it's important to take the final step of updating the list, because we need to make sure that we send notifications when we do.<br/>
+<br/>
+I had commented earlier about the <tt>Event</tt> object that was part of the interface and I wasn't quite sure what to do about it.  The answer would appear to be that it is an idiom that you define another, similar object called an <tt>EventEmitter</tt> and then wire up the <tt>Event</tt> to be the <tt>event</tt> field of this, and then to call the <tt>fire()</tt> method on the <tt>EventEmitter</tt> when you want to the tree to be updated.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;this.locations.push(new ProjectTokens(vscode.workspace.workspaceFolders[wf], result));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;this._onDidChangeTreeData.fire();<br/>
+&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;private _onDidChangeTreeData: vscode.EventEmitter&lt;ProjectTokens | Token | TokenLocation | null | undefined&gt; = new vscode.EventEmitter&lt;ProjectTokens | Token | TokenLocation | null | undefined&gt;();<br/>
+&nbsp;&nbsp;readonly onDidChangeTreeData: vscode.Event&lt;ProjectTokens | Token | TokenLocation | null | undefined&gt; = this._onDidChangeTreeData.event;<br/>
+</span>
+</blockquote>
+In order to support this, I had to change "hello, world" to be an empty JSON array:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;public CompletableFuture&lt;Object&gt; executeCommand(ExecuteCommandParams params) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;System.err.println("execute command called for " + params.getArguments().get(0));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return CompletableFuture.completedFuture(new JsonArray());<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+<h2>Exercise
+</h2>
+As I always go back and read my own work, I also have to follow through on the exercise of wiring up the dots.  I'm not going to bore you with the details here, but you can check it out in the repository (tag <tt>VSCODE_SIDEVIEW_EXERCISE</tt>).<br/>
+<h2>Conclusion
+</h2>
+It is possible to create side views in VSCode and populate them from a repository of information that can be found on the server side.<br/>
+<br/>
+Late in the game, I also came across  <a href='this article'>​​https://code.visualstudio.com/api/extension-guides/tree-view</a> which contains explanations for some of the things I found confusing while doing this work.  It might be worth a read.<br/>

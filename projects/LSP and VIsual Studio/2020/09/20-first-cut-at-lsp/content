@@ -1,0 +1,60 @@
+<br/>
+Building on my previous research, I'm ready to try and do something with VSCode and LSP.<br/>
+<br/>
+The place to start is by seeing if we can get some existing sample code to build and run.  Let's try that.<br/>
+<h1>Doing something</h1>
+Based on my previous research, I decided to start by checking out Adam Voss' LanguageServer over Java example:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+git clone https://github.com/adamvoss/vscode-languageserver-java-example.git<br/>
+</span>
+</blockquote>
+Given that this was based on a Microsoft sample, I checked this out too:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+git clone https://github.com/microsoft/vscode-languageserver-node-example.git<br/>
+</span>
+</blockquote>
+But then, reading the <tt>README</tt>, it transpires that in the meantime, Microsoft have deprecated this (actually, quite a long time ago).  Looking at the replacements, it looks to me not so much that the technology has changed as that Microsoft have moved from their samples from separate repositories to a "mono repo".  Anyway, I went ahead and checked that out, too.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+git clone https://github.com/Microsoft/vscode-extension-samples<br/>
+</span>
+</blockquote>
+This seems to have a number of samples within it, so which one should we pick?  It seems that the most basic one is <tt>helloworld-sample</tt>, so let's start there.  There appears to be some level of  <a href='https://code.visualstudio.com/api/get-started/your-first-extension'>"getting started"</a> documentation available, although it doesn't start with checking out this repository but using some complicated mechanism to generate your own, and seems to overly complicate matters.  But based on all of this, including the instructions in the <tt>README</tt>, which also seemed a little confusing, this worked for me.<br/>
+<ul>
+  <li>In a terminal, <tt>cd</tt> into the <tt>helloworld-sample</tt> directory<br/>
+  <li>Run <tt>npm i</tt><br/>
+  <li>In VSCode, select "File &gt; New Window" and then "Open Folder…" and then select the "helloworld-sample" directory<br/>
+  <li>From here, push <tt>F5</tt> or select "Run &gt; Start Debugging"<br/>
+  <li>A new window opens<br/>
+</ul>
+Now, I haven't (and probably won't) dig into what this extension does, because at the moment I'm not interested, but it offers a new command you can run by doing <tt>CMD-SHIFT-P</tt> and typing <tt>Hello World</tt>.  This pops up a message in the bottom right corner of the window.  OK, very good, we have something working.  Close both the VSCode windows (not saving whatever it was we hadn't changed) and we are back to where we started.<br/>
+<h1>Working with LSP</h1>
+It seems like the sample closest to what I had been looking at before is the <tt>lsp-sample</tt>.  So let's repeat the above process to see if we can make this sample work as well.<br/>
+<ul>
+  <li>In a terminal, <tt>cd</tt> into the <tt>lsp-sample</tt> directory<br/>
+  <li>Run <tt>npm i</tt><br/>
+  <li>In VSCode, select "File &gt; New Window" and then "Open Folder…" and then select the "lsp-sample" directory<br/>
+  <li>From here, push <tt>F5</tt> or select "Run &gt; Start Debugging"<br/>
+  <li>A new window opens<br/>
+</ul>
+The documentation says that you need to open a file in the "'plain text' language mode" but I have no idea how to open a file in a particular language mode.  So I guessed that what it means is open a file that doesn't have an extension that it recognizes.  Fortunately, I have a fair few of those, so I tried one.  The important thing seems to be to find a file which does not already have a built in language server in VSCode (e.g. <tt>.js</tt> or <tt>.ts</tt> files are a bad choice).<br/>
+<br/>
+The sample appears to have three features: if you type a 'J' or a 'T' it will offer the completions "JavaScript" and "TypeScript" respectively; meanwhile, if you type an "identifier" that starts with at least two uppercase letters, it flags an error.<br/>
+<br/>
+OK, that seems to do what I want, except it does it entirely inside <tt>node</tt>, whereas I want to be delegating all the hard work to Java.  There doesn't seem to be an official sample that does that, so I think I'm back to rolling my own based on the model I have from Adam Voss.<br/>
+<h1>Syntax Highlighting</h1>
+At this point, it seems worth going on a diversion to look into syntax highlighting.  As I noted last time, syntax highlighting is handled differently to the language features that depend on LSP and is handled using regular expressions entirely on the client side.<br/>
+<br/>
+Strangely, there doesn't seem to be a sample that specifically addresses this; I'm not sure why.  There are three samples, however, which do include syntax highlighting of which <tt>contentprovider-sample</tt> seems to be the simplest.  This is actually a sample about how you can <i>generate</i> documents and display them in an editor window; the syntax highlighting is just an adjunct that is there in order to make the generated document "look good" (and possibly to define regions to which affordances can be added).<br/>
+<br/>
+Syntax highlighting is covered thoroughly  <a href='https://code.visualstudio.com/api/language-extensions/syntax-highlight-guide'>in the documentation</a> but the thrust is that you need to add a "contribution point" into the <tt>package.json</tt> file that defines the grammars for the languages you want to define (you also need to define a "languages" contribution point which identifies the languages based on file extensions, but I think that is fairly much a given here).  The basic idea is that you identify regions of text and associate each of them with a "scope" (the word scope implies, I believe accurately, that the regions can nest within other regions).  In the contribution point, you specify a list of bindings, each of which identifies a language, the path to a JSON grammar file (relative to the extension directory) and the root scope for the language.<br/>
+<br/>
+The JSON grammar file defines an object representing the grammar of the language.  Within this, there appears to be duplication of the <tt>scopeName</tt>.  Since we are referencing the grammar file by name, I don't see how these two can be different, yet both seem to be needed, which is my definition of duplication.  The other two values are <tt>patterns</tt> which is a list of pattern names which can appear at the top level, and <tt>repository</tt> which amounts to the complete set of productions for the grammar.  These can, of course, be recursive, and the upshot is that each identified pattern in the grammar has a chain of matching rules (or scope) which enables VSCode to apply the appropriate themes.<br/>
+<br/>
+The themes can likewise be introduced as extensions, and the <tt>theme-sample</tt> shows how this can be done.  It would seem that Microsoft for some reason have adopted much of this from  <a href='https://macromates.com/'><tt>TextMate</tt></a> and largely expect you to have existing TextMate themes that you wish to reuse.  There does appear to be an alternative scheme for  <a href='https://code.visualstudio.com/api/extension-guides/color-theme#create-a-new-color-theme'>defining a new color scheme</a> which would be compatible with the grammar.<br/>
+<br/>
+These grammar JSON files do not look easy to define.  Since I  <a href='https://ignorancemaybestrength.blogspot.com/2019/07/experiments-with-formal-grammars.html'>already have a machine-readable formal grammar</a> for my language, I'm sure I will just end up writing one more tool to convert that into a set of regular expressions for syntax highlighting.  It would appear that somebody at or connected with Microsoft has done something similar to generate some of their examples.<br/>
+<h1>Conclusion</h1>
+Well, I still haven't written any code.  But I am starting to get closer to knowing what it is that I need to do, so next time out I'm going to start by copying across parts of these various samples and trying to get something which does an amalgam of them: register a language, syntax highlighting, themes and start a Java LSP server.<br/>

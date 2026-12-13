@@ -1,0 +1,274 @@
+<br/>
+I'll often approach software from the top down, but often from the bottom up.<br/>
+<br/>
+I'm sure there's a lot of interestingly psychology behind this, but I think the simple answer is that it tells you where my focus is.  On this occasion my focus is very much on the technology - and particularly on Neptune - and writing an application at all is not very interesting.<br/>
+<br/>
+But I still <i>think</i> in terms of the application, sketch all of the code from the browser downwards in my head, until I figure out what the eventual method/lambda call would be.  So right now I am thinking about a user, who, having logged in (i.e. we have their <tt>Username</tt>) wants to see the current prices of all the stocks they are watching.<br/>
+<br/>
+In order to do this, we need to follow all the <tt>Watching</tt> relationships from the given user, then go back and look up the keys in Dynamo.  It is obviously the first of these that is more interesting, but let's do both.<br/>
+<br/>
+Going back to the cheat sheet, we can look at the code to  <a href='https://neo4j.com/docs/cypher-cheat-sheet/5/all/#_match'>match a relationship</a>; I think the closest thing they have to what I want is:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+MATCH (:Movie {title: 'Wall Street'})&lt;-[:ACTED_IN]-(actor:Person)<br/>
+RETURN actor.name AS actor<br/>
+</span>
+</blockquote>
+So I want something like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+MATCH (:User {username: "user008"})-[:watching]-&gt;{s:Stock}<br/>
+RETURN stock.symbol AS symbol<br/>
+</span>
+</blockquote>
+I think I can try this using curl and debug it there:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ curl -k   https://user-stocks.cluster-ckgvna81hufy.us-east-1.neptune.amazonaws.com:8182/openCypher   -d 'query=MATCH (u:User {username:$username})-[r]-&gt;(s:Stock) RETURN u.username, s.symbol' -d 'parameters={"username": "user003"}'<br/>
+{<br/>
+&nbsp;&nbsp;"results": [{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "CWT5"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "AUOR"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "DRYM"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "PMA2"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "UDBO"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "GKXW"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "RTO2"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "IFC0"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "PFW9"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "POCG"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "ZKDI"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "IRI8"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "XEH1"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "UBD9"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "MAGS"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "OGCY"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "WUIU"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "DJBS"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "UPM6"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "ULB4"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "EUT6"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}, {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"u.username": "user003",<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"s.symbol": "LNRF"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}]<br/>
+}<br/>
+</span>
+</blockquote>
+So now let's try to put that in code.  We need a new main program to drive this, which I'll call <tt>stockprices</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"os"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"slices"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/neptune/internal/dynamo"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ignorance/neptune/internal/neptune"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(os.Args)&nbsp;&lt;&nbsp;2&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Printf("Usage:&nbsp;stockprices&nbsp;&lt;user&gt;")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;user&nbsp;:=&nbsp;os.Args[1]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;stocks,&nbsp;err&nbsp;:=&nbsp;neptune.FindWatchedStocks("user-stocks",&nbsp;user)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;len(stocks)&nbsp;==&nbsp;0&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("no&nbsp;stocks&nbsp;found\n")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;slices.Sort(stocks)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;prices,&nbsp;err&nbsp;:=&nbsp;dynamo.FindStockPrices("Stocks",&nbsp;stocks)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic</b>(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;s&nbsp;:=&nbsp;range&nbsp;stocks&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("%s:&nbsp;%d\n",&nbsp;s,&nbsp;prices[s])<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_STOCK_PRICES:neptune/cmd/stockprices/main.go
+</p>This calls the neptune engine to find all the stocks associated with the user specified in argument <tt>1</tt>, and then goes to dynamo to find the prices of all these stocks.  It then sorts the stocks by symbol and prints them out.<br/>
+<br/>
+Turning to the dynamo code, we have the query from above embedded into a new function <tt>FindWatchedStocks</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;neptune<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"context"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/aws"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/service/neptunedata"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;FindWatchedStocks(db&nbsp;string,&nbsp;user&nbsp;string)&nbsp;([]string,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;svc,&nbsp;err&nbsp;:=&nbsp;openNeptune(db)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;query&nbsp;:=&nbsp;`<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;MATCH&nbsp;(u:User&nbsp;{username:$username})-[r]-&gt;(s:Stock)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;RETURN&nbsp;u.username,&nbsp;s.symbol<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;`<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;params&nbsp;:=&nbsp;fmt.Sprintf(`{"username":&nbsp;"%s"}`,&nbsp;user)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;linkQuery&nbsp;:=&nbsp;neptunedata.ExecuteOpenCypherQueryInput{OpenCypherQuery:&nbsp;aws.String(query),&nbsp;Parameters:&nbsp;aws.String(params)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;svc.ExecuteOpenCypherQuery(context.TODO(),&nbsp;&amp;linkQuery)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;results,&nbsp;err&nbsp;:=&nbsp;unpack(out.Results)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ret&nbsp;[]string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;m&nbsp;:=&nbsp;range&nbsp;results&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;=&nbsp;append(ret,&nbsp;m["s.symbol"].(string))<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_STOCK_PRICES:neptune/internal/neptune/findStocks.go
+</p>I'm not really sure what to say about this, except it is an embedding in Go of the query (with parameters) I showed above.  We then go through all the results and extract the fields <tt>s.symbol</tt> and build a list.  The user is the same in all the entries because we specified that in the query parameters.<br/>
+<br/>
+We then pass this list to the <tt>FindPrices</tt> function in the dynamo package:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;dynamo<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"context"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"strconv"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/service/dynamodb"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"<br/>
+)<br/>
+<br/>
+<b>func</b>&nbsp;FindStockPrices(table&nbsp;string,&nbsp;stocks&nbsp;[]string)&nbsp;(map[string]int,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;svc,&nbsp;err&nbsp;:=&nbsp;openDynamo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;keys&nbsp;[]map[string]types.AttributeValue<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;attrs&nbsp;[]string<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;s&nbsp;:=&nbsp;range&nbsp;stocks&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;key&nbsp;:=&nbsp;make(map[string]types.AttributeValue)<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;key["Symbol"]&nbsp;=&nbsp;&amp;types.AttributeValueMemberS{Value:&nbsp;s}<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;keys&nbsp;=&nbsp;append(keys,&nbsp;key)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;attrs&nbsp;=&nbsp;append(attrs,&nbsp;"Symbol",&nbsp;"Price")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tableRequest&nbsp;:=&nbsp;make(map[string]types.KeysAndAttributes)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tableRequest[table]&nbsp;=&nbsp;types.KeysAndAttributes{Keys:&nbsp;keys,&nbsp;AttributesToGet:&nbsp;attrs}<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;out,&nbsp;err&nbsp;:=&nbsp;svc.BatchGetItem(context.TODO(),&nbsp;&amp;dynamodb.BatchGetItemInput{RequestItems:&nbsp;tableRequest})<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret&nbsp;:=&nbsp;make(map[string]int)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;x&nbsp;:=&nbsp;range&nbsp;out.Responses[table]&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sym&nbsp;:=&nbsp;x["Symbol"].(*types.AttributeValueMemberS).Value<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;price&nbsp;:=&nbsp;x["Price"].(*types.AttributeValueMemberN).Value<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret[sym],&nbsp;err&nbsp;=&nbsp;strconv.Atoi(price)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;ret,&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>NEPTUNE_STOCK_PRICES:neptune/internal/dynamo/findPrices.go
+</p>This looks complicated, but that's only because the Dynamo API is so awful.  For efficiency, we want to fetch all of the stock prices together, which involves a <tt>BatchGetItem</tt> call.  This obviously requires multiple keys, but instead of just taking a list, it insists on having it carefully constructed.  I'm sure there's a reason that applies to cases I have never considered.<br/>
+<br/>
+Separately, it wants a list of attributes that you want to recover.  For some reason, it doesn't (as far as I can see) give you the key back, so you have to say that you want the key fields (<tt>Symbol</tt>) as well as the attribute we want (<tt>Price</tt>).<br/>
+<br/>
+And then we receive back a list of <tt>Responses</tt> (which I think of as <tt>Row</tt>s, but are more properly <tt>Document</tt>s).  Each of these has an entry for each of the attributes requested, so we need to extract the <tt>Symbol</tt> and the <tt>Price</tt> and then we can build a map.<br/>
+<br/>
+And when we've finished, we get this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+$ cmd/stockprices/stockprices user003<br/>
+AUOR: 313<br/>
+CWT5: 189<br/>
+DJBS: 456<br/>
+DRYM: 150<br/>
+EUT6: 181<br/>
+GKXW: 329<br/>
+IFC0: 355<br/>
+IRI8: 478<br/>
+LNRF: 322<br/>
+MAGS: 371<br/>
+OGCY: 434<br/>
+PFW9: 415<br/>
+PMA2: 190<br/>
+POCG: 477<br/>
+RTO2: 428<br/>
+UBD9: 424<br/>
+UDBO: 180<br/>
+ULB4: 105<br/>
+UPM6: 239<br/>
+WUIU: 257<br/>
+XEH1: 173<br/>
+ZKDI: 183<br/>
+</span>
+</blockquote>
+<h2>Conclusion
+</h2>
+We have been able to traverse the relationship graph in Neptune and then use the responses from that to identify the current stock prices. It's easy to imagine how this could be shown in a web app (or on a command line tool).<br/>

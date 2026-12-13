@@ -1,0 +1,69 @@
+Time to move on to a new project.&nbsp; We're going to start with a simple goal: can we play a random video I happen to have on a server?&nbsp; My reading through the manual suggests it should be quite easy to play a video located on an internet server providing it isn't behind any kind of security.<br />
+<h2>
+Creating a Project</h2>
+The first step is to create a new project using the Eclipse new project wizard.&nbsp; This done, we need to add some poster and splash screen images.&nbsp; The poster images are three different resolutions of the image that appears in the channel view.&nbsp; The splash screen images are the ones that appear when the application launches.<br />
+<br />
+Based on the Hello, World sample, we can see that the sizes are as follows:<br />
+<br />
+SD (low resolution)<br />
+poster 214x144<br />
+splash 720x480<br />
+<br />
+HD (high definition)<br />
+poster 290x218<br />
+splash 1280x720<br />
+<br />
+FHD (full high definition)<br />
+poster 540x405<br />
+splash 1920x1080<br />
+<br />
+Presumably at some point a 4K resolution will be added.<br />
+<br />
+I'm not really a graphical person, so I just took an image I already had and stretched it this way and that in order to "make it fit", not worrying too much about the aspect ratios.&nbsp; I created these and put them in a new "images" folder under the project root.&nbsp; In the Hello, World sample, the posters are PNG and the splash screens are JPG.&nbsp; I'm not sure if there's a good reason for that, but I copied it anyway<sup>1</sup>.<br />
+<br />
+I then opened the manifest in Eclipse and used the "visual" mode to select these images.<br />
+<h2>
+The Main Script</h2>
+<div>
+Looking at the Hello, World sample again, I don't really see a lot different between the Main code there and what I (think I) want to do.&nbsp; So I'm just going to copy it over into my project, delete some of the random bits and change the Scene name from "HelloWorld" to "PlayVideo" which is what I'm going to call my component.</div>
+<h2>
+The Scene</h2>
+<div>
+Under components, I'm going to create a new XML file called <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">playvideo.xml</span> which is going to define the layout for the screen.&nbsp; This is obviously based on the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">helloworld.xml</span> example, but it is going to differ considerably more than the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">Main.brs</span> script.</div>
+<div>
+<br /></div>
+<div>
+As I understand it, the component I really want to use is <a href="https://developer.roku.com/docs/references/scenegraph/media-playback-nodes/video.md" style="font-family: &quot;Courier New&quot;, Courier, monospace;">Video</a><span style="font-family: &quot;times&quot; , &quot;times new roman&quot; , serif;">.&nbsp; Reading the documentation, it seems to me that this, in turn, depends on being provided with some "content".&nbsp; So we need to create two nodes, one to identify the content and one to actually configure a video player.&nbsp; Biting it all off in one go, we end up with this:</span></div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;"><b>&lt;component name="PlayVideo" extends="Scene"&gt;<br /> &nbsp; &nbsp; &lt;children&gt;<br />&nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;&lt;ContentNode id="damian"<br />&nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;url="http://www.gmmapowell.com/downloads/Damian2018.mp4"<br />&nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;streamFormat="mp4"<br />&nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;/&gt;<br />&nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;&lt;Video id="playit"<br /> &nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;content="damian"<br />&nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;control="play"<br />&nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;width="0"<br /> &nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;height="0"<br /> &nbsp; &nbsp;&nbsp;&nbsp; &nbsp;&nbsp;/&gt;<br />&nbsp; &nbsp;&nbsp;&lt;/children&gt;</b></span></blockquote>
+<div>
+<span style="font-family: &quot;times&quot; , &quot;times new roman&quot; , serif;">As before, we have a main component that extends a Scene.&nbsp; Within that, we have two nodes: the first is the content node; the other is the video node.</span></div>
+<div>
+<span style="font-family: &quot;times&quot; , &quot;times new roman&quot; , serif;"><br /></span></div>
+<div>
+<span style="font-family: &quot;times&quot; , &quot;times new roman&quot; , serif;">The content node needs an </span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">id</span><span style="font-family: &quot;times&quot; , &quot;times new roman&quot; , serif;"> so that the video node can reference it.&nbsp; The other two fields identify the video and the stream format.</span></div>
+<div>
+<span style="font-family: &quot;times&quot; , &quot;times new roman&quot; , serif;"><br /></span></div>
+<div>
+<span style="font-family: &quot;times&quot; , &quot;times new roman&quot; , serif;">The video node has an </span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">id</span><span style="font-family: &quot;times&quot; , &quot;times new roman&quot; , serif;">, which I'm not using yet, along with a reference to the content node.&nbsp; The document states that specifying </span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">width</span><span style="font-family: &quot;times&quot; , &quot;times new roman&quot; , serif;"> and </span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">height</span><span style="font-family: &quot;times&quot; , &quot;times new roman&quot; , serif;"> as 0 will cause the video to take up the entire screen.&nbsp; It's not clear what other properties need to be set, so I specified the </span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">control</span><span style="font-family: &quot;times&quot; , &quot;times new roman&quot; , serif;"> field to be </span><span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;">play</span><span style="font-family: &quot;times&quot; , &quot;times new roman&quot; , serif;">, since I want the video to play.</span></div>
+<div>
+<span style="font-family: &quot;times&quot; , &quot;times new roman&quot; , serif;"><br /></span></div>
+<div>
+<span style="font-family: &quot;times&quot; , &quot;times new roman&quot; , serif;">The script portion is a lot simpler:</span></div>
+<blockquote class="tr_bq">
+<span style="color: blue; font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace;"><b>function init()<br />&nbsp; m.top.setFocus(true)<br />end function</b></span></blockquote>
+This just simply sets the focus.<br />
+<h2>
+Good News and Bad News</h2>
+On the upside, when I tried exporting this, I saw the splash screen and then it moved on to a video play screen and said it was downloading the video.<br />
+<br />
+Unfortunately, it made no further progress.&nbsp; It would seem that it is struggling to download the video.&nbsp; But why?<br />
+<br />
+Something is obviously wrong.&nbsp; Now comes the big question: how do I figure out what is wrong?&nbsp; Is there a debugger?&nbsp; Logging?<br />
+<h2>
+Summary</h2>
+<div>
+Starting from scratch, I was able to build up a video player project that reached 90% of the goals I had for it - except actually working.<br />
+<br /></div>
+<hr />
+<sup>1</sup> Further investigation revealed that there is no apparent reason for this.  Both PNG and JPG work fine.

@@ -1,0 +1,605 @@
+I am going to rattle through a very simple first version of the <tt>ledgerclient</tt> and <tt>chainledger</tt> node.  The purpose of this is to get to a point where we have a client that can create and sign a message and upload it to a server.  It may at first seem we have achieved a lot here; we really haven't.<br/>
+<h2>The Client
+</h2>
+I'm going to start with the client, in large part because it's a nice simple thing.  I'm going to present the client files one at a time, in their entirety, with commentary among the various parts.<br/>
+<h3>cmd/ledgerclient/main.go
+</h3>
+The first section of the file is mainly boilerplate.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"hash/maphash"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/url"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/api"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/client"<br/>
+)<br/>
+</span>
+</blockquote>
+The <tt>package</tt> statement identifies the package that this file claims to be in. In order to become a command executable, it must be declared as being in the package <tt>main</tt>; if you don't do this the function <tt>main()</tt> will be flagged as not being used anywhere.<br/>
+<br/>
+The <tt>import</tt> statement lists all the other packages which are going to be used in this file.  If a package is going to be used, it must be listed and, conversely, if it is listed it must be used.<br/>
+<br/>
+The <tt>fmt</tt> package is where Go places things like <tt>Printf</tt>, which will be using to confirm that we have submitted a transaction.  We will be using the <tt>hash/maphash</tt> package to generate an acceptable hash to submit as the (alleged) hash of the contents of the document we are submitting.  <tt>log</tt> contains all the statements to do logging and <tt>net/url</tt> contains the definition of the <tt>URL</tt> struct which we will be using everywhere to validate our strings are valid URLs.<br/>
+<br/>
+The main module delegates most of its work to two <i>internal</i> packages (i.e. packages elsewhere in this same project), <tt>api</tt> and <tt>client</tt>.  We will cover those when we get there.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;repo,&nbsp;e1&nbsp;:=&nbsp;client.MakeMemoryRepo()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e1&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(e1)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;uid&nbsp;:=&nbsp;"https://user1.com/"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;uu,&nbsp;e2&nbsp;:=&nbsp;url.Parse(uid)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e2&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(e2)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;e3&nbsp;:=&nbsp;repo.PrivateKey(uu)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e3&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>panic(e3)</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+As is the case with most C-based languages, <tt>go</tt> defines a function called <tt>main</tt> which is the entry point for the entire program.  These opening lines show the basic setup of the client.  We create an internal repository for things to do with users and nodes (the client and node respositories will be similar, but will be different).  For now, we are just using this to hide the details of creating and managing the initial user's private key, but in the log run will store more and more information in there.  For now, we are not using any external sources of information (e.g. command line arguments) but we will come back and do that later.<br/>
+<br/>
+One such thing that should be an argument is the submitting user id, which is hardcoded to be <tt>https://user1.com/</tt>.  I am using URLs as IDs for the simple reason that they have some structure and it makes it easy to have user ids with given relationships.  In the long run, I expect that I will want this to be "real" URLs that return a JSON document that describes the user's key information, such as the public key for their signing key.<br/>
+<br/>
+And then we ask the repository for the private key for the current user.  Note that the repository is not going to have ALL the private keys for ALL the users; any given instantiation of the client repository will probably only have ONE private key (for the given user), although it is not going to be a hardwired constraint (mainly because I want to violate it in order to build a stress test).  Ultimately, I expect the repository to read from files, databases or something like Amazon SSM parameters, depending on the deployment environment.  In that case, you have access to whatever would be available.<br/>
+<br/>
+Here in this code it is possible to see how much of the code is dominated by error handling in the absence of exception handling.  I am optimistic that in the fullness of time I will become better at dealing with this and it will look less ugly.<br/>
+<br/>
+One of the things that this does surface, however, is just how many things can go wrong, and it does (to a certain extent) force you to think about them.  I'm not really sure what to do with any of these errors - for now, at least, nothing should go wrong here, because I am not depending on either external data or external services.  I used the <tt>panic</tt> command because I saw it and thought it probably did what I wanted here: made it clear there was a problem.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;cli,&nbsp;err&nbsp;:=&nbsp;client.NewSubmitter("http://localhost:5001",&nbsp;uid,&nbsp;pk)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+In order to connect to the server, we need a "transaction submitter".  This is a module which takes the URL of a node to connect to, a the URL id of a user who is going to be submitting the transactions, and their private key.  It is then ready to submit all of the transactions on their behalf.<br/>
+<br/>
+If anything goes wrong, the error is logged and the main function returns.  This is subtly different handling from the above, which is because there really are a number of things that can go wrong here, most notably that the server isn't running.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;h&nbsp;maphash.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;h.WriteString("hello,&nbsp;world")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx,&nbsp;err&nbsp;:=&nbsp;api.NewTransaction("http://tx.info/msg1",&nbsp;&amp;h)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;tx.SignerId("https://user2.com")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;=&nbsp;cli.Submit(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Fatal(err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+The rest of the code comes here in a rush, in which we create a new transaction message which is defined by the URL <tt>http://tx.info/msg1</tt> and for which we provide the hash of the alleged contents "hello, world".  As I said in the design, it is not assumed that either the client or the server can read the URL, and indeed it may not exist, so the URL and the hash must both be provided.<br/>
+<br/>
+Before the message can be hashed and signed, the transaction must be given a list of <b>all</b> the users who will sign it.  Now, obviously, it is not possible for any one user to sign for all the parties, so the transaction will only have one signature - for the submitting party - and, given that the current party <b>is</b> submitting it, the submitting user does not need to explicitly provide their user id.<br/>
+<br/>
+Finally, by calling <tt>Submit</tt>, on the <tt>cli</tt> reference (the submitter), the transaction is signed and uploaded to the server.<br/>
+<br/>
+All of these methods can reasonably fail, but even so, all I'm doing is logging the errors.  In the fullness of time, I probably want to revisit at least the most common errors.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("submitted&nbsp;transaction:&nbsp;%v",&nbsp;tx)<br/>
+}<br/>
+</span>
+</blockquote>
+Finally, if all went well, we report to the user that the transaction was (successfully) submitted.<br/>
+<h3>internal/client/submit.go
+</h3>
+The usual boilerplate starts us off:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;client<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rsa"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/http"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/url"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/api"<br/>
+)<br/>
+</span>
+</blockquote>
+Now, I'm new to Go, so I'm going to cause offence and say we are going to declare a <tt>class</tt>.  It's not a class, it's a struct, and you are (I am) going to hobble yourself if you thing that classes and <tt>struct</tt>s are the same thing (in either direction).  But anyway, we are going to declare a class to submit transactions to the server.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Submitter&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;node&nbsp;*url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;iam&nbsp;&nbsp;*url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk&nbsp;&nbsp;&nbsp;*rsa.PrivateKey<br/>
+}<br/>
+</span>
+</blockquote>
+This declares a <tt>struct</tt> with three fields.  Because the field names start with lowercase letters, they are all <i>private</i> fields, which means that they can be seen in the methods in this file, but not elsewhere (I think, I'm not entirely sure what the rules are).<br/>
+<br/>
+The three fields are:<br/>
+<ul>
+  <li><tt>node</tt> is the URL of the server we are intending to connect to;
+  <li><tt>iam</tt> is the URL which identifies the submitting user;
+  <li><tt>pk</tt> is the private signing key of the submitting user.
+</ul>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewSubmitter(node&nbsp;string,&nbsp;id&nbsp;string,&nbsp;pk&nbsp;*rsa.PrivateKey)&nbsp;(*Submitter,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;nodeAddr,&nbsp;e1&nbsp;:=&nbsp;url.Parse(node)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e1&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;e1<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;iam,&nbsp;err&nbsp;:=&nbsp;url.Parse(id)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;Submitter{node:&nbsp;nodeAddr,&nbsp;iam:&nbsp;iam,&nbsp;pk:&nbsp;pk},&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+Go does not have constructors as such.  Instead a new instance of a struct is created using the syntax shown on the last line of this function: the <tt>struct</tt> name, followed by field assignments in curly braces.  The equivalent to constructors are the kind of functions shown here, which take arguments and then create the appropriate object.  So here, we have a function that takes <tt>string</tt> versions of <tt>node</tt> and user <tt>id</tt>, and confirms that they are in fact valid urls before placing them in a <tt>Submitter</tt> structure.<br/>
+<br/>
+Note that in order to return a <tt>*Submitter</tt>, we have to use the <tt>&amp;</tt> operator to convert an instance into a pointer (or some such technical language).<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(s&nbsp;*Submitter)&nbsp;Submit(tx&nbsp;*api.Transaction)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;e&nbsp;error&nbsp;=&nbsp;tx.Signer(s.iam)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;e<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;e&nbsp;=&nbsp;tx.Sign(s.iam,&nbsp;s.pk)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;e<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;json,&nbsp;e2&nbsp;:=&nbsp;tx.JsonReader()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e2&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;e2<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cli&nbsp;:=&nbsp;http.Client{}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;_,&nbsp;e3&nbsp;:=&nbsp;cli.Post(s.node.JoinPath("/store").String(),&nbsp;"application/json",&nbsp;json)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;e3<br/>
+}<br/>
+</span>
+</blockquote>
+This is how methods are defined and attached to a <tt>struct</tt>.  The parentheses after the <tt>func</tt> keyword indicate that there is a "target object" (i.e. the instance) which is implicit in the function call, but other than that has an argument name just like any other (there is no built-in <tt>this</tt> variable, although there would be nothing stopping you calling the variable here <tt>this</tt> or <tt>self</tt> everywhere if you wanted to).<br/>
+<br/>
+This first makes sure that the submitting user is listed as a <tt>Signer</tt>, and then uses their private key to <tt>Sign</tt> the key fields in this block.  Note that it is the responsibility of the <tt>Transaction</tt> code to make sure that all the users sign <b>exactly</b> the same block, although this first version of the code doesn't do that: we'll come back to that in a bit.<br/>
+<br/>
+Finally, the code submits a JSON version of the <tt>Transaction struct</tt> to the server.  Once again, it feels like the error handling stops me writing the fluid code I would want to; it is not clear to me how to put the <tt>tx.JsonReader()</tt> in the call to <tt>cli.Post</tt> because I cannot handle the error return.<br/>
+<h3>internal/api/transaction.go
+</h3>
+Once again, the boilerplate for completeness so that you can't say I don't show you everything.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;api<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"bytes"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rand"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rsa"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/sha512"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"encoding/json"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"hash"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"io"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/url"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/types"<br/>
+)<br/>
+</span>
+</blockquote>
+The purpose of the <tt>Transaction struct</tt> is to manage the lifecycle of a transaction on the client side for submission to a server.  It will also be stored on the server side until the server has one copy from each of the signatories.  We'll get to that later.  Quite a bit later.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Transaction&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ContentLink&nbsp;*url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ContentHash&nbsp;hash.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Signatories&nbsp;[]*types.Signatory<br/>
+}<br/>
+</span>
+</blockquote>
+A transaction consists of three things: the link to the content, <tt>ContentLink</tt>, the hash of said content <tt>ContentHash</tt> and the signature block <tt>Signatories</tt>.<br/>
+<br/>
+For now, I have made all of these public fields, but I think that just reflects the fact that I am still at the experimental phase: do not be surprised if they are made private at some point in the future.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;NewTransaction(linkStr&nbsp;string,&nbsp;h&nbsp;hash.Hash)&nbsp;(*Transaction,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;link,&nbsp;err&nbsp;:=&nbsp;url.Parse(linkStr)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;Transaction{ContentLink:&nbsp;link,&nbsp;ContentHash:&nbsp;h,&nbsp;Signatories:&nbsp;make([]*types.Signatory,&nbsp;0)},&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+Again, we have here a "constructor pattern" where <tt>NewTransaction</tt> is responsible for taking the expected arguments, validating them, and returning a pointer to the <tt>Transaction</tt> block.<br/>
+<br/>
+Note the use here of <tt>make</tt> to create a 0-length array of <tt>Signatory</tt> items.  We will add the signatories individually below, so for now we don't have any.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(tx&nbsp;*Transaction)&nbsp;SignerId(signerId&nbsp;string)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;signer,&nbsp;err&nbsp;:=&nbsp;types.OtherSignerId(signerId)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;tx.addSigner(signer,&nbsp;err)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(tx&nbsp;*Transaction)&nbsp;Signer(signerURL&nbsp;*url.URL)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;signer,&nbsp;err&nbsp;:=&nbsp;types.OtherSignerURL(signerURL)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;tx.addSigner(signer,&nbsp;err)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(tx&nbsp;*Transaction)&nbsp;addSigner(signer&nbsp;*types.Signatory,&nbsp;err&nbsp;error)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;tx.Signatories&nbsp;=&nbsp;append(tx.Signatories,&nbsp;signer)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+Each of the signers for the transaction needs to be identified.  During submission, the <tt>Signer</tt> method is called with the submitter's URL.  All the others need to be explicited added, as happens in <tt>main</tt>.<br/>
+<br/>
+The code here has two possible paths, with either with a string or a URL being passed in.  The appropriate method in the <tt>types</tt> module (see below) is called to obtain a <tt>Signatory</tt> struct, and then the common path in <tt>addSigner</tt> (its name begins with a lower case letter, because it's an internal method) is called to add the <tt>Signatory</tt> to the <tt>Transaction</tt>.<br/>
+<br/>
+The <tt>append</tt> function extends the array slice to make room for an additional element at the end, and then puts this new <tt>Signatory</tt> there.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(tx&nbsp;*Transaction)&nbsp;Sign(signerURL&nbsp;*url.URL,&nbsp;pk&nbsp;*rsa.PrivateKey)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;tx.doSign(signerURL,&nbsp;pk,&nbsp;nil)<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(tx&nbsp;*Transaction)&nbsp;doSign(signer&nbsp;*url.URL,&nbsp;pk&nbsp;*rsa.PrivateKey,&nbsp;e1&nbsp;error)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e1&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;e1<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;h,&nbsp;e2&nbsp;:=&nbsp;tx.makeSignableHash()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e2&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;e2<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sign,&nbsp;e3&nbsp;:=&nbsp;makeSignature(pk,&nbsp;h)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e3&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;e3<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;done&nbsp;:=&nbsp;false<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;_,&nbsp;signatory&nbsp;:=&nbsp;range&nbsp;tx.Signatories&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;signatory.Signer&nbsp;==&nbsp;signer&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;signatory.Signature&nbsp;=&nbsp;sign<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;done&nbsp;=&nbsp;true<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;!done&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("there&nbsp;is&nbsp;no&nbsp;signatory&nbsp;%v",&nbsp;signer)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(tx&nbsp;*Transaction)&nbsp;makeSignableHash()&nbsp;(hash.Hash,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;h&nbsp;=&nbsp;sha512.New()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;h.Write([]byte("hello,&nbsp;world"))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;h,&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;makeSignature(pk&nbsp;*rsa.PrivateKey,&nbsp;h&nbsp;hash.Hash)&nbsp;(*types.Signature,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sum&nbsp;:=&nbsp;h.Sum(nil)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;sig,&nbsp;err&nbsp;:=&nbsp;rsa.SignPSS(rand.Reader,&nbsp;pk,&nbsp;crypto.SHA512,&nbsp;sum,&nbsp;nil)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;ret&nbsp;types.Signature&nbsp;=&nbsp;sig<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;ret,&nbsp;nil<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+This is responsible for doing all of the work to create a signature - and even then it doesn't sign the right thing!<br/>
+<br/>
+The first method follows the same pattern as the block above in order to allow for a <tt>Sign</tt> method with just a string, but that method does not exist.<br/>
+<br/>
+The second method (<tt>doSign</tt>), first calls <tt>makeSignableHash</tt> to figure out what to sign, then calls <tt>makeSignature</tt> to sign that hash.  Finally, it scans through all the signatory blocks and finds the one whose signatory is the submitting user.  It is, of course, an error for there not to be one, and the <tt>fmt.Errorf</tt> is a special version of <tt>Printf</tt> which creates an error object.<br/>
+<br/>
+The <tt>makeSignableHash</tt> object is supposed to lay out and organise the contents of the <tt>Transaction</tt> object into a consistent block, regardless of how it was constructed, and then produce a SHA-512 hash of it.  At the moment, it does not do this, but rather hashes "hello, world".  We'll come back to that later.<br/>
+<br/>
+Finally, <tt>makeSignature</tt> takes a private key and the hash, and generates the <tt>Sum</tt> of the hash and calls <tt>SignPSS</tt> to sign it.  This is all very easy code to write, although I'm not 100% convinced I actually understand what I've done.  At some point we will write code on the server side to verify the signatures.  If it turns out that we encounter some problems, we will come back and revisit it.<br/>
+<br/>
+<tt>Signature</tt> is my own internal type (we'll see it below) and it is for all intents and purposes "the same as" <tt>[]byte</tt>, which is what we get back from <tt>SignPSS</tt>.  However, I cannot directly return the address of <tt>sig</tt> but have to first pass it to an explicitly typed variable <tt>ret</tt> before I can take the address.  I am sure that there are good reasons for this (that probably involve the word 'contravariance') but I do not know what they are yet.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(tx&nbsp;*Transaction)&nbsp;JsonReader()&nbsp;(io.Reader,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;json,&nbsp;err&nbsp;:=&nbsp;json.Marshal(tx)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;bytes.NewReader(json),&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;(tx&nbsp;*Transaction)&nbsp;String()&nbsp;string&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Sprintf("Tx[%s]",&nbsp;tx.ContentLink)<br/>
+}<br/>
+</span>
+</blockquote>
+Finally we have a couple of methods to return a <tt>Transaction</tt> in a readable format.  The <tt>JsonReader</tt> function simply marshals the transaction to JSON, which is  <a href='https://pkg.go.dev/encoding/json'>very nicely handled</a> in Go.<br/>
+<br/>
+Meanwhile the <tt>String</tt> function is just like a <tt>toString</tt> method in Java or JavaScript: for any given object, it will convert the contents to a string on demand.  This behaviour is defined by the <tt>Stringer</tt> interface, which <tt>Transaction</tt> implicitly implements by providing the <tt>String</tt> method.  Clever.<br/>
+<h3>internal/client/repo.go
+</h3>
+The client repository is a placeholder for a configurable information store which is intended to hold all of the information needed by the client.  For now, we are just using it as a place to hide the public/private key for a user.<br/>
+<br/>
+We start with the boilerplate:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;client<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rand"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"crypto/rsa"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/url"<br/>
+)<br/>
+</span>
+</blockquote>
+Because we will want to have many different ways of collecting the data, we are going to define <tt>ClientRepository</tt> as an <tt>interface</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;ClientRepository&nbsp;<b>interface</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;PrivateKey(user&nbsp;*url.URL)&nbsp;(*rsa.PrivateKey,&nbsp;error)<br/>
+}<br/>
+</span>
+</blockquote>
+For now, this interface is very simple, just allowing us to ask for the private key of a given user URL.<br/>
+<br/>
+Internally, we are going to store records about all the users in the system, which are in <tt>ClientInfo</tt> structs.  As I write this, I wonder if the name might want to change to <tt>UserInfo</tt>.  Don't be surprised if it does at some point.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;ClientInfo&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;user&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;*url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;privateKey&nbsp;*rsa.PrivateKey<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;publicKey&nbsp;&nbsp;*rsa.PublicKey<br/>
+}<br/>
+</span>
+</blockquote>
+Each user has three fields associated with them for now - their unique URL id, their private key and their public key.  I am storing all three of these, even though for now, we will only use the private key.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;MemoryClientRepository&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;clients&nbsp;map[url.URL]*ClientInfo<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;MakeMemoryRepo()&nbsp;(ClientRepository,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mcr&nbsp;:=&nbsp;MemoryClientRepository{clients:&nbsp;make(map[url.URL]*ClientInfo)}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;mcr.NewUser("https://user1.com/")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;mcr,&nbsp;nil<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+<tt>MemoryClientRepository</tt> is a concrete implementation of <tt>ClientRepository</tt> and is one that is intended for "toy" use: testing or demonstration purposes.  We will come back and build better things as we need them. This basically stores in memory a map of URLs to <tt>ClientInfo</tt> records. The <tt>MakeMemoryRepo</tt> function is a constructor of sorts, but it also initializes the repository with our chosen user.<br/>
+<br/>
+Note that the key of the <tt>map</tt> here is a <tt>url.URL</tt> not a <tt>*url.URL</tt>.  That was my original implementation, but it did not work.  Why not?  Because the keys in a map have to match by equality, and if you use pointers, they don't.  I'm not entirely sure how equality works in Go (yet), but it is reasonable that you say that two pointers are equal if they are the same pointer, but that two URLs are the same if they have the same "value", i.e. represent the same address.  That's what seems to happen here.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(cr&nbsp;MemoryClientRepository)&nbsp;PrivateKey(user&nbsp;*url.URL)&nbsp;(pk&nbsp;*rsa.PrivateKey,&nbsp;e&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;entry&nbsp;:=&nbsp;cr.clients[*user]<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;entry&nbsp;==&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;e&nbsp;=&nbsp;fmt.Errorf("there&nbsp;is&nbsp;no&nbsp;user&nbsp;%s",&nbsp;user.String())<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}&nbsp;else&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;pk&nbsp;=&nbsp;entry.privateKey<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b><br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+This method recovers the private key for a given user by accessing the map for the URL passed in.  Again, note that we are using <tt>*user</tt> as the key, since we are given a pointer.  This still seems weird in my head, but I'm sure I'll wrap my head around it in the end.<br/>
+<br/>
+If we don't find an entry in the map, we will return an error; otherwise we extract the private key.  This assumes that there is a private key associated with the user; we should probably (and probably will at some point) check if the user <i>has</i> a private key and return an error if they do not.  Of course, we could say that returning the pair <tt>nil, nil</tt> means that we did find the user, but they didn't have a private key - test for that case!  It depends on how we want to code things.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;(cr&nbsp;*MemoryClientRepository)&nbsp;NewUser(user&nbsp;string)&nbsp;error&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;u,&nbsp;e1&nbsp;:=&nbsp;url.Parse(user)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e1&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;e1<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;cr.clients[*u]&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;fmt.Errorf("user&nbsp;%s&nbsp;already&nbsp;exists&nbsp;in&nbsp;the&nbsp;repo",&nbsp;user)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;pk,&nbsp;e2&nbsp;:=&nbsp;rsa.GenerateKey(rand.Reader,&nbsp;2048)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;e2&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;e2<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cr.clients[*u]&nbsp;=&nbsp;&amp;ClientInfo{user:&nbsp;u,&nbsp;privateKey:&nbsp;pk,&nbsp;publicKey:&nbsp;&amp;pk.PublicKey}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil<br/>
+}<br/>
+</span>
+</blockquote>
+The final method is the one that adds a new user to the repository.  Since it takes a string url, it must first parse that (and returns an error if it does not parse correctly).  We check that this is not a duplicate user, because that is kind of the definition of a "new" user.  Then we generate a key pair and store the new triple of user, public key and private key in the list of clients.<br/>
+<h3>internal/types/signatory.go
+</h3>
+The signatory type is just a <tt>struct</tt> combining the URL id of a signer and their (optional) signature.<br/>
+<br/>
+We start with the usual boilerplate.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;types<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/url"<br/>
+)<br/>
+</span>
+</blockquote>
+The actual signatory struct is very simple.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;Signatory&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Signer&nbsp;&nbsp;&nbsp;&nbsp;*url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;Signature&nbsp;*Signature<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;OtherSignerURL(u&nbsp;*url.URL)&nbsp;(*Signatory,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;&amp;Signatory{Signer:&nbsp;u},&nbsp;nil<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;OtherSignerId(id&nbsp;string)&nbsp;(*Signatory,&nbsp;error)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;u,&nbsp;err&nbsp;:=&nbsp;url.Parse(id)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;nil,&nbsp;err<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;OtherSignerURL(u)<br/>
+}<br/>
+</span>
+</blockquote>
+And then there are two constructor methods, one that takes a URL signer id and one that parses it from a string.  In both cases, the <tt>Signature</tt> is initally left blank.<br/>
+<h3>internal/types/signature.go
+</h3>
+This final client file is not that complicated.  It basically amounts to a type alias.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;types<br/>
+<br/>
+<b>type</b>&nbsp;Signature&nbsp;[]byte<br/>
+</span>
+</blockquote>
+This just says that I can write <tt>types.Signature</tt> anywhere and it is basically the same as writing <tt>[]byte</tt>, although, as we saw when we used it, that is not true when using the <tt>&amp;</tt> operator.<br/>
+<h2>The Server
+</h2>
+Moving on from the client side, we are going to have a server which initially doesn't do very much.  It starts up and makes itself available for clients to submit transactions.  It reports that it has done so.<br/>
+<h3>cmd/chainledger/main.go
+</h3>
+As with the client, we put the <tt>main()</tt> function in a file called <tt>main.go</tt> in the directory <tt>cmd/chainledger</tt> which causes a binary <tt>chainledger</tt> to be produced with <tt>go build</tt>.<br/>
+<br/>
+It starts with the usual boilerplate:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;main<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"errors"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"fmt"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/http"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/clienthandler"<br/>
+)<br/>
+</span>
+</blockquote>
+and then has the <tt>main()</tt> function which depends heavily on code included from <tt>internal</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>func</b>&nbsp;main()&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("starting&nbsp;chainledger")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;storeRecord&nbsp;:=&nbsp;clienthandler.NewRecordStorage()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi&nbsp;:=&nbsp;http.NewServeMux()<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;cliapi.Handle("/store",&nbsp;storeRecord)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;http.ListenAndServe(":5001",&nbsp;cliapi)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>if</b>&nbsp;err&nbsp;!=&nbsp;nil&nbsp;&amp;&amp;&nbsp;!errors.Is(err,&nbsp;http.ErrServerClosed)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;fmt.Printf("error&nbsp;starting&nbsp;server:&nbsp;%s\n",&nbsp;err)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+}<br/>
+</span>
+</blockquote>
+Because this is a server, I will be very inclined to <tt>log</tt> everything that happens.  So, we start by acknowledging that we have started.<br/>
+<br/>
+The <tt>NewRecordStorage</tt> class is the class which will be responsible for handling the receipt and processing of a transaction coming from the client.  I'm not entirely sold on the name at this point, but the whole thing is really just a placeholder at the moment, so I'll probably change it when I feel the need.<br/>
+<br/>
+The rest of the code just sets up a web server.  <tt>cliapi</tt> is a <tt>http.ServeMux</tt>, which I think is what you need in order to have different services listen on different ports (but I'm not sure).  There is something to be said for the fact that this is a case of "YAGNI", but since I believe I am more likely to need it (and forget that it exists and waste time trying to figure out what's going wrong) that I am to not need it, I have put it there.<br/>
+<br/>
+This <tt>ServeMux</tt> then takes the <tt>Handle</tt> method to associate a web path with a handler (which must implement the <tt>ServerHTTP</tt> method in order to be an <tt>http.Handler</tt>); this is what the <tt>RecordStorage</tt> class does.<br/>
+<br/>
+The <tt>ListenAndServe</tt> method opens up a socket to listen on the named port and dispatches any incoming requests to the identified muxer.  It's important to note that <i>this method blocks</i> dispatching the incoming messages, so it will be important to call this method in a <i>goroutine</i> if we want to have multiple running concurrently.<br/>
+<br/>
+The final couple of lines deal with error cases, the most likely of which is that we already have the server running on the identified port.<br/>
+<h3>internal/clienthandler/recordstorage.go
+</h3>
+This is the handler for the <tt>/store</tt> web path.<br/>
+<br/>
+The usual boilerplate gets us going:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;clienthandler<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"log"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/http"<br/>
+)<br/>
+</span>
+</blockquote>
+We need to declare a <tt>struct</tt> and have a constructor for it.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;RecordStorage&nbsp;<b>struct</b>&nbsp;{<br/>
+}<br/>
+<br/>
+<b>func</b>&nbsp;NewRecordStorage()&nbsp;RecordStorage&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;<b>return</b>&nbsp;RecordStorage{}<br/>
+}<br/>
+<br/>
+</span>
+</blockquote>
+This is all very simple, mainly because it is a dummy implementation at the moment.  We will come back to it next time when we start doing some serious implementation.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+//&nbsp;ServeHTTP&nbsp;implements&nbsp;http.Handler.<br/>
+<b>func</b>&nbsp;(r&nbsp;RecordStorage)&nbsp;ServeHTTP(http.ResponseWriter,&nbsp;*http.Request)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;log.Println("asked&nbsp;to&nbsp;store&nbsp;record")<br/>
+}<br/>
+</span>
+</blockquote>
+The one thing I did manage to get the VSCode plugin to "Quick Fix" for me was declaring <tt>RecordStorage</tt> and then using it where an <tt>http.Handler</tt> was needed.  It told me it didn't have this method and implemented it for me (including adding the comment).  I then added the one line "implementation" which is basically logging the fact that we have received a request to store a record, the said request being a JSON object in the body of the request.  Again, we will come back to this next time.<br/>
+<h3>internal/records/storedtransaction.go
+</h3>
+Start with the boilerplate:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;records<br/>
+<br/>
+<b>import</b>&nbsp;(<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"hash"<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"net/url"<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;"github.com/gmmapowell/ChainLedger/internal/types"<br/>
+)<br/>
+</span>
+</blockquote>
+At the moment, this is a bit speculative, because it's not used anywhere, but it feels so key to me in terms of everything we are trying to accomplish that I couldn't imagine <b>not</b> defining it early.  Apologies to all the YAGNI folks, but I am going to need it, and I want it there early.  Having said that, I believe more fields will ultimately be added to this (in particular the node will sign it), so I'm certainly not going all waterfall on you.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>type</b>&nbsp;StoredTransaction&nbsp;<b>struct</b>&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;txid&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hash.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;whenReceived&nbsp;types.Timestamp<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;contentLink&nbsp;&nbsp;url.URL<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;contentHash&nbsp;&nbsp;hash.Hash<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;signatories&nbsp;&nbsp;[]types.Signatory<br/>
+}<br/>
+</span>
+</blockquote>
+This is the version of the transaction that we are going to log on the permanent record.  In order to make this happen, we need to collect all the copies that are sent across from the clients and match them together. The last three fields obviously match the fields that are in the <tt>Transaction</tt> object that will be coming over from the client in the body of the request; the other two will be attached when we get around to processing it.<br/>
+<h3>internal/types/timestamp.go
+</h3>
+Again, this is a very simple type alias at the moment, although I will probably add more functionality to it later.<br/>
+<br/>
+The purpose of this is to allow me to store a timestamp using the semantics of JavaScript (milliseconds centred around midnight at the start of Jan 1, 1970 GMT) in a single <tt>int64</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>package</b>&nbsp;types<br/>
+<br/>
+<b>type</b>&nbsp;Timestamp&nbsp;int64<br/>
+</span>
+</blockquote>
+<h2>Checked In
+</h2>
+All of this code is checked in to git at  <a href='git@github.com:gmmapowell/ChainLedger.git'>git@github.com:gmmapowell/ChainLedger.git</a> and this version of the code is tagged <tt>FIRST_CLIENT_SERVER</tt>.<br/>

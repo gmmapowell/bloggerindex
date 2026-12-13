@@ -1,0 +1,245 @@
+<a href='https://en.wikipedia.org/wiki/ICalendar'>ICS</a> is a standard format for specifying calendar information over the web.  It is possible to store and download such files using HTTP and, by extension, AJAX.  We can use that to pull information from the internet and display it on the calendar in the appropriate place.<br/>
+<br/>
+There is a lot of complexity here that I can't be bothered to document, but I think it is a little bit interesting to do the absolute minimum: pull a calendar from somewhere and extract the basic "start date" and "summary" information to show a time and summary in the appropriate box.<br/>
+<br/>
+So, first off, we need to add an input box to provide the URL where the calendar is to be found, and a button to do the loading.  When this is triggered, we want to fire an AJAX request to that location and load the calendar.  I think this is all fairly straightforward.<br/>
+<br/>
+Because my life revolves around the Oldham Athletic home schedule, I am using their 2023/2024 season calendar as my example here, and I've checked it into the repository under <tt>data/Oldham_Athletic.ics</tt>.  So, if you've set up the server as described above, you can now access this as <tt>http://localhost:8080/data/Oldham_Athletic.ics</tt>.  Note that you can't use AJAX if you are looking at the page directly from the file system.<br/>
+<br/>
+So now we need to process this file and turn it into a sequence of calendar events.  I'm not going to claim that I understand the ICS format fully - or suggest that you should.  But it's a fairly simple blocked, key-value text format that you can figure out if you read it.  Each block consists of a pair of <tt>BEGIN:</tt><i>type</i> and <tt>END:</tt><i>type</i>.  The outermost block type is <tt>VCALENDAR</tt>, and then within that are a sequence of <tt>EVENT</tt>s.  Within that are more fields and more blocks, particularly <tt>VALARM</tt> blocks.  We are going to parse this into a structure which has fields and blocks, with each inner block being the same.  The outermost structure corresponds to the <tt>VCALENDAR</tt>.  We can then do later processing based on this.<br/>
+<br/>
+I have four observations as I write this code.  The first is that, unlike most of the code we've written so far, this code really feels like it could use TDD in its development.  Most of it is text based and involves pushing and popping stacks and any number of possible bunnyholes and error cases (particularly in the shape of malformed data).  I'm going to resist that temptation for simplicity of description of nothing else, and hope for the best.<br/>
+<br/>
+The second has to do with those error cases themselves.  Given that so much can go wrong (not least the AJAX call itself), we need a method of providing error feedback to the user.  Because we haven't needed it so far, we don't have it, and that calls for careful thought and design and probably testing.  I'm going to admit I'm lazy and probably come back and do that later when it starts biting me (and I know what kind of feedback I'd like) and when I start actively styling the controls pane.<br/>
+<br/>
+The third observation is that this code is all kind of generic.  Most obviously, making an ajax call, for which I ripped off an implementation (I hesitate to call it a library) which I wrote for another project several years ago and now just pull out whenever I want some AJAX stuff doing.  It's not jquery, but it's not that big either.  But all the rest of the code is just processing what is basically a fairly simple hierarchical key/value file format.<br/>
+<br/>
+Which leads to the fourth observation that this code is so boring I can't be bothered to describe it.  But I will include it here in all its glory (although not the AJAX implementation - you can look at <tt>ajax.js</tt> for that).  This is all tagged <tt>PLANNING_CALENDAR_PARSE_ICAL</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+function loadICS() {<br/>
+&nbsp;&nbsp;var urlEntry = document.getElementById("ics-url");<br/>
+&nbsp;&nbsp;var url = urlEntry.value;<br/>
+&nbsp;&nbsp;ajax(url, handleICS);<br/>
+}<br/>
+<br/>
+function handleICS(status, response) {<br/>
+&nbsp;&nbsp;console.log("ajax returned status", status);<br/>
+&nbsp;&nbsp;if (status / 100 == 2) { <br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var lines = joinLongLines(response.split(/\r\n/));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var blocked = makeHierarchical(lines);<br/>
+&nbsp;&nbsp;} else {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;// TODO: handle status error cases somehow (e.g. 401, 404, 500)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;console.log("error status", status);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;console.log(response);<br/>
+&nbsp;&nbsp;}<br/>
+}<br/>
+<br/>
+function joinLongLines(lines) {<br/>
+&nbsp;&nbsp;var i=0;<br/>
+&nbsp;&nbsp;var ret = [];<br/>
+&nbsp;&nbsp;while (i &lt; lines.length) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var s = lines[i];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;while (++i &lt; lines.length &amp;&amp; lines[i].startsWith(" ")) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;s += lines[i].substring(1);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;ret.push(s);<br/>
+&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;return ret;<br/>
+}<br/>
+<br/>
+function makeHierarchical(lines) {<br/>
+&nbsp;&nbsp;var ret = { type: "VCALENDAR", blocks: [], fields: {} };<br/>
+&nbsp;&nbsp;if (lines[0] != "BEGIN:VCALENDAR") {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;console.log("not a calendar"); // errors<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;return null;<br/>
+&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;var curr = ret;<br/>
+&nbsp;&nbsp;var stack = [ ];<br/>
+&nbsp;&nbsp;for (var i=1;i&lt;lines.length &amp;&amp; lines[i] != "END:VCALENDAR";i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var kv = lines[i].split(/:/);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (kv[0] == "BEGIN") {	<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var next = { type: kv[1], blocks: [], fields: {} };<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;curr.blocks.push(next);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;stack.push(curr);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;curr = next;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;} else if (kv[0] == "END") {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (kv[1] != curr.type) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("line",i,"mismatched BEGIN",curr.type,"and END",kv[1]);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return null;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;curr = stack.pop();<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;} else {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;curr.fields[kv[0]] = kv[1];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;return ret;<br/>
+}<br/>
+</span>
+</blockquote>
+Now we have a "calendar" that probably contains a set of "events".  But it's not really a calendar as such, because we expect a calendar to be a set of dates.  The date is contained in each event (in the <tt>DTSTART</tt> field) and a brief description of the event is in the <tt>SUMMARY</tt> field.  What we want to do is extract these and build a table which is indexed by date, where every date has a list of events that happen on that date.<br/>
+<br/>
+This is, again, very generic code and I don't feel the need to comment on it other than to point out (for those at the back) that this is code which is about <i>calendars</i> and <i>dates</i> and <i>times</i>, and thus issues with timezones arise.  I'm not convinced that there is a "correct" solution to this, but the best solution would be to allow our calendar app to have an interface in which you could choose which timezone should be used for each day (if you don't use your calendars to plan trips across and between continents, your life is easy in more ways than one), or at least per calendar, but I am just going with the tried-and-true use the timezone you have set right now.  One of the implications of this is that events might end up on a different date to the one in which they are written (e.g. an event at 19:45 in England could start at 06:45 the next morning in New Zealand).  For this reason, we read the dates (which should be in GMT according to the spec) and translate them into <tt>Date</tt> objects, and then format that as the date string we will use as the key.<br/>
+<br/>
+This code is checked in as <tt>PLANNING_CALENDAR_TABULATE_ICS</tt> and the tabulation function is shown below.  The <tt>toStandard</tt> method converts the "standard ISO" date format used by ICAL to the "standard ISO" format expected by Javascript - adding in <tt>-</tt> and <tt>:</tt> characters between elements.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+function makeTabular(blocks) {<br/>
+&nbsp;&nbsp;// This assumes that blocks is a VCALENDAR containing VEVENT objects<br/>
+&nbsp;&nbsp;// It will ignore other events<br/>
+<br/>
+&nbsp;&nbsp;var ret = {};<br/>
+&nbsp;&nbsp;for (var i=0;i&lt;blocks.blocks.length;i++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var b = blocks.blocks[i];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (b.type != "VEVENT")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var starts = new Date(Date.parse(toStandard(b.fields["DTSTART"])));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var date = starts.getFullYear() + "-" + (starts.getMonth()+1).toString().padStart(2, '0') + "-" + starts.getDate().toString().padStart(2, '0');<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var time = starts.getHours().toString().padStart(2, '0') + starts.getMinutes().toString().padStart(2, '0');<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (!ret[date]) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret[date] = [];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var entry = { time, summary: b.fields.SUMMARY, fields: b.fields };<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;for (var j=0;j&lt;ret[date].length;j++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (ret[date][j].time &lt; entry.time) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret[date].splice(j, 0, entry);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;entry = null;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (entry) { // was not spliced in, append<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ret[date].push(entry);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;return ret;<br/>
+}<br/>
+<br/>
+function toStandard(date) {<br/>
+&nbsp;&nbsp;return date.substring(0, 4) + "-" + date.substring(4,6) + "-" + date.substring(6,11) + ":" + date.substring(11,13) + ":" + date.substring(13);<br/>
+}<br/>
+</span>
+</blockquote>
+Now all we have to do is to make sure that these entries appear in the calendar.  This consists of four relatively simple steps:<br/>
+<ul>
+<li>First, maintain a central registry of all the calendars we have loaded; this is almost as simple as it sounds, but we need to be sure to replace rather than duplicate calendars if the same URL is loaded twice;
+<li>Secondly, we need to remember to call <tt>redraw()</tt> when this is done;
+<li>Thirdly, <tt>redraw()</tt> needs to consider for each date cell whether or not there are any events for that day and, if so, to add <tt>div</tt>s for them within the box for the relevant day;
+<li>Fourthly, we need to add styles for these, which may involve dynamic metrics.
+</ul>
+The main questions that occur with the first couple of items are "who has the responsibility for storing this registry?" and "who calls redraw?".  We don't actually have any classes to take responsibility for anything, so the first is basically, "where do I put the code?" and I don't have a good answer for that either, but in <tt>controls.js</tt> seems the place where it is closest to most of the things it is associated with.  On the second point, I much prefer to have calls to methods like <tt>redraw()</tt> as close to the event handler as possible.  In this case, that is at the end of <tt>handleICS</tt>.<br/>
+<br/>
+Again, most of this code is uninteresting, but I might as well rattle through it.<br/>
+<br/>
+When we load the calendar, we call the registration function, and then <tt>redraw()</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+function loadICS() {<br/>
+&nbsp;&nbsp;var urlEntry = document.getElementById("ics-url");<br/>
+&nbsp;&nbsp;var url = urlEntry.value;<br/>
+&nbsp;&nbsp;ajax(url, (status, response) =&gt; handleICS(url, status, response));<br/>
+}<br/>
+<br/>
+function handleICS(url, status, response) {<br/>
+&nbsp;&nbsp;console.log("ajax returned status", status);<br/>
+&nbsp;&nbsp;if (status / 100 == 2) { <br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var lines = joinLongLines(response.split(/\r\n/));<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;var blocked = makeHierarchical(lines);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;if (blocked) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var table = makeTabular(blocked);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;addCalendar(url, table);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;redraw();<br/>
+</span>
+</blockquote>
+The registration function itself is very simple and stores all the calendars in a global object <tt>calendars</tt>:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+function addCalendar(url, cal) {<br/>
+&nbsp;&nbsp;calendars[url] = cal;<br/>
+}<br/>
+</span>
+</blockquote>
+<tt>redraw()</tt> first compiles a list of events on each day it displays:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var calDate = cellDate.getFullYear() + "-" + (cellDate.getMonth()+1).toString().padStart(2, '0') + "-" + cellDate.getDate().toString().padStart(2, '0');<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var toShow = [];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;for (var url in calendars) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var cal = calendars[url];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var today = cal[calDate];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (!today)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;for (var j=0;j&lt;today.length;j++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var next = today[j];<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;for (var k=0;k&lt;toShow.length;k++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (next.time &lt; toShow[k].time) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;toShow.splice(k, 0, next);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;next = null;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (next != null)<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;toShow.push(next);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;console.log("calDate is", calDate, "have", toShow);<br/>
+</span>
+</blockquote>
+And then adds <tt>div</tt>s for these events:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if (toShow.length &gt; 0) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var events = document.createElement("div");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;events.className = "body-day-events-container";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;day.appendChild(events);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;for (var j=0;j&lt;toShow.length;j++) {<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var event = document.createElement("div");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;event.className = "body-day-event";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;events.appendChild(event);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var timeText = document.createTextNode(toShow[j].time);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var timeSpan = document.createElement("span");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;timeSpan.className = "body-day-event-time";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;timeSpan.appendChild(timeText);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;event.appendChild(timeSpan);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var eventText = document.createTextNode(" " + toShow[j].summary);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;var eventSpan = document.createElement("span");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;eventSpan.className = "body-day-event-text";<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;eventSpan.appendChild(eventText);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;event.appendChild(eventSpan);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+</span>
+</blockquote>
+The formatting is slightly more tricky.  As seen above, we divide the text for each event into two <tt>span</tt>s (one for the time, one for the summary) and give each of these and the enclosing <tt>div</tt> a class name.  Each of these can be separately styled.  To begin with, we make sure the <tt>div</tt> has <tt>absolute</tt> positioning, and we make the time bold.  With this, all that is left is the sizing and positioning.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+.body-day-events-container {<br/>
+&nbsp;&nbsp;position: absolute;<br/>
+}<br/>
+<br/>
+.body-day-event {<br/>
+&nbsp;&nbsp;border: none;<br/>
+}<br/>
+<br/>
+.body-day-event-time {<br/>
+&nbsp;&nbsp;font-weight: bold;<br/>
+}<br/>
+<br/>
+.body-day-event-text {<br/>
+&nbsp;&nbsp;font-style: normal;<br/>
+}<br/>
+</span>
+</blockquote>
+The sizing and positioning just builds upon what we have already done to show the date box.  All the events for the day are contained in a single box so that is the only thing we need to position and can contain a <tt>font-size</tt> declaration which will then cascade to inner boxes.  So, when we are building our custom stylesheet, we can simply add a rule for this box.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;var eventsContainerY = 2 * ypos;<br/>
+&nbsp;&nbsp;sheet.insertRule(".body-day-events-container { top: " + eventsContainerY + pageSize.unitIn + "; font-size: " + dateSize + pageSize.unitIn + " }");<br/>
+</span>
+</blockquote>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;&nbsp;sheet.insertRule(".body-day-events-container { top: " + eventsContainerY + pageSize.unitIn + "; font-size: " + dateSize + pageSize.unitIn + " }");<br/>
+</span>
+</blockquote>
+And that's it for calendar and events handling.  It's all checked in and tagged as <tt>PLANNING_CALENDAR_SIZE_EVENTS</tt>.<br/>

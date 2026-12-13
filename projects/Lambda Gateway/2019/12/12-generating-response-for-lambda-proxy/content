@@ -1,0 +1,56 @@
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/using-api-gateway-with-java.html"><i>Go to the Table of Contents for the Java API Gateway</i></a><br />
+<br />
+We now find ourselves in the position where we have working code and scripts that can redeploy that code: what is commonly known as "Green".<br />
+<br />
+But the objective of our code at the moment is to output "hello, world" and it doesn't do that.&nbsp; We need to return a body output somehow.<br />
+<br />
+The output we are providing is in the <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">IgnorantResponse</span> class, but at the moment that's just an empty class.&nbsp; We need to update it to return a body.<br />
+<br />
+As far as I can tell, all of this works by Amazon magic using Java reflection on beans.<br />
+<h3>
+Lambda Proxy Communication</h3>
+<div>
+You can see what the lambda proxy input looks like by going back and studying the output from testing the API in the UI.&nbsp; About halfway down there is a line that starts "<span style="font-family: Courier New, Courier, monospace; font-size: x-small;">Endpoint request body after transformations:</span>".&nbsp; &nbsp;Looking along that, you can see a big JSON structure which has fields called "<span style="font-family: Courier New, Courier, monospace; font-size: x-small;">resource</span>", "<span style="font-family: Courier New, Courier, monospace; font-size: x-small;">path</span>" and "<span style="font-family: Courier New, Courier, monospace; font-size: x-small;">httpMethod</span>" among others.&nbsp; If you are familiar with how HTTP works, all of this should seem very reasonable, even if some of it is AWS specific and generally there is too much information so it ends up being truncated.<br />
+<br />
+Fortunately, the <a href="https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-lambda-proxy-integrations.html#api-gateway-simple-proxy-for-lambda-input-format">input</a> and <a href="https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-lambda-proxy-integrations.html#api-gateway-simple-proxy-for-lambda-output-format">output</a> formats are described in the <a href="https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-lambda-proxy-integrations.html">AWS documentation</a>.<br />
+<br />
+So, fairly obviously, we want to set the <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">body</span> field of the response.<br />
+<h3>
+Creating a Response</h3>
+</div>
+<div>
+Because AWS uses Java reflection - and assumes our response object is a <i>POJO</i> or <i>bean</i>, all we should need to do is to create the <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">getBody() </span>method on our <span style="font-family: Courier New, Courier, monospace; font-size: x-small;">IgnorantResponse</span> and have it return the relevant message.<br />
+<br /></div>
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public class IgnorantResponse {
+  public String getBody() {
+    return "hello, world";
+  }
+}
+</code></pre>
+We can then repackage and retry our curl command:
+<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">scripts/package.sh
+curl https://tovogqsfoj.execute-api.us-east-1.amazonaws.com/ignorance/hello
+</code></pre>
+We can also have the handler specifically set the status code.&nbsp; This, for example, will return a 204 with no data:<br />
+<pre style="background-color: whitesmoke; border-radius: 4px; border: 1px solid rgb(204, 204, 204); box-sizing: inherit; color: #333333; font-family: monospace, monospace; font-size: 12px; line-height: 1.42857; margin-bottom: 10px; outline: none; overflow-wrap: break-word; overflow: auto; padding: 9.5px; white-space: pre-wrap; word-break: break-all;"><code class="response-summary-logs ng-binding" style="background-color: transparent; border-radius: 0px; box-sizing: inherit; color: inherit; font-family: monospace, monospace; font-size: inherit; outline: none; padding: 0px;">public class IgnorantResponse {
+  public int getStatusCode() {
+    return 204;
+  }
+
+  public String getBody() {
+    return "";
+  }
+}
+</code></pre>
+In order to see the status code, you will need to use <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">curl -v</span>.<br />
+<h3>
+Conclusion</h3>
+<div>
+Working with the Response object is fairly simple: we just create the appropriate POJO getters for the fields that we want to populate in the lambda response.</div>
+<div>
+<br /></div>
+<div>
+You can find all the code in the repository tagged <span style="font-family: &quot;courier new&quot; , &quot;courier&quot; , monospace; font-size: x-small;">API_GATEWAY_HELLO_WORLD</span>.<br />
+<br />
+<a href="https://ignorancemaybestrength.blogspot.com/2019/12/handling-input-in-lambda-proxy.html">Next: We Need to Handle Input</a></div>

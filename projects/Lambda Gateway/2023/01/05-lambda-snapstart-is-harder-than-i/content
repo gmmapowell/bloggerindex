@@ -1,0 +1,251 @@
+Apologies, but kind of in violation of my rules, I don't have any actual example working code.  That's because this is more complex than that and the number of moving parts were just too vast.  But if you want any help or conversation about this, drop me a line and I'll do/share whatever I can.<br/>
+<br/>
+When I saw that AWS had released a "snapstart" feature for Lambda, I was ecstatic.  I have taken to using Lambda as a way of delivering servers with minimum fuss, but I have somewhat abused the technology by basically moving my existing server-based code into a lambda, along with its long start time.<br/>
+<br/>
+I grew up in a world where the logic has always been that what you want to optimize is the time spent doing frequent operations; initialization time is effectively "free" (up to the point where it becomes minutes or hours: at which point you really have to do something about it).  Lambda, on the other hand, says you have 10s: if you fail to complete in this time, you will be rejected and the whole thing starts again.  When you are trying to configure multiple things with multiple services … it doesn't quite make it.<br/>
+<br/>
+I finally went over the edge when I found that in order to support the latest version of JavaFX, I needed to copy a whole bunch of ".so" files from S3 to the "local disk".  This was taking pretty much all the 10s … As I started to consider my options (I'd got as far as panicking, and decided that was not very productive), AWS announced  <a href='https://docs.aws.amazon.com/lambda/latest/dg/snapstart.html'>the "SnapStart" feature</a>: initialize once, use repeatedly.  Excited, I turned it on for my functions (so excitedly, I just did it in the console, rather than using CloudFormation; more on that later).<br/>
+<br/>
+And nothing happened.  Or, at least, I continued to have problems.  But why?<br/>
+<h2>It only works on published functions
+</h2>
+Uh, boss, it's not as simple as that.  On the upside, it is very clear that the 10s timeout does not apply to SnapStart functions - you have  <a href='https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html#runtimes-lifecycle-ib'>up to 900s</a> to be used when the function is published. On the downside, this implies and, indeed,  <a href='https://docs.aws.amazon.com/lambda/latest/dg/snapstart-activate.html#update-snapshot'>it is actively stated</a> that you need to <i>publish</i> your functions in order to take advantage of this.  Except my test environment does not bother with publishing and versioning lambdas, so I still want to bring that initialization time down.<br/>
+<h2>The Runtime Hooks
+</h2>
+Before doing that, I decided to at least try and integrate the  <a href='https://docs.aws.amazon.com/lambda/latest/dg/snapstart-runtime-hooks.html'>runtime hooks</a> and issue tracing messages.  My thought process was firstly to see if these were called when the lambda wasn't published, and even if they weren't, I would then at least know when I had successfully published the lambda, because my tracing would come out.<br/>
+<br/>
+In order to turn on the runtime hooks, it is necessary to download the <tt>CRAC</tt> library and attach this to your project.  The <tt>AWSHandler</tt> then needs to implement the <tt>CRAC</tt> <tt>Resource</tt> interface, and register with the <tt>CRAC</tt> global context.  So I added code like this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;
+&nbsp;
+public&nbsp;
+AWSHandler()&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+Core.getGlobalContext().register(this);<br/>
+&nbsp;
+&nbsp;
+}<br/>
+</span>
+</blockquote>
+and then it's a simple matter of implementing the callbacks provided in the <tt>Resource</tt> interface:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+&nbsp;
+&nbsp;
+public&nbsp;
+void&nbsp;
+beforeCheckpoint(org.crac.Context&lt;?&nbsp;
+extends&nbsp;
+Resource&gt;&nbsp;
+arg0)&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+logger.info("before&nbsp;
+checkpoint");<br/>
+&nbsp;
+&nbsp;
+}<br/>
+&nbsp;
+&nbsp;
+public&nbsp;
+void&nbsp;
+afterRestore(org.crac.Context&lt;?&nbsp;
+extends&nbsp;
+Resource&gt;&nbsp;
+arg0)&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+logger.info("after&nbsp;
+restore");<br/>
+&nbsp;
+&nbsp;
+}<br/>
+</span>
+</blockquote>
+<h2>When It Works …
+</h2>
+I added the relevant code to publish and alias my lambdas, and also to ensure that the code inside APIGateway called the alias (and thus the published version), rather than the "$LATEST" version, and, lo and behold, it all worked.<br/>
+<br/>
+During the publication, this happens:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+INIT_START&nbsp;
+Runtime&nbsp;
+Version:&nbsp;
+java:11.v15&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+Runtime&nbsp;
+Version&nbsp;
+ARN:&nbsp;
+arn:aws:lambda:us-east-1::runtime:0a25e3e7a1cc9ce404bc435eeb2ad358d8fa64338e618d0c224fe509403583ca<br/>
+Picked&nbsp;
+up&nbsp;
+JAVA<i>TOOL</i>OPTIONS:&nbsp;
+-Dui4j.headless=true<br/>
+-Dglass.platform=Monocle<br/>
+-Dmonocle.platform=Headless<br/>
+-Dprism.order=sw<br/>
+-Djavafx.cachedir=/tmp/solibs<br/>
+20230104-13:06:48.640&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+tdaserver/Thread-0&nbsp;
+INFO:&nbsp;
+In&nbsp;
+config<br/>
+</span>
+</blockquote>
+The key thing here being the "INIT_START" rather than just "START".  Interestingly, it doesn't seem to issue any message when the initialization is done, it just stops issuing messages.<br/>
+<br/>
+And then, when the lambda is called during API Gateway access, I see this:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+RESTORE_START&nbsp;
+Runtime&nbsp;
+Version:&nbsp;
+java:11.v15&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+Runtime&nbsp;
+Version&nbsp;
+ARN:&nbsp;
+arn:aws:lambda:us-east-1::runtime:0a25e3e7a1cc9ce404bc435eeb2ad358d8fa64338e618d0c224fe509403583ca<br/>
+RESTORE_REPORT&nbsp;
+Restore&nbsp;
+Duration:&nbsp;
+383.49&nbsp;
+ms<br/>
+START&nbsp;
+RequestId:&nbsp;
+c55dfaca-70b4-4a7e-8e4e-b6fc920269aa&nbsp;
+Version:&nbsp;
+1<br/>
+…<br/>
+END&nbsp;
+RequestId:&nbsp;
+c55dfaca-70b4-4a7e-8e4e-b6fc920269aa<br/>
+REPORT&nbsp;
+RequestId:&nbsp;
+c55dfaca-70b4-4a7e-8e4e-b6fc920269aa&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+Duration:&nbsp;
+785.60&nbsp;
+ms&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+Billed&nbsp;
+Duration:&nbsp;
+1044&nbsp;
+ms&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+Memory&nbsp;
+Size:&nbsp;
+1024&nbsp;
+MB&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+Max&nbsp;
+Memory&nbsp;
+Used:&nbsp;
+401&nbsp;
+MB&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+Restore&nbsp;
+Duration:&nbsp;
+383.49&nbsp;
+ms&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+&nbsp;
+<br/>
+</span>
+</blockquote>
+Here the <tt>RESTORE_START</tt> and <tt>RESTORE_REPORT</tt> make it clear that a SnapStart image is being used, and how much time has been used to literally start the lambda (383ms may seem a lot, until you realize that it was over 15000ms to actually do the initialization).<br/>
+<br/>
+After that, the lambda proceeds in the normal way.<br/>
+<h2>No CRAC Output
+</h2>
+Interestingly, up to this point, I have not seen any of the tracing output I would expect from my <tt>CRAC</tt> callback.  I don't know whether I didn't succeed in registering correctly, or whether my tracing is simply not coming out.  In the fullness of time, I will need to sort this out because it is necessary to check that all the initialization that has been done up to this point is up to date.<br/>
+<h2>Configuring from CloudFormation
+</h2>
+As a bleeding-edge adopter, when I first tried to use SnapStart, there wasn't any active CloudFormation documentation on using it.  For all I know, it wasn't supported in CloudFormation.  However, now, a couple of months later, all the relevant documentation is there.<br/>
+<br/>
+As you'd expect, you configure this by adding a <tt>SnapStart</tt> property to your  <a href='https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-resource-lambda-function.html'>Lambda Function configuration</a> which is  <a href='https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-lambda-function-snapstart.html'>quite simple</a> so that it basically amounts to adding:<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small;'>
+"SnapStart":&nbsp;
+{<br/>
+&nbsp;
+&nbsp;
+"ApplyOn":&nbsp;
+"PublishedVersions"<br/>
+}<br/>
+</span>
+</blockquote>
+to your existing function declarations.<br/>
+<h2>Conclusion
+</h2>
+For a long time, Lambda on AWS with Java has been plagued by painfully slow startup times.  It does seem that SnapStart makes major strides towards addressing these and, provided you are publishing your lambdas, is relatively easy to set up.<br/>
+<br/>
+On the other hand, it seems somewhat opaque to use.<br/>

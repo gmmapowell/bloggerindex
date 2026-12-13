@@ -1,0 +1,173 @@
+<br/>
+I have a list of about ten things I want to try doing in this debugger extension, now that I'm up and running.  I'm not entirely sure if there is a "logical" order, so I'm just going to do them in an order that feels right to me.<br/>
+<br/>
+But it seems I can't get very far if I don't have the source code.  At the end of the last episode, I felt stumped by how all the pieces of the extension fit together, so I went away and read this and that, and I think I now understand that a little better.  We'll come back to that in a bit, but for now let's get started.<br/>
+<br/>
+I'm working on the assumption that this extension has been opened "on the page" which holds a Till program (actually checking if that is true  is one of the things I want to try).  So it seems reasonable that the URL of the current page refers to a Till server, so if I can get that, I can query a URL.  Our current <tt>fetch</tt> from the service worker has a full URL because a partial URL didn't work.<br/>
+<br/>
+So the first thing I'm going to do is add a Go endpoint to return a source file by name; then I'm going to add a <tt>fetch</tt> to obtain that; then I'm going to insert that into the side panel DOM.  We'll then refine and refactor.<br/>
+<h2>A Go Endpoint
+</h2>
+At the moment, this feels like a little light relief.  I know how to write Go endpoints.  We are going to add a handler for <tt>/src/{resource}</tt> which returns the source code file <tt>resource</tt> from <tt>samples</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;srcHandler&nbsp;:=&nbsp;NewDirHandler("samples",&nbsp;"text/plain")<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;handlers.Handle("/src/{resource}",&nbsp;srcHandler)<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;server&nbsp;:=&nbsp;&amp;http.Server{Addr:&nbsp;addr,&nbsp;Handler:&nbsp;handlers}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;err&nbsp;:=&nbsp;server.ListenAndServe()<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SRC_HANDLER:cdp-till/internal/web/server.go
+</p>Yeah, well, I didn't ever say it was hard, did I?<br/>
+<h2>Fetch in the Sidepanel
+</h2>
+When I was working through the tutorials last night, I only had one place to put JavaScript (<tt>service-worker.js</tt>), so I put my <tt>fetch</tt> there.  What I couldn't understand was how to get what I loaded there into the DOM.  In "normal" JavaScript, only a script running in the foreground (page) context can access the DOM.<br/>
+<br/>
+The same is true of extensions.<br/>
+<br/>
+And, obviously now I think about it, you can put all the JavaScript you want in the side panel by just including it from <tt>sidepanel.html</tt>.  So we can do our <tt>fetch</tt> there and then we will be in a perfect position to just insert it into the DOM.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;<b>!DOCTYPE</b>&nbsp;html&gt;<br/>
+&lt;<b>html</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>head</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>title</b>&gt;Till Debugger Panel&lt;<b>/title</b>&gt;<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>script&nbsp;src</b>="js/sidepanel.js"<b>&nbsp;type</b>="module"&gt;&lt;<b>/script</b>&gt;<br/>
+</span>&nbsp;&nbsp;&lt;<b>/head</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>body</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>h1</b>&gt;Till Debugger&lt;<b>/h1</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>p</b>&gt;This is the panel for displaying everything&lt;<b>/p</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>/body</b>&gt;<br/>
+&lt;<b>/html</b>&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_FETCH_SOURCE:cdp-till/plugin/html/sidepanel.html
+</p><blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+fetch("http://localhost:1399/src/cafe.till").then(resp&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;console.log(resp.status,&nbsp;resp.statusText);<br/>
+&nbsp;&nbsp;});<br/>
+&nbsp;&nbsp;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_FETCH_SOURCE:cdp-till/plugin/html/js/sidepanel.js
+</p>So the extension window now shows me <i>two</i> console files I can look at, and, lo and behold, I can see <tt>200 OK</tt> in <tt>html/sidepanel.html</tt> (after I had made the Go handler CORS compliant!).<br/>
+<h2>Shove it in the DOM
+</h2>
+Now that I am back in the world of foreground DOM manipulation, I know just what to do (at least for now).  Let's just create a pre-formatted DOM node and attach the file we've just fetched as the <tt>innerText</tt>.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;<b>!DOCTYPE</b>&nbsp;html&gt;<br/>
+&lt;<b>html</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>head</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>title</b>&gt;Till Debugger Panel&lt;<b>/title</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>script&nbsp;src</b>="js/sidepanel.js"<b>&nbsp;type</b>="module"&gt;&lt;<b>/script</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>/head</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>body</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>h1</b>&gt;Till Debugger&lt;<b>/h1</b>&gt;<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>pre&nbsp;id</b>="source-code"&gt;&lt;<b>/pre</b>&gt;<br/>
+</span>&nbsp;&nbsp;&lt;<b>/body</b>&gt;<br/>
+&lt;<b>/html</b>&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SHOW_SOURCE:cdp-till/plugin/html/sidepanel.html
+</p><blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<span style='background-color: aquamarine'>
+<b>var</b>&nbsp;pre&nbsp;=&nbsp;document.getElementById("source-code");<br/>
+</span><br/>
+fetch("http://localhost:1399/src/cafe.till").then(resp&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;console.log(resp.status,&nbsp;resp.statusText);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resp.text().then(src&nbsp;=&gt;&nbsp;{<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;pre.innerText&nbsp;=&nbsp;src;<br/>
+</span>&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+});<br/>
+&nbsp;&nbsp;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SHOW_SOURCE:cdp-till/plugin/html/js/sidepanel.js
+</p>For what it's worth, it seems that in order for my new extension code to take effect, I have to close and re-open the sidepanel.  I don't know whether this is a specific feature of extensions, or whether I haven't rigged something up correctly.<br/>
+<h2>Refining this
+</h2>
+So that does the absolute minimum.  But I think I'm going to find that very hard to work with.  So it seems to me that breaking it up into lines and then putting that in a table is a better way to go.  Ultimately, we may need a handful of columns (e.g. a column for icons or buttons), but for now, I'm just going to add two: a line number and a line of source code.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+&lt;<b>!DOCTYPE</b>&nbsp;html&gt;<br/>
+&lt;<b>html</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>head</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>title</b>&gt;Till Debugger Panel&lt;<b>/title</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>script&nbsp;src</b>="js/sidepanel.js"<b>&nbsp;type</b>="module"&gt;&lt;<b>/script</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>link&nbsp;rel</b>="stylesheet"<b>&nbsp;href</b>="css/sidepanel.css"<b>&nbsp;type</b>="text/css"&gt;<br/>
+&nbsp;&nbsp;&lt;<b>/head</b>&gt;<br/>
+&nbsp;&nbsp;&lt;<b>body</b>&gt;<br/>
+<span style='background-color: aquamarine'>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>table&nbsp;class</b>="scroll-table"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>thead</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>tr</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>th</b>&gt;#&lt;<b>/th</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>th</b>&gt;Code&lt;<b>/th</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/tr</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/thead</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>tbody&nbsp;id</b>="source-code"&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/tbody</b>&gt;<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&lt;<b>/table</b>&gt;<br/>
+</span>&nbsp;&nbsp;&lt;<b>/body</b>&gt;<br/>
+&lt;<b>/html</b>&gt;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SOURCE_TABLE:cdp-till/plugin/html/sidepanel.html
+</p><blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>var</b>&nbsp;tbody&nbsp;=&nbsp;document.getElementById("source-code");<br/>
+<br/>
+fetch("http://localhost:1399/src/cafe.till").then(resp&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;resp.text().then(src&nbsp;=&gt;&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tbody.innerHTML&nbsp;=&nbsp;'';<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;lines&nbsp;=&nbsp;src.split(/\r?\n/g);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>for</b>&nbsp;(var&nbsp;i=0;i&lt;lines.length;i++)&nbsp;{<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tr&nbsp;=&nbsp;document.createElement("tr");<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tlineNo&nbsp;=&nbsp;document.createElement("td");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tlineNo.className&nbsp;=&nbsp;'line-no'<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tlineNo.appendChild(document.createTextNode(i+1))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tr.appendChild(tlineNo);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>var</b>&nbsp;tlineText&nbsp;=&nbsp;document.createElement("td");<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tlineText.appendChild(document.createTextNode(lines[i]))<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tr.appendChild(tlineText);<br/>
+<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tbody.appendChild(tr);<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;});<br/>
+});<br/>
+&nbsp;&nbsp;<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SOURCE_TABLE:cdp-till/plugin/html/js/sidepanel.js
+</p>I think this is all fairly straightforward text and DOM manipulation.  Basically we split the input into lines and create a row in the table with two columns, one for the line number and one for the line content.<br/>
+<blockquote class='tr_bq'>
+<span style='color: blue; font-family: &quot;courier new&quot;, &quot;courier&quot;, monospace; font-size: x-small; text-wrap: nowrap; overflow-x: scroll;'>
+<b>.scroll-table </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;display</b>: block;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;overflow-x</b>: auto;<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;white-space</b>: nowrap;<br/>
+}<br/>
+<br/>
+<b>.scroll-table tr th </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;text-align</b>: left;<br/>
+}<br/>
+<br/>
+<b>.line-no </b>{<br/>
+<b>&nbsp;&nbsp;&nbsp;&nbsp;text-align</b>: right;<br/>
+}<br/>
+</span>
+</blockquote>
+<p style='margin-inline-start:40px; font-family: monospace; font-size: small; font-style:italic'>CDP_SOURCE_TABLE:cdp-till/plugin/html/css/sidepanel.css
+</p>My CSS skills are not great, but this is enough to make it look vaguely presentable.  This really needs a monospace font and the leading tabs need to appear properly, but that's not important to me right now.<br/>
+<h2>Conclusion
+</h2>
+It really wasn't that hard to wire up the sidepanel to show source code once I realized that it was just a plain old HTML window with the ability to attach JavaScript files and manipulate the DOM directly from there.<br/>
