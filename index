@@ -1,34 +1,9 @@
 project unknown
-  post 1027151256069895122
-    pubdate 2025-07-11
-    title 'Polling for Responses'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/07/polling-for-responses.html'
-    slug polling-for-responses
-project hello
-  post 1117177471058320558
-    pubdate 2020-04-01
-    title 'I just upgraded to Java 11 this weekend'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/04/i-just-upgraded-to-java-11-this-weekend.html'
-    slug i-just-upgraded-to-java-11-this-weekend
-
-  post 1135644762559831395
-    pubdate 2020-04-29
-    title 'Roku Tools'
-    url 'https://ignorancemaybestrength.blogspot.com/2020/04/roku-tools.html'
-    slug roku-tools
-# hello world
-project unknown
-  post 1149364373851050533
-    pubdate 2025-03-11
-    title 'HCE: Host-based Card Emulation'
-    url 'https://ignorancemaybestrength.blogspot.com/2025/03/hce-host-based-card-emulation.html'
-    slug hce-host-based-card-emulation
   post 5924565355101146667
-    title 'Time to Start Generating the iXBRLs'
     pubdate 2026-01-30
+    title 'Time to Start Generating the iXBRLs'
     url 'https://ignorancemaybestrength.blogspot.com/2026/01/time-to-start-generating-ixbrls.html'
     slug time-to-start-generating-ixbrls
-project unknown
   post 1195410349484364876
     pubdate 2026-01-29
     title 'Now Let's Figure out the iXBRL'
@@ -149,6 +124,11 @@ project unknown
     title 'CompanyTaxReturn'
     url 'https://ignorancemaybestrength.blogspot.com/2025/07/companytaxreturn.html'
     slug companytaxreturn
+  post 1027151256069895122
+    pubdate 2025-07-11
+    title 'Polling for Responses'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/07/polling-for-responses.html'
+    slug polling-for-responses
   post 4168094034589989216
     pubdate 2025-07-10
     title 'Managing Submissions'
@@ -289,6 +269,11 @@ project unknown
     title 'Let's Review'
     url 'https://ignorancemaybestrength.blogspot.com/2025/03/lets-review.html'
     slug lets-review
+  post 1149364373851050533
+    pubdate 2025-03-11
+    title 'HCE: Host-based Card Emulation'
+    url 'https://ignorancemaybestrength.blogspot.com/2025/03/hce-host-based-card-emulation.html'
+    slug hce-host-based-card-emulation
   post 1314040834863734734
     pubdate 2025-03-11
     title 'Matching Android Intents'
@@ -779,11 +764,21 @@ project unknown
     title 'Unpacking "Hello World" for Roku'
     url 'https://ignorancemaybestrength.blogspot.com/2020/04/unpacking-hello-world-for-roku.html'
     slug unpacking-hello-world-for-roku
+  post 1135644762559831395
+    pubdate 2020-04-29
+    title 'Roku Tools'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/04/roku-tools.html'
+    slug roku-tools
   post 9044198920338539025
     pubdate 2020-04-29
     title 'Developing Roku Apps'
     url 'https://ignorancemaybestrength.blogspot.com/2020/04/developing-roku-apps.html'
     slug developing-roku-apps
+  post 1117177471058320558
+    pubdate 2020-04-01
+    title 'I just upgraded to Java 11 this weekend'
+    url 'https://ignorancemaybestrength.blogspot.com/2020/04/i-just-upgraded-to-java-11-this-weekend.html'
+    slug i-just-upgraded-to-java-11-this-weekend
   post 395425110955311404
     pubdate 2020-01-23
     title 'Using a Bluetooth Remote with a Mac'
