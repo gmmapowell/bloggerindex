@@ -1,3 +1,11 @@
 	card Home
+		state
+			Card index
+		
 		template home
 			| => 'flas-screensize'
+			idx <- index
+
+		implements Lifecycle
+			nest c
+				index <- c

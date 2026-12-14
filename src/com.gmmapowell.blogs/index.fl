@@ -1,0 +1,17 @@
+	struct Entry
+		String name
+
+	card Index
+		state
+			List[Entry] indexen
+
+		template index
+			| => 'flas-screensize'
+			entries <- indexen
+
+		template entry <- (Entry e)
+			title <- e.name
+
+		implements Lifecycle
+			ready
+				indexen <- [Entry "hi"]
