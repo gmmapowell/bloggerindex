@@ -62,7 +62,7 @@ com__gmmapowell__blogs.Home._contract.nfargs = function() { return 1; }
 
 com__gmmapowell__blogs.Home.prototype._updateDisplay = function(_cxt, _renderTree) {
   this._updatePunnet(_cxt, _renderTree, 'idx', this.state.get('index'), this._updatePunnet1);
-  this._updateStyle(_cxt, _renderTree, 'cards/home', null, null, null, null, 'flas-screensize');
+  this._updateStyle(_cxt, _renderTree, 'cards/home', null, null, null, null, 'flas-screensize home-panel');
   return ;
 }
 
@@ -128,6 +128,7 @@ com__gmmapowell__blogs.Index.prototype._updateContainer1.nfargs = function() { r
 com__gmmapowell__blogs.Index.prototype._updateTemplate1 = function(_cxt, _renderTree, e, _tc) {
   const _v1 = _cxt.mkacor(com__gmmapowell__blogs.Entry.prototype._field_name,e,0);
   this._updateContent(_cxt, _renderTree, 'items/entry', 'title', 1, e, _v1, null);
+  this._updateStyle(_cxt, _renderTree, 'items/entry', 'content', 'title', 1, e, 'closed');
   return ;
 }
 
@@ -173,6 +174,40 @@ com__gmmapowell__blogs.Index.UpdateList.prototype._card = function() {
 }
 
 com__gmmapowell__blogs.Index.UpdateList.prototype._card.nfargs = function() { return -1; }
+
+com__gmmapowell__blogs.Pane = function(_cxt) {
+  FLCard.call(this, _cxt, 'cards/pane');
+  this._contracts = new ContractStore(_cxt);
+  this._template = 'cards/pane';
+  this.state = _cxt.fields();
+  return ;
+}
+com__gmmapowell__blogs.Pane.prototype = new FLCard();
+com__gmmapowell__blogs.Pane.prototype.constructor = com__gmmapowell__blogs.Pane;
+
+com__gmmapowell__blogs.Pane.prototype.name = function(_cxt) {
+  return 'com.gmmapowell.blogs.Pane';
+}
+
+com__gmmapowell__blogs.Pane.prototype.name.nfargs = function() { return 0; }
+
+com__gmmapowell__blogs.Pane._contract = function(_cxt, _ctr) {
+}
+
+com__gmmapowell__blogs.Pane._contract.nfargs = function() { return 1; }
+
+com__gmmapowell__blogs.Pane.prototype._updateDisplay = function(_cxt, _renderTree) {
+  return ;
+}
+
+com__gmmapowell__blogs.Pane.prototype._updateDisplay.nfargs = function() { return 1; }
+
+com__gmmapowell__blogs.Pane.prototype._destroy = function(_cxt) {
+  this._close(_cxt);
+  return ;
+}
+
+com__gmmapowell__blogs.Pane.prototype._destroy.nfargs = function() { return 0; }
 
 com__gmmapowell__blogs.Entry.prototype._field_name = function(_cxt) {
   return this.state.get('name');
@@ -271,10 +306,17 @@ com__gmmapowell__blogs.Index.UpdateList.prototype._methods = function() {
     "message": com__gmmapowell__blogs.Index.UpdateList.prototype.message
   };
 };
+com__gmmapowell__blogs.Pane.prototype._methods = function() {
+  return {
+  };
+};
 com__gmmapowell__blogs.Home.prototype._eventHandlers = function() {
   return {};
 };
 com__gmmapowell__blogs.Index.prototype._eventHandlers = function() {
+  return {};
+};
+com__gmmapowell__blogs.Pane.prototype._eventHandlers = function() {
   return {};
 };
 com__gmmapowell__blogs._Application.prototype._routing = function() {
@@ -283,7 +325,8 @@ com__gmmapowell__blogs._Application.prototype._routing = function() {
     secure: false,
     cards: [
       { name: 'main', card: com__gmmapowell__blogs.Home },
-      { name: 'index', card: com__gmmapowell__blogs.Index }
+      { name: 'index', card: com__gmmapowell__blogs.Index },
+      { name: 'pane', card: com__gmmapowell__blogs.Pane }
     ],
     enter: [
       { card: 'main', contract: 'Lifecycle', action: 'nest', args: [{ ref: 'index' }] }

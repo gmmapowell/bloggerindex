@@ -1,0 +1,55 @@
+.home-panel {
+    display: flex;
+    width: 100%;
+}
+
+.index-heading {
+    font-weight: bold;
+    font-size: larger;
+    text-align: center;
+    padding: 10px 0px;
+}
+
+.index-pane {
+    /* display: flex; */
+    /* flex-direction: column; */
+    /* grid-area: choice; */
+    /* overflow-y: auto; */
+    display: block;
+    width: 250px;
+    flex: 0 0 auto;
+    background-color: lightblue;
+    overflow: auto;
+    text-wrap: nowrap;
+}
+
+.rh-column {
+    /* display: flex; */
+    /* flex-direction: column; */
+    /* grid-area: fred; */
+    display: block;
+    background-color: green;
+    flex: 1 1 auto;
+}
+
+.control-panel {
+    text-align: center;
+    padding: 5px 0px;
+}
+
+.control-panel button {
+    display: inline-block;
+    font-weight: bold;
+    font-size: larger;
+    padding: 0px 10px;
+}
+
+.entry {
+    padding: 0px 0px 5px 0px;
+}
+
+.entry .closed:before {
+    content: "+";
+    font-weight: bold;
+    padding: 0px 5px;
+}

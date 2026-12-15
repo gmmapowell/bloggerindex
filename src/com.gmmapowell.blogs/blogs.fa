@@ -6,4 +6,4 @@
 			pane <- Pane
 			enter
 				main.nest index
-				main.nest pane
+#				main.nest pane

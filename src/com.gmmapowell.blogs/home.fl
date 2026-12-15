@@ -4,12 +4,12 @@
 			Card pane
 		
 		template home
-			| => 'flas-screensize'
+			| => 'flas-screensize' 'home-panel'
 			idx <- index
 
 		implements Lifecycle
 			nest c
-				| istype Index c
-					index <- c
-				| istype Pane c
-					pane <- c
+#				| istype Index c
+				index <- c
+#				| istype Pane c
+#					pane <- c

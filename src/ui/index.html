@@ -5,10 +5,11 @@
 		<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 		<meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
 		<meta name="HandheldFriendly" content="true">
+	    <link rel='stylesheet' type='text/css' href='css/basic.css'>
 	</head>
 	<body>
-		<div id='flas-card-home'>
-			<div id='flas-punnet-idx'>
+		<div id='flas-card-home' class="home-panel">
+			<div id='flas-punnet-idx' class="index-pane">
 				<div id='flas-card-index'>
 					<div class="index-heading">Blogs by Project</div>
 					<div id='flas-container-entries' class="index">
@@ -20,13 +21,15 @@
 					</div>
 				</div>
 			</div>
-			<div class="control-panel">
-				<div id="flas-style-prev">PREV</div>
-				<div id="flas-style-next">NEXT</div>
-			</div>
-			<div id='flas-punnet-pane-area'>
-				<div id='flas-card-pane'>
-					<div class="article-heading">Haskell mumble ...</div>
+			<div class="rh-column">
+				<div class="control-panel">
+					<button id="flas-style-prev">&#x2190;</button>
+					<button id="flas-style-next">&#x2192;</button>
+				</div>
+				<div id='flas-punnet-pane-area'>
+					<div id='flas-card-pane'>
+						<div class="article-heading">Haskell mumble ...</div>
+					</div>
 				</div>
 			</div>
 		</div>

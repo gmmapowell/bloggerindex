@@ -12,6 +12,7 @@
 
 		template entry <- (Entry e)
 			title <- e.name
+				| => 'closed'
 
 		requires Ajax ajax
 

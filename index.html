@@ -11,17 +11,20 @@
 						</div>
     </template>
     <template id='cards/home'>
-<div >
-			<div  data-flas-punnet="idx"></div>
-			<div class="control-panel">
-				<div  data-flas-style="prev">PREV</div>
-				<div  data-flas-style="next">NEXT</div>
+<div  class="home-panel">
+			<div  class="index-pane" data-flas-punnet="idx"></div>
+			<div class="rh-column">
+				<div class="control-panel">
+					<button  data-flas-style="prev">&#x2190;</button>
+					<button  data-flas-style="next">&#x2192;</button>
+				</div>
+				<div  data-flas-punnet="pane-area"></div>
 			</div>
-			<div  data-flas-punnet="pane-area"></div>
 		</div>
     </template>
     <template id='cards/index'>
 <div >
+					<div class="index-heading">Blogs by Project</div>
 					<div  class="index" data-flas-container="entries">
 						
 					</div>
@@ -29,8 +32,10 @@
     </template>
     <template id='cards/pane'>
 <div >
-				</div>
+						<div class="article-heading">Haskell mumble ...</div>
+					</div>
     </template>
+    <link rel='stylesheet' type='text/css' href='/css/basic.css'>
     <script type='module' src='/js/flasjs.js' charset='UTF-8'></script>
     <script type='module' src='/js/ziwsh.js' charset='UTF-8'></script>
     <script type='module' src='/js/flaslive.js' charset='UTF-8'></script>
