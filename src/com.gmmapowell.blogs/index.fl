@@ -1,5 +1,6 @@
 	struct Entry
 		String name
+#		List[Hash} alldata
 
 	card Index
 		state
@@ -12,6 +13,15 @@
 		template entry <- (Entry e)
 			title <- e.name
 
+		requires Ajax ajax
+
 		implements Lifecycle
 			ready
-				indexen <- [Entry "hi"]
+				<- ajax.subscribe (parseUri "/index.json") AjaxOptions -> UpdateList
+
+		handler AjaxHandler UpdateList
+			message m
+#				alldata <- data
+				indexen <- map makeTitle data
+					data = cast List[Hash] (parseJson m.body)
+					makeTitle h = Entry (cast String (assoc h "name"))
