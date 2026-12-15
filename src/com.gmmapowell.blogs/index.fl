@@ -1,18 +1,34 @@
-	struct Entry
+	struct Project
 		String name
-#		List[Hash} alldata
+		List[Post] posts
+		Boolean expanded <- False
+
+	struct Post
+		String title
+		String path
 
 	card Index
 		state
-			List[Entry] indexen
+			Boolean needData <- True
+			List[Project] indexen
 
 		template index
 			| => 'flas-screensize'
 			entries <- indexen
 
-		template entry <- (Entry e)
+		template project <- (Project e)
+			| => 'entry'
+			| e.expanded => 'open'
+			| !e.expanded => 'closed'
 			title <- e.name
-				| => 'closed'
+				| => 'title'
+				=> openClose
+			posts <- e.posts
+
+		template post <- (Post p)
+			| => 'post'
+			title <- title
+				=> selectPost
 
 		requires Ajax ajax
 
@@ -22,7 +38,18 @@
 
 		handler AjaxHandler UpdateList
 			message m
-#				alldata <- data
-				indexen <- map makeTitle data
-					data = cast List[Hash] (parseJson m.body)
-					makeTitle h = Entry (cast String (assoc h "name"))
+				| needData
+					needData <- False
+					indexen <- map makeTitle data
+						data = cast List[Hash] (parseJson m.body)
+						makeTitle h = Project (cast String (assoc h "name")) (map makePost (cast List[Hash] (assoc h "posts")))
+						makePost h = Post (cast String (assoc h "title")) (cast String (assoc h "slug"))
+
+		event openClose (ClickEvent e)
+			<- Debug ("project " ++ prj.name)
+			prj.expanded <- !prj.expanded
+				prj = cast Project (e.source)
+
+		event selectPost (ClickEvent e)
+			<- Debug ("post " ++ post.path)
+				post = cast Post (e.source)

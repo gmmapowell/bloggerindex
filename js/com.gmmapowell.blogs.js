@@ -12,32 +12,6 @@ com__gmmapowell__blogs._Application = function(_cxt, div, baseUri) {
 com__gmmapowell__blogs._Application.prototype = new Application();
 com__gmmapowell__blogs._Application.prototype.constructor = com__gmmapowell__blogs._Application;
 
-com__gmmapowell__blogs.Entry = function(_cxt) {
-  this.state = _cxt.fields();
-  this.state.set('_type', 'com.gmmapowell.blogs.Entry');
-  return ;
-}
-
-
-com__gmmapowell__blogs.Entry._typename = 'com.gmmapowell.blogs.Entry'
-
-com__gmmapowell__blogs.Entry.prototype._areYouA = function(_cxt, ty) {
-  if (_cxt.isTruthy(ty == 'com.gmmapowell.blogs.Entry')) {
-    return true;
-  } else 
-    return false;
-}
-
-com__gmmapowell__blogs.Entry.prototype._areYouA.nfargs = function() { return 1; }
-
-com__gmmapowell__blogs.Entry.eval = function(_cxt, name) {
-  const _v1 = new com__gmmapowell__blogs.Entry(_cxt);
-  _v1.state.set('name', name);
-  return _v1;
-}
-
-com__gmmapowell__blogs.Entry.eval.nfargs = function() { return 1; }
-
 com__gmmapowell__blogs.Home = function(_cxt) {
   FLCard.call(this, _cxt, 'cards/home');
   this._contracts = new ContractStore(_cxt);
@@ -91,6 +65,8 @@ com__gmmapowell__blogs.Index = function(_cxt) {
   this._contracts = new ContractStore(_cxt);
   this._template = 'cards/index';
   this.state = _cxt.fields();
+  const _v1 = True.eval(_cxt);
+  this.state.set('needData', _v1);
   this._contracts.require(_cxt, 'ajax', 'Ajax');
   this._contracts.record(_cxt, 'Lifecycle', new com__gmmapowell__blogs.Index._C1(_cxt, this));
   return ;
@@ -119,20 +95,44 @@ com__gmmapowell__blogs.Index.prototype._updateDisplay.nfargs = function() { retu
 
 com__gmmapowell__blogs.Index.prototype._updateContainer1 = function(_cxt, _renderTree, parent, currNode, e) {
   const _v1 = _cxt.array();
-  this._addItem(_cxt, _renderTree, parent, currNode, document.getElementById('items/entry'), this._updateTemplate1, e, _v1);
+  this._addItem(_cxt, _renderTree, parent, currNode, document.getElementById('items/project'), this._updateTemplate1, e, _v1);
   return ;
 }
 
 com__gmmapowell__blogs.Index.prototype._updateContainer1.nfargs = function() { return 4; }
 
 com__gmmapowell__blogs.Index.prototype._updateTemplate1 = function(_cxt, _renderTree, e, _tc) {
-  const _v1 = _cxt.mkacor(com__gmmapowell__blogs.Entry.prototype._field_name,e,0);
-  this._updateContent(_cxt, _renderTree, 'items/entry', 'title', 1, e, _v1, null);
-  this._updateStyle(_cxt, _renderTree, 'items/entry', 'content', 'title', 1, e, 'closed');
+  const _v1 = _cxt.mkacor(com__gmmapowell__blogs.Project.prototype._field_name,e,0);
+  this._updateContent(_cxt, _renderTree, 'items/project', 'title', 1, e, _v1, null);
+  this._updateStyle(_cxt, _renderTree, 'items/project', 'content', 'title', 1, e, 'title');
+  const _v2 = _cxt.mkacor(com__gmmapowell__blogs.Project.prototype._field_posts,e,0);
+  this._updateContainer(_cxt, _renderTree, 'posts', _v2, this._updateContainer2);
+  const _v3 = _cxt.mkacor(com__gmmapowell__blogs.Project.prototype._field_expanded,e,0);
+  const _v4 = FLBuiltin.not;
+  const _v5 = _cxt.mkacor(com__gmmapowell__blogs.Project.prototype._field_expanded,e,0);
+  const _v6 = _cxt.closure(_v4, _v5);
+  this._updateStyle(_cxt, _renderTree, 'items/project', null, null, null, e, 'entry', _v3, 'open', _v6, 'closed');
   return ;
 }
 
 com__gmmapowell__blogs.Index.prototype._updateTemplate1.nfargs = function() { return 3; }
+
+com__gmmapowell__blogs.Index.prototype._updateContainer2 = function(_cxt, _renderTree, parent, currNode, e) {
+  const _v1 = _cxt.array();
+  this._addItem(_cxt, _renderTree, parent, currNode, document.getElementById('items/post'), this._updateTemplate2, e, _v1);
+  return ;
+}
+
+com__gmmapowell__blogs.Index.prototype._updateContainer2.nfargs = function() { return 4; }
+
+com__gmmapowell__blogs.Index.prototype._updateTemplate2 = function(_cxt, _renderTree, p, _tc) {
+  this._updateContent(_cxt, _renderTree, 'items/post', 'title', 1, p, p.state.get('title'), "title");
+  this._updateStyle(_cxt, _renderTree, 'items/post', 'content', 'title', 1, p, null);
+  this._updateStyle(_cxt, _renderTree, 'items/post', null, null, null, p, 'post');
+  return ;
+}
+
+com__gmmapowell__blogs.Index.prototype._updateTemplate2.nfargs = function() { return 3; }
 
 com__gmmapowell__blogs.Index.prototype._destroy = function(_cxt) {
   this._close(_cxt);
@@ -209,11 +209,61 @@ com__gmmapowell__blogs.Pane.prototype._destroy = function(_cxt) {
 
 com__gmmapowell__blogs.Pane.prototype._destroy.nfargs = function() { return 0; }
 
-com__gmmapowell__blogs.Entry.prototype._field_name = function(_cxt) {
-  return this.state.get('name');
+com__gmmapowell__blogs.Post = function(_cxt) {
+  this.state = _cxt.fields();
+  this.state.set('_type', 'com.gmmapowell.blogs.Post');
+  return ;
 }
 
-com__gmmapowell__blogs.Entry.prototype._field_name.nfargs = function() { return 0; }
+
+com__gmmapowell__blogs.Post._typename = 'com.gmmapowell.blogs.Post'
+
+com__gmmapowell__blogs.Post.prototype._areYouA = function(_cxt, ty) {
+  if (_cxt.isTruthy(ty == 'com.gmmapowell.blogs.Post')) {
+    return true;
+  } else 
+    return false;
+}
+
+com__gmmapowell__blogs.Post.prototype._areYouA.nfargs = function() { return 1; }
+
+com__gmmapowell__blogs.Post.eval = function(_cxt, title, path) {
+  const _v1 = new com__gmmapowell__blogs.Post(_cxt);
+  _v1.state.set('title', title);
+  _v1.state.set('path', path);
+  return _v1;
+}
+
+com__gmmapowell__blogs.Post.eval.nfargs = function() { return 2; }
+
+com__gmmapowell__blogs.Project = function(_cxt) {
+  this.state = _cxt.fields();
+  this.state.set('_type', 'com.gmmapowell.blogs.Project');
+  return ;
+}
+
+
+com__gmmapowell__blogs.Project._typename = 'com.gmmapowell.blogs.Project'
+
+com__gmmapowell__blogs.Project.prototype._areYouA = function(_cxt, ty) {
+  if (_cxt.isTruthy(ty == 'com.gmmapowell.blogs.Project')) {
+    return true;
+  } else 
+    return false;
+}
+
+com__gmmapowell__blogs.Project.prototype._areYouA.nfargs = function() { return 1; }
+
+com__gmmapowell__blogs.Project.eval = function(_cxt, name, posts) {
+  const _v1 = new com__gmmapowell__blogs.Project(_cxt);
+  _v1.state.set('name', name);
+  _v1.state.set('posts', posts);
+  const _v2 = False.eval(_cxt);
+  _v1.state.set('expanded', _v2);
+  return _v1;
+}
+
+com__gmmapowell__blogs.Project.eval.nfargs = function() { return 2; }
 
 com__gmmapowell__blogs.Home._C0.prototype.nest = function(_cxt, _0, _1) {
   const c = _0;
@@ -226,15 +276,20 @@ com__gmmapowell__blogs.Home._C0.prototype.nest.nfargs = function() { return 2; }
 
 com__gmmapowell__blogs.Index.UpdateList.prototype.message = function(_cxt, _0, _1) {
   const m = _0;
-  const _v1 = map;
-  const _v2 = com__gmmapowell__blogs.Index.UpdateList.prototype.message.makeTitle;
-  const _v3 = _cxt.ocurry(1, _v2, this);
-  const _v4 = com__gmmapowell__blogs.Index.UpdateList.prototype.message.data;
-  const _v5 = _cxt.oclosure(_v4, this, m);
-  const _v6 = _cxt.closure(_v1, _v3, _v5);
-  const _v7 = Assign.eval(_cxt, this._card, 'indexen', _v6);
-  const _v8 = _cxt.array(_v7);
-  return _v8;
+  if (_cxt.isTruthy(this._card.state.get('needData'))) {
+    const _v1 = False.eval(_cxt);
+    const _v2 = Assign.eval(_cxt, this._card, 'needData', _v1);
+    const _v3 = map;
+    const _v4 = com__gmmapowell__blogs.Index.UpdateList.prototype.message.makeTitle;
+    const _v5 = _cxt.ocurry(1, _v4, this);
+    const _v6 = com__gmmapowell__blogs.Index.UpdateList.prototype.message.data;
+    const _v7 = _cxt.oclosure(_v6, this, m);
+    const _v8 = _cxt.closure(_v3, _v5, _v7);
+    const _v9 = Assign.eval(_cxt, this._card, 'indexen', _v8);
+    const _v10 = _cxt.array(_v2, _v9);
+    return _v10;
+  } else 
+    return FLError.eval(_cxt, 'message: no default guard');
 }
 
 com__gmmapowell__blogs.Index.UpdateList.prototype.message.nfargs = function() { return 2; }
@@ -251,12 +306,28 @@ com__gmmapowell__blogs.Index.UpdateList.prototype.message.data = function(_cxt, 
 
 com__gmmapowell__blogs.Index.UpdateList.prototype.message.data.nfargs = function() { return 1; }
 
+com__gmmapowell__blogs.Index.UpdateList.prototype.message.makePost = function(_cxt, _0) {
+  const h = _0;
+  const _v1 = FLBuiltin.assoc;
+  const _v2 = _cxt.closure(_v1, h, 'title');
+  const _v3 = _cxt.closure(_v1, h, 'slug');
+  const _v4 = com__gmmapowell__blogs.Post.eval(_cxt, _v2, _v3);
+  return _v4;
+}
+
+com__gmmapowell__blogs.Index.UpdateList.prototype.message.makePost.nfargs = function() { return 1; }
+
 com__gmmapowell__blogs.Index.UpdateList.prototype.message.makeTitle = function(_cxt, _0) {
   const h = _0;
   const _v1 = FLBuiltin.assoc;
   const _v2 = _cxt.closure(_v1, h, 'name');
-  const _v3 = com__gmmapowell__blogs.Entry.eval(_cxt, _v2);
-  return _v3;
+  const _v3 = map;
+  const _v4 = com__gmmapowell__blogs.Index.UpdateList.prototype.message.makePost;
+  const _v5 = _cxt.ocurry(1, _v4, this);
+  const _v6 = _cxt.closure(_v1, h, 'posts');
+  const _v7 = _cxt.closure(_v3, _v5, _v6);
+  const _v8 = com__gmmapowell__blogs.Project.eval(_cxt, _v2, _v7);
+  return _v8;
 }
 
 com__gmmapowell__blogs.Index.UpdateList.prototype.message.makeTitle.nfargs = function() { return 1; }
@@ -274,9 +345,102 @@ com__gmmapowell__blogs.Index._C1.prototype.ready = function(_cxt, _0) {
 
 com__gmmapowell__blogs.Index._C1.prototype.ready.nfargs = function() { return 1; }
 
+com__gmmapowell__blogs.Index.prototype.openClose = function(_cxt, _0) {
+  _0 = _cxt.head(_0);
+  if (_cxt.isA(_0, 'ClickEvent')) {
+    const e = _0;
+    const _v1 = FLBuiltin.concat;
+    const _v2 = com__gmmapowell__blogs.Index.prototype.openClose.prj;
+    const _v3 = _cxt.oclosure(_v2, this, e);
+    const _v4 = _cxt.mkacor(com__gmmapowell__blogs.Project.prototype._field_name,_v3,0);
+    const _v5 = _cxt.closure(_v1, 'project ', _v4);
+    const _v6 = Debug.eval(_cxt, _v5);
+    const _v7 = _cxt.oclosure(_v2, this, e);
+    const _v8 = FLBuiltin.not;
+    const _v9 = _cxt.oclosure(_v2, this, e);
+    const _v10 = _cxt.mkacor(com__gmmapowell__blogs.Project.prototype._field_expanded,_v9,0);
+    const _v11 = _cxt.closure(_v8, _v10);
+    const _v12 = Assign.eval(_cxt, _v7, 'expanded', _v11);
+    const _v13 = _cxt.array(_v6, _v12);
+    return _v13;
+  } else 
+    return FLError.eval(_cxt, 'openClose: no matching case');
+}
+
+com__gmmapowell__blogs.Index.prototype.openClose.nfargs = function() { return 1; }
+
+if (typeof(com__gmmapowell__blogs.Index.prototype.openClose) === 'undefined') com__gmmapowell__blogs.Index.prototype.openClose = {};
+
+com__gmmapowell__blogs.Index.prototype.openClose.prj = function(_cxt, _0) {
+  const e = _0;
+  const _v1 = _cxt.mkacor(ClickEvent.prototype._field_source,e,0);
+  return _v1;
+}
+
+com__gmmapowell__blogs.Index.prototype.openClose.prj.nfargs = function() { return 1; }
+
+com__gmmapowell__blogs.Index.prototype.selectPost = function(_cxt, _0) {
+  _0 = _cxt.head(_0);
+  if (_cxt.isA(_0, 'ClickEvent')) {
+    const e = _0;
+    const _v1 = FLBuiltin.concat;
+    const _v2 = com__gmmapowell__blogs.Index.prototype.selectPost.post;
+    const _v3 = _cxt.oclosure(_v2, this, e);
+    const _v4 = _cxt.mkacor(com__gmmapowell__blogs.Post.prototype._field_path,_v3,0);
+    const _v5 = _cxt.closure(_v1, 'post ', _v4);
+    const _v6 = Debug.eval(_cxt, _v5);
+    const _v7 = _cxt.array(_v6);
+    return _v7;
+  } else 
+    return FLError.eval(_cxt, 'selectPost: no matching case');
+}
+
+com__gmmapowell__blogs.Index.prototype.selectPost.nfargs = function() { return 1; }
+
+if (typeof(com__gmmapowell__blogs.Index.prototype.selectPost) === 'undefined') com__gmmapowell__blogs.Index.prototype.selectPost = {};
+
+com__gmmapowell__blogs.Index.prototype.selectPost.post = function(_cxt, _0) {
+  const e = _0;
+  const _v1 = _cxt.mkacor(ClickEvent.prototype._field_source,e,0);
+  return _v1;
+}
+
+com__gmmapowell__blogs.Index.prototype.selectPost.post.nfargs = function() { return 1; }
+
+com__gmmapowell__blogs.Post.prototype._field_path = function(_cxt) {
+  return this.state.get('path');
+}
+
+com__gmmapowell__blogs.Post.prototype._field_path.nfargs = function() { return 0; }
+
+com__gmmapowell__blogs.Post.prototype._field_title = function(_cxt) {
+  return this.state.get('title');
+}
+
+com__gmmapowell__blogs.Post.prototype._field_title.nfargs = function() { return 0; }
+
+com__gmmapowell__blogs.Project.prototype._field_expanded = function(_cxt) {
+  return this.state.get('expanded');
+}
+
+com__gmmapowell__blogs.Project.prototype._field_expanded.nfargs = function() { return 0; }
+
+com__gmmapowell__blogs.Project.prototype._field_name = function(_cxt) {
+  return this.state.get('name');
+}
+
+com__gmmapowell__blogs.Project.prototype._field_name.nfargs = function() { return 0; }
+
+com__gmmapowell__blogs.Project.prototype._field_posts = function(_cxt) {
+  return this.state.get('posts');
+}
+
+com__gmmapowell__blogs.Project.prototype._field_posts.nfargs = function() { return 0; }
+
 com__gmmapowell__blogs._init = function(_cxt) {
   const _v1 = _cxt.registerStruct('com.gmmapowell.blogs.Index.UpdateList', com__gmmapowell__blogs.Index.UpdateList);
-  const _v2 = _cxt.registerStruct('com.gmmapowell.blogs.Entry', com__gmmapowell__blogs.Entry);
+  const _v2 = _cxt.registerStruct('com.gmmapowell.blogs.Post', com__gmmapowell__blogs.Post);
+  const _v3 = _cxt.registerStruct('com.gmmapowell.blogs.Project', com__gmmapowell__blogs.Project);
   if (_cxt.isTruthy(com__gmmapowell__blogs._builtin_init)) {
     com__gmmapowell__blogs._builtin_init(_cxt);
   }
@@ -314,7 +478,15 @@ com__gmmapowell__blogs.Home.prototype._eventHandlers = function() {
   return {};
 };
 com__gmmapowell__blogs.Index.prototype._eventHandlers = function() {
-  return {};
+  return {
+    'items/project' : [
+      { type: 'content', slot: 'title', option: 1, event: ClickEvent, handler: com__gmmapowell__blogs.Index.prototype.openClose }
+    ]
+    ,
+    'items/post' : [
+      { type: 'content', slot: 'title', option: 1, event: ClickEvent, handler: com__gmmapowell__blogs.Index.prototype.selectPost }
+    ]
+  };
 };
 com__gmmapowell__blogs.Pane.prototype._eventHandlers = function() {
   return {};

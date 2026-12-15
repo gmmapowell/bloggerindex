@@ -48,8 +48,39 @@
     padding: 0px 0px 5px 0px;
 }
 
-.entry .closed:before {
+.entry.closed:before {
+    display: inline-block;
     content: "+";
+    width: 0.5em;
     font-weight: bold;
     padding: 0px 5px;
+}
+
+.entry.open:before {
+    display: inline-block;
+    content: "-";
+    width: 0.5em;
+    font-weight: bold;
+    padding: 0px 5px;
+}
+
+.entry.open .title {
+    font-weight: bold;
+}
+
+.entry .title {
+    display: inline-block;
+}
+
+.posts {
+    display: none;
+    padding: 0px 0px 5px 25px;
+}
+
+.entry.open .posts {
+    display: block;
+}
+
+.post {
+    padding: 4px 0px 0px;
 }
