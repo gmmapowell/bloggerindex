@@ -1,6 +1,7 @@
 	card Home
 		state
 			Card index
+			Card pane
 		
 		template home
 			| => 'flas-screensize'
@@ -8,4 +9,7 @@
 
 		implements Lifecycle
 			nest c
-				index <- c
+				| istype Index c
+					index <- c
+				| istype Pane c
+					pane <- c

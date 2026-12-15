@@ -3,5 +3,7 @@
 			title "Ignorance Can Be Strength"
 			main <- Home
 			index <- Index
+			pane <- Pane
 			enter
 				main.nest index
+				main.nest pane
