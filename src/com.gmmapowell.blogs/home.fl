@@ -6,10 +6,11 @@
 		template home
 			| => 'flas-screensize' 'home-panel'
 			idx <- index
+			pane-area <- pane
 
 		implements Lifecycle
 			nest c
-#				| istype Index c
-				index <- c
-#				| istype Pane c
-#					pane <- c
+				| istype Index c
+					index <- c
+				| istype Pane c
+					pane <- c

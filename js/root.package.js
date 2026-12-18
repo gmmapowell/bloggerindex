@@ -465,6 +465,8 @@ var cross = function(_cxt, _0) {
   } else if (_cxt.isA(_0, 'Nil')) {
     const _v13 = Nil.eval(_cxt);
     return _v13;
+  } else if (_cxt.isA(_0, 'Error')) {
+    return _0;
   } else 
     return FLError.eval(_cxt, 'cross: no matching case');
 }
@@ -486,6 +488,10 @@ var cross1 = function(_cxt, _0, _1) {
     const _v5 = _cxt.curry(2, _v4, s);
     const _v6 = _cxt.closure(_v3, _v5, l);
     return _v6;
+  } else if (_cxt.isA(_0, 'Error')) {
+    return _0;
+  } else if (_cxt.isA(_1, 'Error')) {
+    return _1;
   } else 
     return FLError.eval(_cxt, 'cross1: no matching case');
 }
@@ -527,6 +533,8 @@ var head = function(_cxt, _0) {
   } else if (_cxt.isA(_0, 'Nil')) {
     const _v1 = FLError.eval(_cxt, 'empty list');
     return _v1;
+  } else if (_cxt.isA(_0, 'Error')) {
+    return _0;
   } else 
     return FLError.eval(_cxt, 'head: no matching case');
 }
@@ -552,6 +560,8 @@ var last = function(_cxt, _0) {
   } else if (_cxt.isA(_0, 'Nil')) {
     const _v4 = FLError.eval(_cxt, 'empty list');
     return _v4;
+  } else if (_cxt.isA(_0, 'Error')) {
+    return _0;
   } else 
     return FLError.eval(_cxt, 'last: no matching case');
 }
@@ -575,6 +585,10 @@ var map = function(_cxt, _0, _1) {
     const f = _0;
     const _v5 = Nil.eval(_cxt);
     return _v5;
+  } else if (_cxt.isA(_0, 'Error')) {
+    return _0;
+  } else if (_cxt.isA(_1, 'Error')) {
+    return _1;
   } else 
     return FLError.eval(_cxt, 'map: no matching case');
 }
@@ -653,6 +667,10 @@ var recurse = function(_cxt, _0, _1) {
     const e = _0;
     const _v6 = Nil.eval(_cxt);
     return _v6;
+  } else if (_cxt.isA(_0, 'Error')) {
+    return _0;
+  } else if (_cxt.isA(_1, 'Error')) {
+    return _1;
   } else 
     return FLError.eval(_cxt, 'recurse: no matching case');
 }
@@ -669,6 +687,10 @@ var safeHead = function(_cxt, _0, _1) {
   } else if (_cxt.isA(_1, 'Nil')) {
     const e = _0;
     return e;
+  } else if (_cxt.isA(_0, 'Error')) {
+    return _0;
+  } else if (_cxt.isA(_1, 'Error')) {
+    return _1;
   } else 
     return FLError.eval(_cxt, 'safeHead: no matching case');
 }
@@ -684,6 +706,8 @@ var safeTail = function(_cxt, _0) {
   } else if (_cxt.isA(_0, 'Nil')) {
     const _v1 = Nil.eval(_cxt);
     return _v1;
+  } else if (_cxt.isA(_0, 'Error')) {
+    return _0;
   } else 
     return FLError.eval(_cxt, 'safeTail: no matching case');
 }
@@ -719,6 +743,8 @@ var tail = function(_cxt, _0) {
   } else if (_cxt.isA(_0, 'Nil')) {
     const _v1 = FLError.eval(_cxt, 'empty list');
     return _v1;
+  } else if (_cxt.isA(_0, 'Error')) {
+    return _0;
   } else 
     return FLError.eval(_cxt, 'tail: no matching case');
 }
@@ -747,6 +773,10 @@ var transpose = function(_cxt, _0, _1) {
     const _v12 = _cxt.closure(_v6, e, _v11);
     const _v13 = Cons.eval(_cxt, _v5, _v12);
     return _v13;
+  } else if (_cxt.isA(_0, 'Error')) {
+    return _0;
+  } else if (_cxt.isA(_1, 'Error')) {
+    return _1;
   } else 
     return FLError.eval(_cxt, 'transpose: no matching case');
 }
@@ -763,6 +793,8 @@ var trim2 = function(_cxt, _0) {
     const _v2 = Nil.eval(_cxt);
     const _v3 = Cons.eval(_cxt, _v2, l);
     return _v3;
+  } else if (_cxt.isA(_0, 'Error')) {
+    return _0;
   } else 
     return FLError.eval(_cxt, 'trim2: no matching case');
 }
@@ -795,6 +827,8 @@ var trimEnd = function(_cxt, _0) {
   } else if (_cxt.isA(_0, 'Nil')) {
     const _v6 = Nil.eval(_cxt);
     return _v6;
+  } else if (_cxt.isA(_0, 'Error')) {
+    return _0;
   } else 
     return FLError.eval(_cxt, 'trimEnd: no matching case');
 }

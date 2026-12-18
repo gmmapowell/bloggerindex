@@ -4,6 +4,9 @@ var FLError = class _FLError extends Error {
     super(msg);
     this.name = "FLError";
   }
+  _field_message() {
+    return this.message;
+  }
   _compare(_cxt, other) {
     if (!(other instanceof _FLError))
       return false;
@@ -911,8 +914,13 @@ FLClosure.prototype.eval = function(_cxt) {
     return this.val;
   this.args[0] = _cxt;
   this.obj = _cxt.full(this.obj);
-  if (this.obj instanceof FLError)
+  if (this.obj instanceof FLError) {
+    if (this.fn == FLError.prototype._field_message) {
+      this.val = this.fn.apply(this.obj, this.args.slice(0, 1));
+      return this.val;
+    }
     return this.obj;
+  }
   if (this.fn instanceof FLError)
     return this.fn;
   var cnt = this.fn.nfargs();
@@ -1660,8 +1668,9 @@ FLContext.prototype.head = function(obj) {
 };
 FLContext.prototype.spine = function(obj) {
   obj = this.head(obj);
-  if (obj instanceof FLError)
+  if (obj instanceof FLError) {
     return obj;
+  }
   if (!obj)
     return [];
   if (Array.isArray(obj))
@@ -1706,9 +1715,6 @@ FLContext.prototype.isTruthy = function(val) {
   return !!val;
 };
 FLContext.prototype.isA = function(val, ty) {
-  if (val instanceof Object && "_areYouA" in val) {
-    return val._areYouA(this, ty);
-  }
   switch (ty) {
     case "Any":
       return true;
@@ -1718,6 +1724,8 @@ FLContext.prototype.isA = function(val, ty) {
       return val === true;
     case "False":
       return val === false;
+    case "Error":
+      return val instanceof FLError;
     case "Number":
       return typeof val == "number";
     case "String":
@@ -1728,8 +1736,12 @@ FLContext.prototype.isA = function(val, ty) {
       return Array.isArray(val) && val.length == 0;
     case "Cons":
       return Array.isArray(val) && val.length > 0;
-    default:
+    default: {
+      if (val instanceof Object && "_areYouA" in val) {
+        return val._areYouA(this, ty);
+      }
       return false;
+    }
   }
 };
 FLContext.prototype.compare = function(left, right) {
@@ -1934,6 +1946,14 @@ FLContext.prototype._bindNamedHandler = function(nh) {
 };
 FLContext.prototype.unsubscribeAll = function(card) {
   this.env.unsubscribeAll(this, card);
+};
+FLContext.prototype.registerCard = function(name, card) {
+  this.env.registerCard(name, card);
+};
+FLContext.prototype.createCard = function(card) {
+  var cd = this.env.cardRegister[card];
+  var makeCard = new cd(this);
+  return makeCard;
 };
 FLContext.prototype.createRoutingCard = function(card) {
   if (this.env.createRoutingCard) {
@@ -2325,11 +2345,21 @@ Image.prototype.toString = function() {
 };
 
 // src/main/javascript/runtime/card.js
-var FLCard = function(cx2) {
+var FLCard = function(cx2, rt, clzname) {
+  this._clzname = clzname;
   this._renderTree = null;
   this._containedIn = null;
   this._scrollables = null;
   this._scrollInfo = /* @__PURE__ */ new Map();
+};
+FLCard.prototype._areYouA = function(cx2, ty) {
+  if (ty == "Card") {
+    return true;
+  } else if (ty == this._clzname) {
+    return true;
+  } else {
+    return false;
+  }
 };
 FLCard.prototype._renderInto = function(_cxt, div) {
   this._containedIn = div;
@@ -3598,6 +3628,7 @@ var CommonEnv = function(bridge, broker) {
   this.objects["org.flasck.jvm.builtin.Crobag"] = Crobag;
   this.objects["org.flasck.jvm.builtin.CroEntry"] = CroEntry;
   this.objects["Calendar"] = Calendar;
+  this.cardRegister = {};
   this.logger = bridge;
   this.broker = broker;
   this.nextDivId = 1;
@@ -3698,6 +3729,9 @@ CommonEnv.prototype.addAll = function(ret2, m) {
     } else
       ret2.push(m);
   }
+};
+CommonEnv.prototype.registerCard = function(name, card) {
+  this.cardRegister[name] = card;
 };
 CommonEnv.prototype.newContext = function() {
   return new FLContext(this, this.broker);

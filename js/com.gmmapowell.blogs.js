@@ -13,7 +13,7 @@ com__gmmapowell__blogs._Application.prototype = new Application();
 com__gmmapowell__blogs._Application.prototype.constructor = com__gmmapowell__blogs._Application;
 
 com__gmmapowell__blogs.Home = function(_cxt) {
-  FLCard.call(this, _cxt, 'cards/home');
+  FLCard.call(this, _cxt, 'cards/home', 'com.gmmapowell.blogs.Home');
   this._contracts = new ContractStore(_cxt);
   this._template = 'cards/home';
   this.state = _cxt.fields();
@@ -36,6 +36,7 @@ com__gmmapowell__blogs.Home._contract.nfargs = function() { return 1; }
 
 com__gmmapowell__blogs.Home.prototype._updateDisplay = function(_cxt, _renderTree) {
   this._updatePunnet(_cxt, _renderTree, 'idx', this.state.get('index'), this._updatePunnet1);
+  this._updatePunnet(_cxt, _renderTree, 'pane-area', this.state.get('pane'), this._updatePunnet2);
   this._updateStyle(_cxt, _renderTree, 'cards/home', null, null, null, null, 'flas-screensize home-panel');
   return ;
 }
@@ -47,6 +48,12 @@ com__gmmapowell__blogs.Home.prototype._updatePunnet1 = function(_cxt, _renderTre
 }
 
 com__gmmapowell__blogs.Home.prototype._updatePunnet1.nfargs = function() { return 4; }
+
+com__gmmapowell__blogs.Home.prototype._updatePunnet2 = function(_cxt, _renderTree, parent, currNode, e) {
+  return ;
+}
+
+com__gmmapowell__blogs.Home.prototype._updatePunnet2.nfargs = function() { return 4; }
 
 com__gmmapowell__blogs.Home.prototype._destroy = function(_cxt) {
   this._close(_cxt);
@@ -61,7 +68,7 @@ com__gmmapowell__blogs.Home._C0 = function(_cxt, _incard) {
 }
 
 com__gmmapowell__blogs.Index = function(_cxt) {
-  FLCard.call(this, _cxt, 'cards/index');
+  FLCard.call(this, _cxt, 'cards/index', 'com.gmmapowell.blogs.Index');
   this._contracts = new ContractStore(_cxt);
   this._template = 'cards/index';
   this.state = _cxt.fields();
@@ -176,7 +183,7 @@ com__gmmapowell__blogs.Index.UpdateList.prototype._card = function() {
 com__gmmapowell__blogs.Index.UpdateList.prototype._card.nfargs = function() { return -1; }
 
 com__gmmapowell__blogs.Pane = function(_cxt) {
-  FLCard.call(this, _cxt, 'cards/pane');
+  FLCard.call(this, _cxt, 'cards/pane', 'com.gmmapowell.blogs.Pane');
   this._contracts = new ContractStore(_cxt);
   this._template = 'cards/pane';
   this.state = _cxt.fields();
@@ -267,9 +274,20 @@ com__gmmapowell__blogs.Project.eval.nfargs = function() { return 2; }
 
 com__gmmapowell__blogs.Home._C0.prototype.nest = function(_cxt, _0, _1) {
   const c = _0;
-  const _v1 = Assign.eval(_cxt, this._card, 'index', c);
-  const _v2 = _cxt.array(_v1);
-  return _v2;
+  const _v1 = _cxt.isA(c, 'com.gmmapowell.blogs.Index');
+  if (_cxt.isTruthy(_v1)) {
+    const _v2 = Assign.eval(_cxt, this._card, 'index', c);
+    const _v3 = _cxt.array(_v2);
+    return _v3;
+  } else {
+    const _v4 = _cxt.isA(c, 'com.gmmapowell.blogs.Pane');
+    if (_cxt.isTruthy(_v4)) {
+      const _v5 = Assign.eval(_cxt, this._card, 'pane', c);
+      const _v6 = _cxt.array(_v5);
+      return _v6;
+    } else 
+      return FLError.eval(_cxt, 'nest: no default guard');
+  }
 }
 
 com__gmmapowell__blogs.Home._C0.prototype.nest.nfargs = function() { return 2; }
@@ -363,6 +381,8 @@ com__gmmapowell__blogs.Index.prototype.openClose = function(_cxt, _0) {
     const _v12 = Assign.eval(_cxt, _v7, 'expanded', _v11);
     const _v13 = _cxt.array(_v6, _v12);
     return _v13;
+  } else if (_cxt.isA(_0, 'Error')) {
+    return _0;
   } else 
     return FLError.eval(_cxt, 'openClose: no matching case');
 }
@@ -391,6 +411,8 @@ com__gmmapowell__blogs.Index.prototype.selectPost = function(_cxt, _0) {
     const _v6 = Debug.eval(_cxt, _v5);
     const _v7 = _cxt.array(_v6);
     return _v7;
+  } else if (_cxt.isA(_0, 'Error')) {
+    return _0;
   } else 
     return FLError.eval(_cxt, 'selectPost: no matching case');
 }
@@ -438,9 +460,12 @@ com__gmmapowell__blogs.Project.prototype._field_posts = function(_cxt) {
 com__gmmapowell__blogs.Project.prototype._field_posts.nfargs = function() { return 0; }
 
 com__gmmapowell__blogs._init = function(_cxt) {
-  const _v1 = _cxt.registerStruct('com.gmmapowell.blogs.Index.UpdateList', com__gmmapowell__blogs.Index.UpdateList);
-  const _v2 = _cxt.registerStruct('com.gmmapowell.blogs.Post', com__gmmapowell__blogs.Post);
-  const _v3 = _cxt.registerStruct('com.gmmapowell.blogs.Project', com__gmmapowell__blogs.Project);
+  const _v1 = _cxt.registerCard('com.gmmapowell.blogs.Home', com__gmmapowell__blogs.Home);
+  const _v2 = _cxt.registerCard('com.gmmapowell.blogs.Index', com__gmmapowell__blogs.Index);
+  const _v3 = _cxt.registerCard('com.gmmapowell.blogs.Pane', com__gmmapowell__blogs.Pane);
+  const _v4 = _cxt.registerStruct('com.gmmapowell.blogs.Index.UpdateList', com__gmmapowell__blogs.Index.UpdateList);
+  const _v5 = _cxt.registerStruct('com.gmmapowell.blogs.Post', com__gmmapowell__blogs.Post);
+  const _v6 = _cxt.registerStruct('com.gmmapowell.blogs.Project', com__gmmapowell__blogs.Project);
   if (_cxt.isTruthy(com__gmmapowell__blogs._builtin_init)) {
     com__gmmapowell__blogs._builtin_init(_cxt);
   }
@@ -501,7 +526,8 @@ com__gmmapowell__blogs._Application.prototype._routing = function() {
       { name: 'pane', card: com__gmmapowell__blogs.Pane }
     ],
     enter: [
-      { card: 'main', contract: 'Lifecycle', action: 'nest', args: [{ ref: 'index' }] }
+      { card: 'main', contract: 'Lifecycle', action: 'nest', args: [{ ref: 'index' }] },
+      { card: 'main', contract: 'Lifecycle', action: 'nest', args: [{ ref: 'pane' }] }
     ],
     at: [
     ],
