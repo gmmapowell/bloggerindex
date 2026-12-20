@@ -1,12 +1,22 @@
+	contract service RequestHandler
+		requestPost (Post post)
+
+	contract PostDisplayer
+		showPost (Post post)
+
 	card Home
 		state
 			Card index
-			Card pane
+			Pane pane
 		
 		template home
 			| => 'flas-screensize' 'home-panel'
 			idx <- index
 			pane-area <- pane
+
+		provides RequestHandler
+			requestPost post
+				<- pane.showPost post
 
 		implements Lifecycle
 			nest c

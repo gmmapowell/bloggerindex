@@ -31,6 +31,7 @@
 				=> selectPost
 
 		requires Ajax ajax
+		requires RequestHandler rh
 
 		implements Lifecycle
 			ready
@@ -43,7 +44,7 @@
 					indexen <- map makeTitle data
 						data = cast List[Hash] (parseJson m.body)
 						makeTitle h = Project (cast String (assoc h "name")) (map makePost (cast List[Hash] (assoc h "posts")))
-						makePost h = Post (cast String (assoc h "title")) (cast String (assoc h "slug"))
+						makePost h = Post (cast String (assoc h "title")) (cast String (assoc h "path"))
 
 		event openClose (ClickEvent e)
 			<- Debug ("project " ++ prj.name)
@@ -52,4 +53,5 @@
 
 		event selectPost (ClickEvent e)
 			<- Debug ("post " ++ post.path)
+			<- rh.requestPost post
 				post = cast Post (e.source)

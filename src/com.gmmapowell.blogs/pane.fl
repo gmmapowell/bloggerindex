@@ -1,3 +1,6 @@
 	card Pane
 		template pane
 
+
+		implements PostDisplayer
+			showPost post
