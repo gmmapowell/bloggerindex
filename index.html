@@ -45,28 +45,28 @@
 							</div>
 						</div>
     </template>
-    <link rel='stylesheet' type='text/css' href='/css/basic.css'>
-    <script type='module' src='/js/ziwsh.js' charset='UTF-8'></script>
-    <script type='module' src='/js/flasjs.js' charset='UTF-8'></script>
-    <script type='module' src='/js/flaslive.js' charset='UTF-8'></script>
-    <script type='module' src='/js/ajaxmod.js' charset='UTF-8'></script>
-    <script type='module' src='/js/services.js' charset='UTF-8'></script>
-    <script type='module' src='/js/root.package.js' charset='UTF-8'></script>
-    <script type='module' src='/js/com.gmmapowell.blogs.js' charset='UTF-8'></script>
+    <link rel='stylesheet' type='text/css' href='./css/basic.css'>
+    <script type='module' src='./js/ziwsh.js' charset='UTF-8'></script>
+    <script type='module' src='./js/flasjs.js' charset='UTF-8'></script>
+    <script type='module' src='./js/flaslive.js' charset='UTF-8'></script>
+    <script type='module' src='./js/ajaxmod.js' charset='UTF-8'></script>
+    <script type='module' src='./js/services.js' charset='UTF-8'></script>
+    <script type='module' src='./js/root.package.js' charset='UTF-8'></script>
+    <script type='module' src='./js/com.gmmapowell.blogs.js' charset='UTF-8'></script>
   </head>
   <body>
     <div id='flaselt_root'></div>
 <script type='module'>
-  import { JSEnv } from "/js/flaslive.js";
+  import { JSEnv } from "./js/flaslive.js";
   const env = new JSEnv();
   const baseUri = '';
   env.broker.connectToServer(null);
   const cx = env.newContext();
-  import { mod_services } from "/js/services.js";
+  import { mod_services } from "./js/services.js";
   mod_services._init(cx);
-  import { root__package } from "/js/root.package.js";
+  import { root__package } from "./js/root.package.js";
   root__package._init(cx);
-  import { com__gmmapowell__blogs } from "/js/com.gmmapowell.blogs.js";
+  import { com__gmmapowell__blogs } from "./js/com.gmmapowell.blogs.js";
   com__gmmapowell__blogs._init(cx);
   env.makeReady();
   var appl = new com__gmmapowell__blogs._Application(cx, 'flaselt_root', baseUri);
