@@ -113,6 +113,7 @@ com__gmmapowell__blogs.Home = function(_cxt) {
   this._contracts = new ContractStore(_cxt);
   this._template = 'cards/home';
   this.state = _cxt.fields();
+  this.state.set('showCard', 'index');
   this._contracts.record(_cxt, 'com.gmmapowell.blogs.RequestHandler', new com__gmmapowell__blogs.Home._S0(_cxt, this));
   this._contracts.require(_cxt, '_RequestHandler', 'com.gmmapowell.blogs.RequestHandler');
   this._contracts.record(_cxt, 'Lifecycle', new com__gmmapowell__blogs.Home._C1(_cxt, this));
@@ -134,7 +135,16 @@ com__gmmapowell__blogs.Home._contract.nfargs = function() { return 1; }
 
 com__gmmapowell__blogs.Home.prototype._updateDisplay = function(_cxt, _renderTree) {
   this._updatePunnet(_cxt, _renderTree, 'idx', this.state.get('index'), this._updatePunnet1);
+  const _v1 = _cxt.makeStatic('FLBuiltin','concatMany');
+  const _v2 = _cxt.array('index-pane', this.state.get('showCard'));
+  const _v3 = _cxt.closure(_v1, _v2);
+  this._updateStyle(_cxt, _renderTree, 'cards/home', 'punnet', 'idx', 1, null, _v3);
   this._updatePunnet(_cxt, _renderTree, 'pane-area', this.state.get('pane'), this._updatePunnet2);
+  const _v4 = _cxt.makeStatic('FLBuiltin','concatMany');
+  const _v5 = _cxt.array('rh-column', this.state.get('showCard'));
+  const _v6 = _cxt.closure(_v4, _v5);
+  this._updateStyle(_cxt, _renderTree, 'cards/home', 'style', 'column', 0, null, _v6);
+  this._updateStyle(_cxt, _renderTree, 'cards/home', 'style', 'menu-2', 0, null, 'menu-button');
   this._updateStyle(_cxt, _renderTree, 'cards/home', null, null, null, null, 'flas-screensize home-panel');
   return ;
 }
@@ -198,6 +208,7 @@ com__gmmapowell__blogs.Index._contract.nfargs = function() { return 1; }
 
 com__gmmapowell__blogs.Index.prototype._updateDisplay = function(_cxt, _renderTree) {
   this._updateContainer(_cxt, _renderTree, 'entries', this.state.get('indexen'), this._updateContainer1);
+  this._updateStyle(_cxt, _renderTree, 'cards/index', 'style', 'menu-1', 0, null, 'menu-button');
   this._updateStyle(_cxt, _renderTree, 'cards/index', null, null, null, null, 'flas-screensize');
   return ;
 }

@@ -84,6 +84,10 @@
     padding: 4px 0px 0px;
 }
 
+.post-pane {
+    padding: 12px 12px 24px 12px;
+}
+
 .post-title {
     font-weight: bold;
     font-size: 175%;
@@ -91,4 +95,28 @@
 
 .post-pane h2 {
     font-size: 140%;
+}
+
+.menu-button {
+    display: none;
+}
+
+@media screen AND (max-width: 640px) {
+    .rh-column {
+        display: none;
+        background-color: green;
+    }
+    .rh-column.post {
+        display: block;
+    }
+    .index-pane {
+        display: none;
+    }
+    .index-pane.index {
+        display: block;
+        width: 100%;
+    }
+    .menu-button {
+        display: inline;
+    }
 }

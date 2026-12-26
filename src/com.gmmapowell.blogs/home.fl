@@ -8,11 +8,17 @@
 		state
 			Card index
 			Pane pane
+			String showCard <- 'index'
 		
 		template home
 			| => 'flas-screensize' 'home-panel'
 			idx <- index
+				| => showCard "index-pane"
 			pane-area <- pane
+			column
+				| => showCard "rh-column"
+			menu-2
+				| => "menu-button"
 
 		provides RequestHandler
 			requestPost post
