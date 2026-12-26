@@ -4,11 +4,13 @@ project 'Haskell'
     title 'Installing Haskell on a Mac'
     url 'https://ignorancemaybestrength.blogspot.com/2019/06/installing-haskell-on-mac.html'
     slug installing-haskell-on-mac
+    path 'Haskell/2019/06/04-installing-haskell-on-mac'
   post 3775954146562186194
     pubdate 2019-05-19
     title 'Monads by Motivation'
     url 'https://ignorancemaybestrength.blogspot.com/2019/05/monads-by-motivation.html'
     slug monads-by-motivation
+    path 'Haskell/2019/05/19-monads-by-motivation'
 
 project 'A New Computer'
   post 2296383625166870264
@@ -16,89 +18,95 @@ project 'A New Computer'
     title 'A New Computer'
     url 'https://ignorancemaybestrength.blogspot.com/2019/07/a-new-computer.html'
     slug a-new-computer
+    path 'A New Computer/2019/07/12-a-new-computer'
 
 project 'AWS Gateway'
-  post 3215076328514469549
-    pubdate 2019-12-11
-    title 'Minimal Setup for AWS API Gateway with Java'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/12/minimal-setup-for-aws-api-gateway-with.html'
-    slug minimal-setup-for-aws-api-gateway-with
-  post 6983700553300868190
-    pubdate 2019-06-20
-    title 'Experiments with Formal Grammars'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/07/experiments-with-formal-grammars.html'
-    slug experiments-with-formal-grammars
   post 7804455209770191223
     pubdate 2019-12-11
     title 'Using API Gateway with Java'
     url 'https://ignorancemaybestrength.blogspot.com/2019/12/using-api-gateway-with-java.html'
     slug using-api-gateway-with-java
+    path 'AWS Gateway/2019/12/11-using-api-gateway-with-java'
+  post 3215076328514469549
+    pubdate 2019-12-11
+    title 'Minimal Setup for AWS API Gateway with Java'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/12/minimal-setup-for-aws-api-gateway-with.html'
+    slug minimal-setup-for-aws-api-gateway-with
+    path 'AWS Gateway/2019/12/11-minimal-setup-for-aws-api-gateway-with'
   post 698961067505812379
     pubdate 2019-12-12
     title 'Diagnosing 403 Errors on AWS API Gateway'
     url 'https://ignorancemaybestrength.blogspot.com/2019/12/diagnosing-403-errors-on-aws-api-gateway.html'
     slug diagnosing-403-errors-on-aws-api-gateway
-
-project 'Lambda Gateway'
+    path 'AWS Gateway/2019/12/12-diagnosing-403-errors-on-aws-api-gateway'
   post 8031416787747826297
     pubdate 2019-12-12
     title 'Generating a Response for Lambda Proxy Integration'
     url 'https://ignorancemaybestrength.blogspot.com/2019/12/generating-response-for-lambda-proxy.html'
     slug generating-response-for-lambda-proxy
+    path 'AWS Gateway/2019/12/12-generating-response-for-lambda-proxy'
   post 5167734126574785587
     pubdate 2019-12-12
     title 'Handling Input in a Lambda Proxy'
     url 'https://ignorancemaybestrength.blogspot.com/2019/12/handling-input-in-lambda-proxy.html'
     slug handling-input-in-lambda-proxy
-  post 5622760227923931988
-    pubdate 2023-01-05
-    title 'Lambda Snapstart is Harder than I Thought'
-    url 'https://ignorancemaybestrength.blogspot.com/2023/01/lambda-snapstart-is-harder-than-i.html'
-    slug lambda-snapstart-is-harder-than-i
-
-project 'Cloudwatch'
-  post 8912130276613683139
-    pubdate 2019-12-13
-    title 'Logging to Cloudwatch from API Gateway'
-    url 'https://ignorancemaybestrength.blogspot.com/2019/12/logging-to-cloudwatch-from-api-gateway.html'
-    slug logging-to-cloudwatch-from-api-gateway
-
-project 'AWS Websockets'
+    path 'AWS Gateway/2019/12/12-handling-input-in-lambda-proxy'
   post 8126773191667410292
     pubdate 2019-12-13
     title 'Integrating with a Real Server'
     url 'https://ignorancemaybestrength.blogspot.com/2019/12/integrating-with-real-server.html'
     slug integrating-with-real-server
+    path 'AWS Gateway/2019/12/13-integrating-with-real-server'
+  post 8912130276613683139
+    pubdate 2019-12-13
+    title 'Logging to Cloudwatch from API Gateway'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/12/logging-to-cloudwatch-from-api-gateway.html'
+    slug logging-to-cloudwatch-from-api-gateway
+    path 'AWS Gateway/2019/12/13-logging-to-cloudwatch-from-api-gateway'
   post 319159945744278336
     pubdate 2019-12-17
     title 'Handling WebSocket traffic'
     url 'https://ignorancemaybestrength.blogspot.com/2019/12/handling-websocket-traffic.html'
     slug handling-websocket-traffic
+    path 'AWS Gateway/2019/12/17-handling-websocket-traffic'
   post 3833993078498677720
     pubdate 2019-12-18
     title 'Handling websocket responses with API Gateway'
     url 'https://ignorancemaybestrength.blogspot.com/2019/12/handling-websocket-responses-with-api.html'
     slug handling-websocket-responses-with-api
+    path 'AWS Gateway/2019/12/18-handling-websocket-responses-with-api'
   post 3236339667244156883
     pubdate 2019-12-18
     title 'Integrating Couchbase'
     url 'https://ignorancemaybestrength.blogspot.com/2019/12/integrating-couchbase.html'
     slug integrating-couchbase
+    path 'AWS Gateway/2019/12/18-integrating-couchbase'
   post 1155949609463478524
     pubdate 2019-12-18
     title 'Handling $connect and $disconnect events'
     url 'https://ignorancemaybestrength.blogspot.com/2019/12/handling-connect-and-disconnect-events.html'
     slug handling-connect-and-disconnect-events
+    path 'AWS Gateway/2019/12/18-handling-connect-and-disconnect-events'
   post 7641221827217286157
     pubdate 2019-12-19
     title 'Sending unsolicited messages '
     url 'https://ignorancemaybestrength.blogspot.com/2019/12/sending-unsolicited-messages.html'
     slug sending-unsolicited-messages
+    path 'AWS Gateway/2019/12/19-sending-unsolicited-messages'
+
   post 7782749416334735072
     pubdate 2020-06-26
     title 'Configuring a Custom Domain for API Gateway'
     url 'https://ignorancemaybestrength.blogspot.com/2020/06/configuring-custom-domain-for-api_32.html'
     slug configuring-custom-domain-for-api_32
+    path 'AWS Gateway/2020/06/26-configuring-custom-domain-for-api_32'
+
+  post 5622760227923931988
+    pubdate 2023-01-05
+    title 'Lambda Snapstart is Harder than I Thought'
+    url 'https://ignorancemaybestrength.blogspot.com/2023/01/lambda-snapstart-is-harder-than-i.html'
+    slug lambda-snapstart-is-harder-than-i
+    path 'AWS Gateway/2023/01/05-lambda-snapstart-is-harder-than-i'
 
 project 'Bluetooth'
   post 395425110955311404
@@ -106,6 +114,7 @@ project 'Bluetooth'
     title 'Using a Bluetooth Remote with a Mac'
     url 'https://ignorancemaybestrength.blogspot.com/2020/01/using-bluetooth-remote-with-mac.html'
     slug using-bluetooth-remote-with-mac
+    path 'Bluetooth/2020/01/23-using-bluetooth-remote-with-mac'
 
 project 'Java 11'
   post 1117177471058320558
@@ -113,6 +122,7 @@ project 'Java 11'
     title 'I just upgraded to Java 11 this weekend'
     url 'https://ignorancemaybestrength.blogspot.com/2020/04/i-just-upgraded-to-java-11-this-weekend.html'
     slug i-just-upgraded-to-java-11-this-weekend
+    path 'Java 11/2020/04/01-i-just-upgraded-to-java-11-this-weekend'
 
 project 'Chaos'
   post 5533750097218056624
@@ -120,6 +130,7 @@ project 'Chaos'
     title 'Chaos'
     url 'https://ignorancemaybestrength.blogspot.com/2020/09/chaos.html'
     slug chaos
+    path Chaos/2020/09/07-chaos
 
 project 'Roku'
   post 9044198920338539025
@@ -202,7 +213,15 @@ project 'Functional Database'
     url 'https://ignorancemaybestrength.blogspot.com/2020/05/a-more-functional-database.html'
     slug a-more-functional-database
 
-project 'LSP and VIsual Studio'
+project 'Experiments with Formal Grammars'
+  post 6983700553300868190
+    pubdate 2019-06-20
+    title 'Experiments with Formal Grammars'
+    url 'https://ignorancemaybestrength.blogspot.com/2019/07/experiments-with-formal-grammars.html'
+    slug experiments-with-formal-grammars
+    path unknown/2019/06/20-experiments-with-formal-grammars
+
+project 'LSP and Visual Studio'
   post 4554451369302379183
     pubdate 2020-09-19
     title 'Integrating with VisualStudio using Language Server Protocol'
