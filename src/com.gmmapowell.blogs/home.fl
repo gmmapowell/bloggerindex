@@ -1,5 +1,6 @@
 	contract service RequestHandler
 		requestPost (Post post)
+		showCard (String cardName)
 
 	contract PostDisplayer
 		showPost (Post post)
@@ -19,10 +20,13 @@
 				| => showCard "rh-column"
 			menu-2
 				| => "menu-button"
+				=> toggleCard
 
 		provides RequestHandler
 			requestPost post
 				<- pane.showPost post
+			showCard name
+				showCard <- name
 
 		implements Lifecycle
 			nest c
@@ -30,3 +34,9 @@
 					index <- c
 				| istype Pane c
 					pane <- c
+
+		event toggleCard (ClickEvent ev)
+			| showCard == 'index'
+				showCard <- 'pane'
+			|
+				showCard <- 'index'

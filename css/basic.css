@@ -102,11 +102,14 @@
 }
 
 @media screen AND (max-width: 640px) {
+    .home-panel {
+        display: block;
+    }
     .rh-column {
         display: none;
         background-color: green;
     }
-    .rh-column.post {
+    .rh-column.pane {
         display: block;
     }
     .index-pane {

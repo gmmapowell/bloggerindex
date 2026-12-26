@@ -17,6 +17,7 @@
 			entries <- indexen
 			menu-1
 				| => "menu-button"
+				=> toggleCard
 
 		template project <- (Project e)
 			| => 'entry'
@@ -56,4 +57,8 @@
 		event selectPost (ClickEvent e)
 			<- Debug ("post " ++ post.path)
 			<- rh.requestPost post
+			<- rh.showCard 'pane'
 				post = cast Post (e.source)
+
+		event toggleCard (ClickEvent ev)
+			<- rh.showCard 'pane'
