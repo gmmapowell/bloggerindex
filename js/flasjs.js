@@ -1864,6 +1864,8 @@ FLContext.prototype.startCard = function(card, elt) {
   return card;
 };
 FLContext.prototype.findContractOnCard = function(card, ctr) {
+  card = this.full(card);
+  ctr = this.full(ctr);
   for (var ce in Object.getOwnPropertyDescriptors(card._contracts)) {
     if (card._contracts[ce][ctr])
       return card._contracts[ce][ctr];

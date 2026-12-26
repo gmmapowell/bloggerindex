@@ -18,7 +18,7 @@
     display: block;
     width: 250px;
     flex: 0 0 auto;
-    background-color: lightblue;
+    background-color: silver;
     overflow: auto;
     text-wrap: nowrap;
 }
@@ -28,7 +28,6 @@
     /* flex-direction: column; */
     /* grid-area: fred; */
     display: block;
-    background-color: green;
     flex: 1 1 auto;
 }
 
@@ -83,4 +82,13 @@
 
 .post {
     padding: 4px 0px 0px;
+}
+
+.post-title {
+    font-weight: bold;
+    font-size: 175%;
+}
+
+.post-pane h2 {
+    font-size: 140%;
 }
