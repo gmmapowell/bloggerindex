@@ -38,7 +38,7 @@
 
 		implements Lifecycle
 			ready
-				<- ajax.subscribe (parseUri "/index.json") AjaxOptions -> UpdateList
+				<- ajax.subscribe (parseUri "./index.json") AjaxOptions -> UpdateList
 
 		handler AjaxHandler UpdateList
 			message m

@@ -334,7 +334,8 @@ Route.parse = function(baseuri, table, path) {
   var query = new URLSearchParams(path.search);
   if (path.hash) {
     path = path.hash.replace(/^#/, "");
-  } else if (baseuri || typeof baseuri === "string") {
+  }
+  if (baseuri || typeof baseuri === "string") {
     var buu = baseuri;
     if (typeof buu == "string") {
       try {
@@ -347,14 +348,17 @@ Route.parse = function(baseuri, table, path) {
     } else {
       throw new Error("baseuri is not a URL or a string");
     }
-    if (!buu)
-      buu = "";
+    if (!buu) {
+      buu = "/";
+    } else if (!buu.endsWith("/")) {
+      buu = buu + "/";
+    }
     if (path && path.pathname)
       path = path.pathname.replace(buu, "");
     else
-      path = "";
+      path = "/";
   } else {
-    path = "";
+    path = "/";
   }
   var route;
   route = path.split("/").filter((i) => i);
@@ -362,7 +366,7 @@ Route.parse = function(baseuri, table, path) {
   ret2.claimedRoute = claimedRoute;
   ret2.parts.push(new Segment("push", "/", table));
   var map = table;
-  var tmp = "/";
+  var tmp = buu;
   for (var s of route) {
     var next = map.route(s);
     if (!next) {

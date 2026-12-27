@@ -32,6 +32,9 @@
 }
 
 .control-panel {
+    position: sticky;
+    top: 0;
+    z-index: 1000;
     text-align: center;
     padding: 5px 0px;
 }
@@ -97,7 +100,7 @@
     font-size: 140%;
 }
 
-.menu-button {
+.menu-button, .control-panel button.menu-button {
     display: none;
 }
 
@@ -107,7 +110,6 @@
     }
     .rh-column {
         display: none;
-        background-color: green;
     }
     .rh-column.pane {
         display: block;
@@ -119,7 +121,7 @@
         display: block;
         width: 100%;
     }
-    .menu-button {
+    .menu-button, .control-panel button.menu-button {
         display: inline;
     }
 }

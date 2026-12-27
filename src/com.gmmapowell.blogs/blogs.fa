@@ -1,4 +1,5 @@
 	application
+		baseuri "/bloggerindex"
 		routes
 			title "Ignorance Can Be Strength"
 			main <- Home

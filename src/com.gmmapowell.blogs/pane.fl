@@ -14,7 +14,7 @@
 				title <- post.title
 				<- Debug (post.title)
 				<- Debug (post.path)
-				<- ajax.subscribe (parseUri ("projects/" ++ post.path ++ "/content")) AjaxOptions -> UpdateContent => "contentCallback"
+				<- ajax.subscribe (parseUri ("./projects/" ++ post.path ++ "/content")) AjaxOptions -> UpdateContent => "contentCallback"
 
 		handler AjaxHandler UpdateContent
 			message m
